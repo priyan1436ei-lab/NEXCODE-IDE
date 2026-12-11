@@ -35,7 +35,7 @@
 | Renderer compromise gains access to filesystem or process APIs | Keep context isolation and renderer sandbox enabled; expose narrow, validated IPC; prohibit unrestricted Node access | Must be verified in the generated Electron configuration |
 | Parallel agents overwrite each other's changes | Isolate worktrees, detect stale edits, and serialize writes to shared files | Multi-agent execution is not implemented |
 | Requirements appear verified without reproducible execution | Derive status from recorded test/build results; retain command, environment, revision, and artifact identity | Evidence engine is not implemented; fixture tests establish an initial example |
-| Dependency or extension introduces malicious code | Lock dependencies, review advisories and licenses, minimize install scripts and extension privileges | Lockfile is present; audit and license review are pending |
+| Dependency or extension introduces malicious code | Lock dependencies, review advisories and licenses, minimize install scripts and extension privileges | Lockfile is present; full audit reports 29 issues (5 high, all in development/build dependencies); production-only audit reports 19 moderate and no high; license review is pending |
 
 ## Security invariants
 

@@ -316,10 +316,14 @@ build script imports. A Windows CI build, an initial threat model, and a
 deterministic attendance fixture with executable tests are now defined. The
 Windows SDK 10.0.28000 is installed; native builds must run in the Visual
 Studio Developer Command Prompt because the ordinary shell does not expose
-the SDK to node-gyp. The latest install audit reported 31 advisories (24
-moderate and 7 high); these still need review and scoping or remediation before
-public release. License inventory and a validated supported Windows floor
-remain pending, so Phase 1 is not complete.
+the SDK to node-gyp. The initial audit reported 31 advisories (24 moderate and
+7 high); non-forced `npm audit fix` updated the lockfile and the latest audit
+now reports 29 advisories (24 moderate and 5 high). The
+production-only audit reports 19 moderate and no high advisories; all five
+remaining high findings are in the development/build dependency graph. These
+still need review and scoping or remediation before public release. License
+inventory and a validated supported Windows floor remain pending, so Phase 1
+is not complete.
 
 1. Generate a minimal Theia desktop product using the officially supported
    project conventions. **Done.**

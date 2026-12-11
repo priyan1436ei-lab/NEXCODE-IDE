@@ -1,1 +1,29 @@
-# nexcode
+# NEXCODE
+
+**Think. Design. Build. Verify. Deploy.**
+
+NEXCODE is a Windows-first, local-first development environment planned around a
+Theia desktop foundation. Its defining goal is to connect project requirements
+to implementation and reproducible test evidence, rather than treating generated
+code as proof that a feature works.
+
+The product is in Phase 1 (foundation). The Theia desktop starter and NEXCODE
+extension build successfully, and the Windows Electron app launches to the
+ready state. Dependency security review and the remaining Phase 1 foundation
+work are still pending.
+
+See the [master development plan](docs/MASTER_DEVELOPMENT_PLAN.md) for product
+scope, architecture, security requirements, phase gates, and release criteria.
+
+## Development
+
+The Windows desktop build requires Node.js 24 or newer, Python 3, Visual Studio
+Build Tools with the C++ workload, and a Windows SDK. Run install/build
+commands from a Visual Studio Developer Command Prompt so native dependencies
+can find the compiler and SDK.
+
+```powershell
+npm ci
+npm run build:electron
+npm run start:electron
+```

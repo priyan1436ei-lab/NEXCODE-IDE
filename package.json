@@ -1,0 +1,22 @@
+{
+  "name": "nexcode-ide",
+  "private": true,
+  "engines": {
+    "node": ">=24",
+    "npm": ">=10"
+  },
+  "scripts": {
+    "build:electron": "npm --prefix electron-app run bundle",
+    "prepare": "npm run prepare --workspace=nexcode",
+    "postinstall": "theia check:theia-version",
+    "start:electron": "npm --prefix electron-app start",
+    "watch:electron": "npm run watch --workspaces --if-present"
+  },
+  "devDependencies": {
+    "node-gyp": "^12.4.0"
+  },
+  "workspaces": [
+    "nexcode",
+    "electron-app"
+  ]
+}

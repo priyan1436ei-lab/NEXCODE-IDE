@@ -1,0 +1,7 @@
+node_modules/
+**/node_modules/
+**/lib/
+electron-app/src-gen/
+electron-app/gen-esbuild.*.mjs
+.browser_modules/
+*.log

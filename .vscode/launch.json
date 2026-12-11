@@ -1,0 +1,33 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "type": "node",
+            "request": "launch",
+            "name": "Start NEXCODE Electron Backend",
+            "runtimeExecutable": "${workspaceFolder}/node_modules/.bin/electron",
+            "windows": {
+                "runtimeExecutable": "${workspaceFolder}/node_modules/.bin/electron.cmd"
+            },
+            "program": "${workspaceFolder}/electron-app/lib/backend/electron-main.js",
+            "args": [
+                "--loglevel=debug",
+                "--hostname=localhost",
+                "--no-cluster"
+            ],
+            "env": {
+                "NODE_ENV": "development"
+            },
+            "sourceMaps": true,
+            "outFiles": [
+                "${workspaceFolder}/electron-app/lib/backend/electron-main.js",
+                "${workspaceFolder}/electron-app/lib/backend/main.js",
+                "${workspaceFolder}/*/lib/**/*.js",
+                "${workspaceFolder}/node_modules/@theia/*/lib/**/*.js"
+            ],
+            "smartStep": true,
+            "internalConsoleOptions": "openOnSessionStart",
+            "outputCapture": "std"
+        }
+    ]
+}

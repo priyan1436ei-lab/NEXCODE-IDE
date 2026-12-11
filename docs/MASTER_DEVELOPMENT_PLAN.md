@@ -303,9 +303,11 @@ obtain qualified legal review before public/commercial release.
   and known limitations for each release.
 - Product website and demo video after the product is release-ready.
 
-## 12. Phase 1 immediate work
+## 12. Phase 1 exit gate and first vertical slice
 
-The next development work is limited to the foundation gate:
+The foundation gate remains open. The Requirements view is a bounded vertical
+slice for the product's traceability differentiator; it does not complete the
+evidence engine or authorize skipping the Phase 1 exit criteria.
 
 **Current progress:** The official Theia generator has produced an Electron
 desktop application and NEXCODE extension package using Theia 1.78.0 and
@@ -314,6 +316,8 @@ Electron bundle build passed, and the desktop app launched through Theia's
 `ready` state. The app directly declares `yargs`, which its generated Electron
 build script imports. A Windows CI build, an initial threat model, and a
 deterministic attendance fixture with executable tests are now defined. The
+Requirements view reads each workspace's `.nexcode/requirements.json` and
+keeps every item unverified until execution evidence is integrated. The
 Windows SDK 10.0.28000 is installed; native builds must run in the Visual
 Studio Developer Command Prompt because the ordinary shell does not expose
 the SDK to node-gyp. The initial audit reported 31 advisories (24 moderate and

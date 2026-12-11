@@ -1,0 +1,74 @@
+.nexcode-requirements-widget {
+    overflow: auto;
+    padding: 12px;
+    color: var(--theia-foreground);
+}
+
+.nexcode-requirements-header,
+.nexcode-requirement-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.nexcode-requirements-heading {
+    margin: 0;
+    font-size: var(--theia-ui-font-size1);
+}
+
+.nexcode-requirements-summary {
+    font-weight: 600;
+}
+
+.nexcode-requirements-note,
+.nexcode-requirements-message,
+.nexcode-requirement-tests {
+    color: var(--theia-descriptionForeground);
+}
+
+.nexcode-requirements-error {
+    color: var(--theia-errorForeground);
+}
+
+.nexcode-requirements-project {
+    margin-top: 16px;
+}
+
+.nexcode-requirements-project h3 {
+    margin: 0 0 8px;
+    font-size: var(--theia-ui-font-size1);
+}
+
+.nexcode-requirement-card {
+    margin: 8px 0;
+    padding: 10px;
+    border: 1px solid var(--theia-sideBarSectionHeader-border, var(--theia-widget-border));
+    border-radius: 4px;
+    background: var(--theia-sideBar-background);
+}
+
+.nexcode-requirement-id {
+    font-family: var(--theia-code-font-family);
+    font-size: var(--theia-ui-font-size0);
+    font-weight: 600;
+}
+
+.nexcode-requirement-status {
+    color: var(--theia-descriptionForeground);
+    font-size: var(--theia-ui-font-size0);
+}
+
+.nexcode-requirement-statement {
+    margin: 8px 0;
+}
+
+.nexcode-requirement-criteria {
+    margin: 8px 0;
+    padding-left: 20px;
+}
+
+.nexcode-requirement-tests {
+    margin: 8px 0 0;
+    font-size: var(--theia-ui-font-size0);
+}

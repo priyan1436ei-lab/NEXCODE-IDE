@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import requirementsModule from '../nexcode/lib/browser/requirements-manifest.js';
+
+const { parseRequirementsManifest } = requirementsModule;
+const fixture = readFileSync(new URL('./fixtures/attendance/.nexcode/requirements.json', import.meta.url), 'utf8');
+
+test('parses the deterministic attendance requirements', () => {
+    const manifest = parseRequirementsManifest(fixture);
+
+    assert.equal(manifest.project, 'Attendance fixture');
+    assert.deepEqual(
+        manifest.requirements.map(requirement => requirement.id),
+        ['REQ-STUDENT-001', 'REQ-ATTENDANCE-001']
+    );
+});
+
+test('rejects unsupported manifest versions', () => {
+    assert.throws(
+        () => parseRequirementsManifest(JSON.stringify({ schemaVersion: 2, project: 'x', requirements: [] })),
+        /schemaVersion 1/
+    );
+});
+
+test('rejects duplicate requirement IDs', () => {
+    const duplicate = {
+        schemaVersion: 1,
+        project: 'Example',
+        requirements: [
+            { id: 'REQ-001', statement: 'One', acceptanceCriteria: ['A'], tests: [] },
+            { id: 'REQ-001', statement: 'Two', acceptanceCriteria: ['B'], tests: [] }
+        ]
+    };
+
+    assert.throws(() => parseRequirementsManifest(JSON.stringify(duplicate)), /duplicated/);
+});
+
+test('rejects requirements without acceptance criteria', () => {
+    const invalid = {
+        schemaVersion: 1,
+        project: 'Example',
+        requirements: [
+            { id: 'REQ-001', statement: 'One', acceptanceCriteria: [], tests: [] }
+        ]
+    };
+
+    assert.throws(() => parseRequirementsManifest(JSON.stringify(invalid)), /acceptanceCriteria/);
+});

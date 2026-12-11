@@ -19,6 +19,8 @@ validation remain pending.
 
 See the [master development plan](docs/MASTER_DEVELOPMENT_PLAN.md) for product
 scope, architecture, security requirements, phase gates, and release criteria.
+The [foundation validation ledger](docs/FOUNDATION_VALIDATION.md) records
+observed platform/build results and the remaining Phase 1 release gates.
 
 ## Development
 

@@ -28,8 +28,8 @@ test('rejects duplicate requirement IDs', () => {
         schemaVersion: 1,
         project: 'Example',
         requirements: [
-            { id: 'REQ-001', statement: 'One', acceptanceCriteria: ['A'], tests: [] },
-            { id: 'REQ-001', statement: 'Two', acceptanceCriteria: ['B'], tests: [] }
+            { id: 'REQ-001', statement: 'One', acceptanceCriteria: ['A'], sourceFiles: [], tests: [] },
+            { id: 'REQ-001', statement: 'Two', acceptanceCriteria: ['B'], sourceFiles: [], tests: [] }
         ]
     };
 
@@ -41,9 +41,42 @@ test('rejects requirements without acceptance criteria', () => {
         schemaVersion: 1,
         project: 'Example',
         requirements: [
-            { id: 'REQ-001', statement: 'One', acceptanceCriteria: [], tests: [] }
+            { id: 'REQ-001', statement: 'One', acceptanceCriteria: [], sourceFiles: [], tests: [] }
         ]
     };
 
     assert.throws(() => parseRequirementsManifest(JSON.stringify(invalid)), /acceptanceCriteria/);
+});
+
+test('rejects paths that escape the workspace', () => {
+    const invalid = {
+        schemaVersion: 1,
+        project: 'Example',
+        requirements: [
+            {
+                id: 'REQ-001',
+                statement: 'One',
+                acceptanceCriteria: ['A'],
+                sourceFiles: ['../outside.txt'],
+                tests: []
+            }
+        ]
+    };
+
+    assert.throws(() => parseRequirementsManifest(JSON.stringify(invalid)), /safe workspace-relative path/);
+});
+
+test('accepts legacy manifests without source file references', () => {
+    const legacy = {
+        schemaVersion: 1,
+        project: 'Example',
+        requirements: [{
+            id: 'REQ-001',
+            statement: 'One',
+            acceptanceCriteria: ['A'],
+            tests: []
+        }]
+    };
+
+    assert.deepEqual(parseRequirementsManifest(JSON.stringify(legacy)).requirements[0].sourceFiles, []);
 });

@@ -3,11 +3,45 @@ import { BaseWidget } from '@theia/core/lib/browser/widgets/widget';
 import { FileService } from '@theia/filesystem/lib/browser/file-service';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
 import { FileStat } from '@theia/filesystem/lib/common/files';
+import { EvidenceReport, evaluateRequirementStatus, parseEvidenceReport, RequirementStatus } from './evidence-model';
 import { RequirementsManifest, parseRequirementsManifest } from './requirements-manifest';
 
 interface RootRequirements {
     root: FileStat;
     manifest: RequirementsManifest;
+    manifestSha256: string;
+    fileSha256: Record<string, string>;
+    evidence?: EvidenceReport;
+}
+
+async function readWorkspaceFile(fileService: FileService, root: FileStat, relativePath: string): Promise<string> {
+    const segments = relativePath.split('/');
+    if (relativePath.startsWith('/') || relativePath.includes('\\')
+        || segments.some(segment => segment === '' || segment === '.' || segment === '..')) {
+        throw new Error(`Not a safe workspace-relative path: ${relativePath}`);
+    }
+
+    let resource = root.resource;
+    for (let index = 0; index < segments.length; index += 1) {
+        resource = resource.resolve(segments[index]);
+        const stat = await fileService.resolve(resource);
+        if (stat.isSymbolicLink) {
+            throw new Error(`Refusing to read a symbolic link while resolving ${relativePath}.`);
+        }
+        if (index < segments.length - 1 && !stat.isDirectory) {
+            throw new Error(`Cannot resolve ${relativePath}: ${segments[index]} is not a directory.`);
+        }
+        if (index === segments.length - 1 && !stat.isFile) {
+            throw new Error(`${relativePath} is not a file.`);
+        }
+    }
+
+    return (await fileService.read(resource)).value;
+}
+
+async function sha256(content: string): Promise<string> {
+    const digest = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(content));
+    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 @injectable()
@@ -66,15 +100,34 @@ export class RequirementsWidget extends BaseWidget {
 
             const projects: RootRequirements[] = [];
             for (const root of roots) {
-                const manifestUri = root.resource.resolve('.nexcode/requirements.json');
-                if (!await this.fileService.exists(manifestUri)) {
+                if (!await this.fileService.exists(root.resource.resolve('.nexcode/requirements.json'))) {
                     continue;
                 }
 
-                const file = await this.fileService.read(manifestUri);
+                const manifestContent = await readWorkspaceFile(this.fileService, root, '.nexcode/requirements.json');
+                const manifest = parseRequirementsManifest(manifestContent);
+                const filePaths = new Set([
+                    ...manifest.requirements.flatMap(requirement => requirement.sourceFiles),
+                    ...manifest.requirements.flatMap(requirement => requirement.tests.map(selector => selector.slice(0, selector.lastIndexOf('#'))))
+                ]);
+                const fileSha256: Record<string, string> = {};
+                for (const filePath of filePaths) {
+                    if (!await this.fileService.exists(root.resource.resolve(filePath))) {
+                        continue;
+                    }
+                    fileSha256[filePath] = await sha256(await readWorkspaceFile(this.fileService, root, filePath));
+                }
+
+                const evidencePath = '.nexcode/evidence.json';
+                const evidence = await this.fileService.exists(root.resource.resolve(evidencePath))
+                    ? parseEvidenceReport(await readWorkspaceFile(this.fileService, root, evidencePath))
+                    : undefined;
                 projects.push({
                     root,
-                    manifest: parseRequirementsManifest(file.value)
+                    manifest,
+                    manifestSha256: await sha256(manifestContent),
+                    fileSha256,
+                    evidence
                 });
             }
 
@@ -95,17 +148,22 @@ export class RequirementsWidget extends BaseWidget {
 
     private renderProjects(projects: RootRequirements[]): void {
         this.content.replaceChildren();
-        const total = projects.reduce((count, item) => count + item.manifest.requirements.length, 0);
+        const requirements = projects.flatMap(project => project.manifest.requirements.map(requirement => ({
+            project,
+            requirement,
+            status: evaluateRequirementStatus(requirement, project.evidence, project.manifestSha256, project.fileSha256)
+        })));
+        const total = requirements.length;
+        const verified = requirements.filter(item => item.status === 'verified').length;
 
         const summary = document.createElement('p');
         summary.className = 'nexcode-requirements-summary';
-        summary.textContent = `0 verified / ${total} requirements`;
-        this.content.append(summary);
+        summary.textContent = `${verified} verified / ${total} requirements`;
 
         const note = document.createElement('p');
         note.className = 'nexcode-requirements-note';
-        note.textContent = 'Requirements stay unverified until test execution produces linked evidence.';
-        this.content.append(note);
+        note.textContent = 'Verification requires passing linked tests and unchanged manifest/source hashes. Local reports are not signed attestations.';
+        this.content.append(summary, note);
 
         for (const project of projects) {
             const section = document.createElement('section');
@@ -116,7 +174,8 @@ export class RequirementsWidget extends BaseWidget {
             title.title = project.root.resource.toString();
             section.append(title);
 
-            for (const requirement of project.manifest.requirements) {
+            for (const item of requirements.filter(entry => entry.project === project)) {
+                const { requirement, status: requirementStatus } = item;
                 const card = document.createElement('article');
                 card.className = 'nexcode-requirement-card';
 
@@ -128,8 +187,8 @@ export class RequirementsWidget extends BaseWidget {
                 identifier.textContent = requirement.id;
 
                 const status = document.createElement('span');
-                status.className = 'nexcode-requirement-status';
-                status.textContent = 'Unverified';
+                status.className = `nexcode-requirement-status nexcode-requirement-status-${requirementStatus}`;
+                status.textContent = this.statusLabel(requirementStatus);
                 cardHeader.append(identifier, status);
                 card.append(cardHeader);
 
@@ -149,14 +208,27 @@ export class RequirementsWidget extends BaseWidget {
 
                 const testReferences = document.createElement('p');
                 testReferences.className = 'nexcode-requirement-tests';
-                testReferences.textContent = requirement.tests.length === 0
-                    ? 'No linked tests'
-                    : `${requirement.tests.length} linked test${requirement.tests.length === 1 ? '' : 's'}`;
+                const linkedFiles = `${requirement.sourceFiles.length} source file${requirement.sourceFiles.length === 1 ? '' : 's'}`;
+                const linkedTests = `${requirement.tests.length} linked test${requirement.tests.length === 1 ? '' : 's'}`;
+                testReferences.textContent = `${linkedFiles} / ${linkedTests}`;
                 card.append(testReferences);
                 section.append(card);
             }
 
             this.content.append(section);
+        }
+    }
+
+    private statusLabel(status: RequirementStatus): string {
+        switch (status) {
+            case 'verified':
+                return 'Verified';
+            case 'failed':
+                return 'Failed';
+            case 'testing':
+                return 'Testing';
+            case 'unverified':
+                return 'Unverified';
         }
     }
 

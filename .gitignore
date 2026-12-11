@@ -4,4 +4,5 @@ node_modules/
 electron-app/src-gen/
 electron-app/gen-esbuild.*.mjs
 .browser_modules/
+tests/fixtures/attendance/.nexcode/evidence.json
 *.log

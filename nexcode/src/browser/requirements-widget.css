@@ -59,6 +59,18 @@
     font-size: var(--theia-ui-font-size0);
 }
 
+.nexcode-requirement-status-verified {
+    color: var(--theia-testing-iconPassed, #10b981);
+}
+
+.nexcode-requirement-status-failed {
+    color: var(--theia-errorForeground, #ef4444);
+}
+
+.nexcode-requirement-status-testing {
+    color: var(--theia-editorWarning-foreground, #f59e0b);
+}
+
 .nexcode-requirement-statement {
     margin: 8px 0;
 }

@@ -9,6 +9,7 @@
         "A new non-empty student ID can be registered.",
         "A duplicate student ID is rejected."
       ],
+      "sourceFiles": ["src/attendance-register.js"],
       "tests": [
         "test/attendance.test.js#registers-a-student",
         "test/attendance.test.js#rejects-a-duplicate-student-id"
@@ -21,6 +22,7 @@
         "The recorded status is present for the requested student and date.",
         "Attendance cannot be recorded for an unknown student."
       ],
+      "sourceFiles": ["src/attendance-register.js"],
       "tests": [
         "test/attendance.test.js#records-attendance-for-a-registered-student",
         "test/attendance.test.js#rejects-attendance-for-an-unknown-student"

@@ -1,0 +1,126 @@
+import { Requirement } from './requirements-manifest';
+
+export interface EvidenceTestResult {
+    selector: string;
+    outcome: 'passed' | 'failed';
+    durationMs: number;
+}
+
+export interface EvidenceReport {
+    schemaVersion: 1;
+    runner: 'node:test';
+    command: string[];
+    nodeVersion: string;
+    startedAt: string;
+    finishedAt: string;
+    exitCode: number;
+    manifestSha256: string;
+    fileSha256: Record<string, string>;
+    tests: EvidenceTestResult[];
+}
+
+export type RequirementStatus = 'verified' | 'failed' | 'testing' | 'unverified';
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isSha256(value: unknown): value is string {
+    return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+}
+
+export function parseEvidenceReport(content: string): EvidenceReport {
+    let value: unknown;
+    try {
+        value = JSON.parse(content);
+    } catch (error) {
+        throw new Error(`Evidence report must contain valid JSON: ${error instanceof Error ? error.message : String(error)}`);
+    }
+
+    if (!isRecord(value) || value.schemaVersion !== 1 || value.runner !== 'node:test') {
+        throw new Error('Evidence report must use schemaVersion 1 and the node:test runner.');
+    }
+    if (!Array.isArray(value.command) || value.command.length === 0
+        || !value.command.every(part => typeof part === 'string')) {
+        throw new Error('Evidence report command must be a non-empty string array.');
+    }
+    if (typeof value.nodeVersion !== 'string'
+        || typeof value.startedAt !== 'string'
+        || typeof value.finishedAt !== 'string'
+        || typeof value.exitCode !== 'number'
+        || !Number.isInteger(value.exitCode)
+        || !isSha256(value.manifestSha256)
+        || !isRecord(value.fileSha256)
+        || !Array.isArray(value.tests)) {
+        throw new Error('Evidence report is missing required run metadata.');
+    }
+    const fileSha256: Record<string, string> = {};
+    for (const [file, hash] of Object.entries(value.fileSha256)) {
+        if (!isSha256(hash)) {
+            throw new Error(`Evidence report contains an invalid file hash for ${file}.`);
+        }
+        fileSha256[file] = hash;
+    }
+
+    const tests = value.tests.map((entry, index): EvidenceTestResult => {
+        if (!isRecord(entry)
+            || typeof entry.selector !== 'string'
+            || (entry.outcome !== 'passed' && entry.outcome !== 'failed')
+            || typeof entry.durationMs !== 'number'
+            || !Number.isFinite(entry.durationMs)
+            || entry.durationMs < 0) {
+            throw new Error(`Evidence report tests[${index}] is invalid.`);
+        }
+        return {
+            selector: entry.selector,
+            outcome: entry.outcome,
+            durationMs: entry.durationMs
+        };
+    });
+
+    return {
+        schemaVersion: 1,
+        runner: 'node:test',
+        command: value.command,
+        nodeVersion: value.nodeVersion,
+        startedAt: value.startedAt,
+        finishedAt: value.finishedAt,
+        exitCode: value.exitCode,
+        manifestSha256: value.manifestSha256,
+        fileSha256,
+        tests
+    };
+}
+
+export function evaluateRequirementStatus(
+    requirement: Requirement,
+    evidence: EvidenceReport | undefined,
+    manifestSha256: string,
+    currentFileHashes: Record<string, string>
+): RequirementStatus {
+    if (!evidence || evidence.manifestSha256 !== manifestSha256 || requirement.tests.length === 0) {
+        return 'unverified';
+    }
+
+    const referencedFiles = [
+        ...requirement.sourceFiles,
+        ...requirement.tests.map(selector => selector.slice(0, selector.lastIndexOf('#')))
+    ];
+    if (referencedFiles.some(file => !evidence.fileSha256[file]
+        || evidence.fileSha256[file] !== currentFileHashes[file])) {
+        return 'unverified';
+    }
+
+    const results = new Map(evidence.tests.map(result => [result.selector, result.outcome]));
+    const outcomes = requirement.tests.map(selector => results.get(selector));
+    if (outcomes.some(outcome => outcome === 'failed')) {
+        return 'failed';
+    }
+    if (evidence.exitCode === 0 && outcomes.every(outcome => outcome === 'passed')) {
+        return 'verified';
+    }
+    if (outcomes.some(outcome => outcome === 'passed')) {
+        return 'testing';
+    }
+    return 'unverified';
+}

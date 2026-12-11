@@ -317,7 +317,9 @@ Electron bundle build passed, and the desktop app launched through Theia's
 build script imports. A Windows CI build, an initial threat model, and a
 deterministic attendance fixture with executable tests are now defined. The
 Requirements view reads each workspace's `.nexcode/requirements.json` and
-keeps every item unverified until execution evidence is integrated. The
+derives fixture status from locally generated test results tied to manifest,
+source, and test hashes. Generic test-framework integration and signed
+attestations remain future work. The
 Windows SDK 10.0.28000 is installed; native builds must run in the Visual
 Studio Developer Command Prompt because the ordinary shell does not expose
 the SDK to node-gyp. The initial audit reported 31 advisories (24 moderate and

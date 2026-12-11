@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/attendance.test.js"
+    "test": "node --test test/attendance.test.js",
+    "verify": "node ../../../scripts/verify-requirements.mjs"
   }
 }

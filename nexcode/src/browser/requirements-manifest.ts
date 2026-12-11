@@ -2,6 +2,7 @@ export interface Requirement {
     id: string;
     statement: string;
     acceptanceCriteria: string[];
+    sourceFiles: string[];
     tests: string[];
 }
 
@@ -28,6 +29,28 @@ function textList(value: unknown, label: string, allowEmpty = false): string[] {
     }
 
     return value.map((item, index) => requiredText(item, `${label}[${index}]`));
+}
+
+function workspacePath(value: string, label: string): string {
+    const segments = value.split('/');
+    if (value.startsWith('/') || value.includes('\\') || /^[A-Za-z]:/.test(value)
+        || segments.some(segment => segment === '' || segment === '.' || segment === '..')) {
+        throw new Error(`${label} must be a safe workspace-relative path using forward slashes.`);
+    }
+    return value;
+}
+
+function testSelector(value: string, label: string): string {
+    const separator = value.lastIndexOf('#');
+    if (separator <= 0 || separator === value.length - 1) {
+        throw new Error(`${label} must use the format path/to/test#test-name.`);
+    }
+    const file = workspacePath(value.slice(0, separator), `${label} path`);
+    const name = value.slice(separator + 1);
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)) {
+        throw new Error(`${label} test-name must be a lowercase kebab-case selector.`);
+    }
+    return `${file}#${name}`;
 }
 
 export function parseRequirementsManifest(content: string): RequirementsManifest {
@@ -63,7 +86,10 @@ export function parseRequirementsManifest(content: string): RequirementsManifest
             id,
             statement: requiredText(entry.statement, `requirements[${index}].statement`),
             acceptanceCriteria: textList(entry.acceptanceCriteria, `requirements[${index}].acceptanceCriteria`),
+            sourceFiles: textList(entry.sourceFiles ?? [], `requirements[${index}].sourceFiles`, true)
+                .map((file, fileIndex) => workspacePath(file, `requirements[${index}].sourceFiles[${fileIndex}]`)),
             tests: textList(entry.tests, `requirements[${index}].tests`, true)
+                .map((selector, testIndex) => testSelector(selector, `requirements[${index}].tests[${testIndex}]`))
         };
     });
 

@@ -10,6 +10,7 @@
     "prepare": "npm run prepare --workspace=nexcode",
     "postinstall": "theia check:theia-version",
     "start:electron": "npm --prefix electron-app start",
+    "test:fixture": "node --test tests/fixtures/attendance/test/attendance.test.js",
     "watch:electron": "npm run watch --workspaces --if-present"
   },
   "devDependencies": {

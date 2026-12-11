@@ -312,12 +312,14 @@ desktop application and NEXCODE extension package using Theia 1.78.0 and
 Electron 45.4.1. A clean `npm ci` passed, the extension's TypeScript build and
 Electron bundle build passed, and the desktop app launched through Theia's
 `ready` state. The app directly declares `yargs`, which its generated Electron
-build script imports. The Windows SDK 10.0.28000 is installed; native builds
-must run in the Visual Studio Developer Command Prompt because the ordinary
-shell does not expose the SDK to node-gyp. The latest install audit reported
-31 advisories (24 moderate and 7 high); these still need review and scoping or
-remediation before public release. License inventory, exact Windows support
-floor, CI, and threat-model work are also pending, so Phase 1 is not complete.
+build script imports. A Windows CI build, an initial threat model, and a
+deterministic attendance fixture with executable tests are now defined. The
+Windows SDK 10.0.28000 is installed; native builds must run in the Visual
+Studio Developer Command Prompt because the ordinary shell does not expose
+the SDK to node-gyp. The latest install audit reported 31 advisories (24
+moderate and 7 high); these still need review and scoping or remediation before
+public release. License inventory and a validated supported Windows floor
+remain pending, so Phase 1 is not complete.
 
 1. Generate a minimal Theia desktop product using the officially supported
    project conventions. **Done.**
@@ -326,11 +328,13 @@ floor, CI, and threat-model work are also pending, so Phase 1 is not complete.
    bundle build, and startup smoke test passed on this Windows 11 development
    host; packaging and offline behavior remain unverified.**
 3. Record the exact runtime/toolchain versions, supported Windows floor,
-   package manager, license inventory, and build commands.
+   package manager, license inventory, and build commands. **Runtime versions
+   and build commands recorded; license inventory and Windows floor pending.**
 4. Review and resolve or explicitly scope the high-severity dependency
    advisories before allowing the starter into a public release.
 5. Establish requirement IDs, a small deterministic fixture project, and the
-   initial threat model and CI checks.
+   initial threat model and CI checks. **Initial threat model, CI workflow,
+   fixture requirements, and tests are in place.**
 6. Proceed to Phase 2 only after the Phase 1 exit gate passes.
 
 ## 13. Reference

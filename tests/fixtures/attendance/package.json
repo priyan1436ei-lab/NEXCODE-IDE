@@ -1,0 +1,8 @@
+{
+  "name": "nexcode-attendance-fixture",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/attendance.test.js"
+  }
+}

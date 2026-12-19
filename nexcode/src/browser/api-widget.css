@@ -1,0 +1,102 @@
+.nexcode-api-widget {
+    overflow: auto;
+}
+
+.nexcode-api-content {
+    max-width: 980px;
+    padding: 16px;
+}
+
+.nexcode-api-content h2 {
+    margin-top: 0;
+}
+
+.nexcode-api-form {
+    display: grid;
+    gap: 10px;
+}
+
+.nexcode-api-request-row {
+    display: grid;
+    grid-template-columns: 110px minmax(0, 1fr) 90px 90px;
+    gap: 8px;
+}
+
+.nexcode-api-collection {
+    display: grid;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid var(--theia-widget-border);
+    border-radius: 4px;
+}
+
+.nexcode-api-collection h3,
+.nexcode-api-collection p {
+    margin: 0;
+}
+
+.nexcode-api-collection p,
+.nexcode-api-collection-status {
+    color: var(--theia-descriptionForeground);
+}
+
+.nexcode-api-request-name,
+.nexcode-api-saved-requests {
+    box-sizing: border-box;
+    width: 100%;
+    border: 1px solid var(--theia-widget-border);
+    border-radius: 4px;
+    background: var(--theia-input-background);
+    color: var(--theia-input-foreground);
+    padding: 8px;
+    font: inherit;
+}
+
+.nexcode-api-collection-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.nexcode-api-send:disabled,
+.nexcode-api-cancel:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.nexcode-api-method,
+.nexcode-api-url,
+.nexcode-api-headers,
+.nexcode-api-body {
+    box-sizing: border-box;
+    width: 100%;
+    border: 1px solid var(--theia-widget-border);
+    border-radius: 4px;
+    background: var(--theia-input-background);
+    color: var(--theia-input-foreground);
+    padding: 8px;
+    font: inherit;
+}
+
+.nexcode-api-headers,
+.nexcode-api-body,
+.nexcode-api-response-headers,
+.nexcode-api-response-body {
+    font-family: var(--theia-code-font-family);
+}
+
+.nexcode-api-response-status {
+    font-weight: 600;
+}
+
+.nexcode-api-response-headers,
+.nexcode-api-response-body {
+    min-height: 48px;
+    max-height: 260px;
+    overflow: auto;
+    border: 1px solid var(--theia-widget-border);
+    border-radius: 4px;
+    background: var(--theia-editor-background);
+    padding: 10px;
+    white-space: pre-wrap;
+}

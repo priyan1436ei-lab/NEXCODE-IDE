@@ -1,0 +1,60 @@
+.nexcode-git-widget {
+    overflow: auto;
+    padding: 12px;
+}
+
+.nexcode-git-content h2 {
+    margin-top: 0;
+}
+
+.nexcode-git-content input {
+    box-sizing: border-box;
+    width: calc(100% - 110px);
+    margin: 8px 4px 8px 0;
+    border: 1px solid var(--theia-widget-border);
+    border-radius: 4px;
+    background: var(--theia-input-background);
+    color: var(--theia-input-foreground);
+    padding: 8px;
+}
+
+.nexcode-git-content label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 8px 4px;
+}
+
+.nexcode-git-content input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    padding: 0;
+}
+
+.nexcode-git-content select {
+    box-sizing: border-box;
+    max-width: 100%;
+    margin: 8px 4px 8px 0;
+    border: 1px solid var(--theia-widget-border);
+    border-radius: 4px;
+    background: var(--theia-input-background);
+    color: var(--theia-input-foreground);
+    padding: 8px;
+}
+
+.nexcode-git-status {
+    min-height: 20px;
+    color: var(--theia-descriptionForeground);
+}
+
+.nexcode-git-result {
+    max-height: 420px;
+    overflow: auto;
+    white-space: pre-wrap;
+    border: 1px solid var(--theia-widget-border);
+    border-radius: 4px;
+    background: var(--theia-editor-background);
+    padding: 8px;
+    font-size: var(--theia-ui-font-size0);
+}

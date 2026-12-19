@@ -1,0 +1,31 @@
+.nexcode-settings-widget {
+    overflow: auto;
+}
+
+.nexcode-settings-content {
+    max-width: 720px;
+    padding: 16px;
+}
+
+.nexcode-settings-content h2 {
+    margin-top: 0;
+}
+
+.nexcode-settings-content label {
+    display: grid;
+    grid-template-columns: 180px minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    margin: 10px 0;
+}
+
+.nexcode-settings-content select,
+.nexcode-settings-content input {
+    box-sizing: border-box;
+    width: 100%;
+    border: 1px solid var(--theia-widget-border);
+    border-radius: 4px;
+    background: var(--theia-input-background);
+    color: var(--theia-input-foreground);
+    padding: 8px;
+}

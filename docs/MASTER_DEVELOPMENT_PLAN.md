@@ -1,7 +1,8 @@
 # NEXCODE IDE — Master Development Plan
 
 **Plan version:** 1.0
-**Status:** Phase 1 in progress; Windows desktop starter builds and launches
+**Status:** Phase 1 release gates in progress; Phase 2 workbench
+development underway
 **Product:** Windows-first AI-powered desktop development environment
 **Tagline:** Think. Design. Build. Verify. Deploy.
 
@@ -316,27 +317,78 @@ Electron bundle build passed, and the desktop app launched through Theia's
 `ready` state. The app directly declares `yargs`, which its generated Electron
 build script imports. A Windows CI build, an initial threat model, and a
 deterministic attendance fixture with executable tests are now defined. The
-Requirements view reads each workspace's `.nexcode/requirements.json` and
-derives fixture status from locally generated test results tied to manifest,
-source, and test hashes. Generic test-framework integration and signed
-attestations remain future work. The
+Requirements view reads and edits each workspace's `.nexcode/requirements.json`
+with permission checks and stale-write guards, then derives fixture status from
+locally generated test results tied to manifest, source, and test hashes.
+Generic test-framework integration and signed attestations remain future work. The
 Windows SDK 10.0.28000 is installed; native builds must run in the Visual
 Studio Developer Command Prompt because the ordinary shell does not expose
 the SDK to node-gyp. The initial audit reported 31 advisories (24 moderate and
 7 high); non-forced `npm audit fix` updated the lockfile and the latest audit
-now reports 29 advisories (24 moderate and 5 high). The
-production-only audit reports 19 moderate and no high advisories; all five
+now reports 37 advisories in the full development dependency graph (32 moderate
+and 5 high) after adding Windows packaging tooling. The
+production-only audit reports 20 moderate and no high advisories; all five
 remaining high findings are in the development/build dependency graph. These
 still need review and scoping or remediation before public release. License
 inventory and a validated supported Windows floor remain pending, so Phase 1
-is not complete.
+is not complete. The initial Phase 2 welcome workflow is implemented: an empty
+workspace opens the NEXCODE welcome view with Create Project, Open Folder, and
+Open Recent actions; a created folder is opened as the workspace, and the view
+closes when a workspace is selected. Project names are validated against path
+traversal and Windows-invalid names. An Electron smoke test creates a project
+folder and verifies the workspace switch; Open Folder opens a selected folder
+without trusting its contents, and Open Recent reopens the created project.
+The Explorer smoke test creates a file and folder in the workspace. The
+Requirements view smoke test verifies the attendance fixture displays both
+requirements as verified when its evidence hashes match, displays run metadata
+and individual test outcomes, opens linked source and test files, and
+invalidates evidence after a linked source change.
+The editor smoke test opens a workspace file from Explorer, edits it in Monaco
+with external HTTP(S) requests blocked, and verifies the saved contents.
+The Architecture view renders a 2D manifest-derived topology, opens source and
+test references, and infers bounded relative import edges from declared files.
+Language-aware and transitive source analysis remains future work.
+Parallel Reality creates detached Git worktrees for named alternatives and
+runs a declared shared test file in each, with duration and exit evidence.
+The API Studio provides HTTP method selection, JSON headers, request bodies,
+and status/header/body response inspection against local or reachable endpoints.
+The Model Studio tests a local Ollama-compatible endpoint and discovers installed
+models without storing credentials.
+Agent Studio includes create-checkpoint and restore-latest controls backed by
+workspace snapshots that exclude `.git`, `.nexcode`, and symbolic-link entries.
+The Security backend redacts matched secret values and reports file, line,
+and rule evidence for private keys, API keys, and passwords.
+Deployment Studio exposes only a local npm build and Docker image build,
+both behind deploy-permission and confirmation prompts; cloud providers remain
+future scope.
+The Agent Studio can generate and cancel a reviewable plan from a local Ollama
+model, require explicit approval, and hand approved declared test files to an
+integrated terminal without applying file edits.
+The Permission Dashboard exposes deny/ask/allow controls for reads, edits,
+shell, network, install, delete, secret, and deploy actions; sensitive agents
+and network/model views enforce deny boundaries.
+The Design Studio supports sandboxed loopback-only local preview URLs;
+screenshot-assisted component generation remains future work.
+The SQLite Database Studio includes a real local backend, mutation confirmation,
+an Electron-smoke-tested query/result flow, and closes one-off query handles.
+The NEXCODE Settings view persists theme, editor font size and font family
+preferences and displays keyboard shortcuts.
+The Git service inspects status, diff and log and creates confirmed local
+commits; the VS Code Git extension provider is still blocked by advisory/SDK
+review.
+Theia workspace
+search and replace are integrated; the Electron smoke test finds a unique
+marker and verifies its replacement in a workspace file. Terminal smoke tests
+execute commands in two integrated terminals and verify file output. The native folder picker is stubbed, so its real OS behavior remains
+untested. These checks do not complete the Phase 2 acceptance gate.
 
 1. Generate a minimal Theia desktop product using the officially supported
    project conventions. **Done.**
 2. Build and launch it on the target Windows environment; validate native
    dependencies, packaging, and offline startup. **Clean install, Electron
    bundle build, and startup smoke test passed on this Windows 11 development
-   host; packaging and offline behavior remain unverified.**
+   host; basic file editing passed with external HTTP(S) blocked. Packaging
+   and clean-machine offline startup remain unverified.**
 3. Record the exact runtime/toolchain versions, supported Windows floor,
    package manager, license inventory, and build commands. **Runtime versions
    and build commands recorded; license inventory and Windows floor pending.**
@@ -345,7 +397,8 @@ is not complete.
 5. Establish requirement IDs, a small deterministic fixture project, and the
    initial threat model and CI checks. **Initial threat model, CI workflow,
    fixture requirements, and tests are in place.**
-6. Proceed to Phase 2 only after the Phase 1 exit gate passes.
+6. Phase 2 workbench implementation is underway. Keep the Phase 1 release gate
+   open and do not claim release readiness until it passes.
 
 ## 13. Reference
 

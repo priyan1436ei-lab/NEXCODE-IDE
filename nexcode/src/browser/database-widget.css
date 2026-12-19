@@ -1,0 +1,47 @@
+.nexcode-database-widget {
+    overflow: auto;
+}
+
+.nexcode-database-content {
+    max-width: 980px;
+    padding: 16px;
+}
+
+.nexcode-database-content h2 {
+    margin-top: 0;
+}
+
+.nexcode-database-sql {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 160px;
+    border: 1px solid var(--theia-widget-border);
+    border-radius: 4px;
+    background: var(--theia-editor-background);
+    color: var(--theia-input-foreground);
+    padding: 10px;
+    font-family: var(--theia-code-font-family);
+}
+
+.nexcode-database-run {
+    margin-top: 8px;
+}
+
+.nexcode-database-status {
+    min-height: 20px;
+    color: var(--theia-descriptionForeground);
+}
+
+.nexcode-database-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--theia-code-font-family);
+    font-size: var(--theia-ui-font-size0);
+}
+
+.nexcode-database-table th,
+.nexcode-database-table td {
+    border: 1px solid var(--theia-widget-border);
+    padding: 6px 8px;
+    text-align: left;
+}

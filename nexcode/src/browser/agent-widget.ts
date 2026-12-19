@@ -1,0 +1,796 @@
+import { inject, injectable } from '@theia/core/shared/inversify';
+import { BaseWidget } from '@theia/core/lib/browser';
+import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
+import { PermissionService } from './permission-service';
+import {
+    ChatMessage,
+    createChatRequest,
+    defaultAIProviderEndpoints,
+    extractChatContent,
+    readAIModelSelection,
+    streamChatContent
+} from '../common/ai-provider-client';
+import { CheckpointService } from '../common/checkpoint-service';
+import { TestExecutionService } from '../common/test-execution-service';
+import { WorkspaceEditService, WorkspaceFileEdit, WorkspaceFilePreview } from '../common/workspace-edit-service';
+
+const agentRoleInstructions: Record<string, string> = {
+    architect: 'Role focus: Architect. Prioritize component boundaries, data flow, dependencies, and migration risks.',
+    uiux: 'Role focus: UI/UX. Prioritize accessible interaction, clear visual hierarchy, and consistency with existing patterns.',
+    developer: 'Role focus: Developer. Prioritize a minimal, maintainable implementation that fits local code conventions.',
+    database: 'Role focus: Database. Prioritize schema integrity, query safety, data migrations, and persistence risks.',
+    testing: 'Role focus: Testing. Prioritize measurable acceptance criteria, representative tests, and reproducible evidence; never claim tests ran unless they did.',
+    debugging: 'Role focus: Debugging. Prioritize reproducing the defect, tracing its root cause, and adding regression coverage.',
+    security: 'Role focus: Security. Prioritize trust boundaries, input validation, secret handling, and fail-closed behavior; do not perform external actions.',
+    devops: 'Role focus: DevOps. Prioritize reproducible builds, deployment configuration, observability, and rollback.',
+    reviewer: 'Role focus: Reviewer. Prioritize correctness, regression risk, edge cases, and verification; report concerns before recommending approval.',
+    documentation: 'Role focus: Documentation. Prioritize user-facing guidance, setup instructions, and keeping documentation aligned with behavior.'
+};
+
+@injectable()
+export class AgentWidget extends BaseWidget {
+    static readonly ID = 'nexcode.agent';
+    private planRequest?: AbortController;
+    private fileChangeRequest?: AbortController;
+    private testRunId?: string;
+    private pendingEdits?: WorkspaceFilePreview[];
+
+    constructor(
+        @inject(TestExecutionService) private readonly testExecution: TestExecutionService,
+        @inject(WorkspaceService) private readonly workspaceService: WorkspaceService,
+        @inject(PermissionService) private readonly permissions: PermissionService,
+        @inject(CheckpointService) private readonly checkpoints: CheckpointService,
+        @inject(WorkspaceEditService) private readonly workspaceEdits: WorkspaceEditService
+    ) {
+        super();
+        this.id = AgentWidget.ID;
+        this.title.label = 'Agent';
+        this.title.caption = 'Reviewable AI-assisted development';
+        this.title.iconClass = 'codicon codicon-copilot';
+        this.addClass('nexcode-agent-widget');
+
+        const content = document.createElement('main');
+        content.className = 'nexcode-agent-content';
+        const heading = document.createElement('h2');
+        heading.textContent = 'Agent Studio';
+
+        const form = document.createElement('form');
+        form.className = 'nexcode-agent-form';
+
+        const provider = document.createElement('select');
+        provider.setAttribute('aria-label', 'Agent AI provider');
+        for (const [value, label] of [
+            ['ollama', 'Ollama'],
+            ['openai-compatible', 'OpenAI-compatible'],
+            ['gemini', 'Google Gemini'],
+            ['anthropic', 'Anthropic Claude']
+        ] as const) {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = label;
+            provider.append(option);
+        }
+
+        const role = document.createElement('select');
+        role.setAttribute('aria-label', 'Agent role');
+        for (const [value, label] of [
+            ['architect', 'Architect'],
+            ['uiux', 'UI/UX'],
+            ['developer', 'Developer'],
+            ['database', 'Database'],
+            ['testing', 'Testing'],
+            ['debugging', 'Debugging'],
+            ['security', 'Security'],
+            ['devops', 'DevOps'],
+            ['reviewer', 'Reviewer'],
+            ['documentation', 'Documentation']
+        ]) {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = label;
+            role.append(option);
+        }
+        role.value = 'developer';
+        const roleLabel = document.createElement('label');
+        roleLabel.className = 'nexcode-agent-role';
+        roleLabel.append('Agent role ', role);
+        const roleHint = document.createElement('p');
+        roleHint.className = 'nexcode-agent-role-hint';
+        roleHint.textContent = 'Role prompts guide one step. Coordinated plans run five role passes sequentially; no parallel file writes.';
+
+        const endpoint = document.createElement('input');
+        endpoint.type = 'url';
+        endpoint.value = 'http://127.0.0.1:11434';
+        endpoint.setAttribute('aria-label', 'Agent endpoint');
+
+        const model = document.createElement('input');
+        model.type = 'text';
+        model.value = 'qwen2.5-coder:7b';
+        model.setAttribute('aria-label', 'Agent model');
+
+        const apiKey = document.createElement('input');
+        apiKey.type = 'password';
+        apiKey.autocomplete = 'off';
+        apiKey.placeholder = 'API key (current session only)';
+        apiKey.setAttribute('aria-label', 'Agent API key');
+        apiKey.disabled = true;
+
+        const timeout = document.createElement('input');
+        timeout.type = 'number';
+        timeout.min = '5';
+        timeout.max = '600';
+        timeout.step = '5';
+        timeout.value = '120';
+        timeout.setAttribute('aria-label', 'Agent generation timeout (seconds)');
+        const timeoutLabel = document.createElement('label');
+        timeoutLabel.className = 'nexcode-agent-timeout';
+        timeoutLabel.append('Generation timeout (seconds) ', timeout);
+
+        const task = document.createElement('textarea');
+        task.rows = 5;
+        task.placeholder = 'Describe the implementation task';
+        task.setAttribute('aria-label', 'Agent task');
+
+        const generate = document.createElement('button');
+        generate.className = 'theia-button';
+        generate.type = 'submit';
+        generate.textContent = 'Generate Plan';
+
+        const coordinate = document.createElement('button');
+        coordinate.className = 'theia-button';
+        coordinate.type = 'button';
+        coordinate.textContent = 'Run Coordinated Plan';
+
+        const cancel = document.createElement('button');
+        cancel.className = 'theia-button';
+        cancel.type = 'button';
+        cancel.textContent = 'Cancel Plan';
+        cancel.disabled = true;
+        const loadModel = document.createElement('button');
+        loadModel.className = 'theia-button';
+        loadModel.type = 'button';
+        loadModel.textContent = 'Load Model Studio Selection';
+
+        const formActions = document.createElement('div');
+        formActions.className = 'nexcode-agent-form-actions';
+        formActions.append(generate, coordinate, cancel, loadModel);
+        form.append(provider, roleLabel, endpoint, model, apiKey, timeoutLabel, task, formActions);
+
+        const plan = document.createElement('pre');
+        plan.className = 'nexcode-agent-plan';
+        plan.textContent = 'No plan generated.';
+
+        const status = document.createElement('p');
+        status.className = 'nexcode-agent-status';
+        status.setAttribute('role', 'status');
+
+        const actions = document.createElement('div');
+        actions.className = 'nexcode-agent-actions';
+        const approve = document.createElement('button');
+        approve.className = 'theia-button';
+        approve.type = 'button';
+        approve.textContent = 'Approve Plan';
+        approve.disabled = true;
+        const run = document.createElement('button');
+        run.className = 'theia-button';
+        run.type = 'button';
+        run.textContent = 'Run Declared Tests';
+        run.disabled = true;
+        const generateChange = document.createElement('button');
+        generateChange.className = 'theia-button';
+        generateChange.type = 'button';
+        generateChange.textContent = 'Generate File Changes';
+        generateChange.disabled = true;
+        const cancelChange = document.createElement('button');
+        cancelChange.className = 'theia-button';
+        cancelChange.type = 'button';
+        cancelChange.textContent = 'Cancel File Changes';
+        cancelChange.disabled = true;
+        const applyChange = document.createElement('button');
+        applyChange.className = 'theia-button';
+        applyChange.type = 'button';
+        applyChange.textContent = 'Apply Approved Changes';
+        applyChange.disabled = true;
+        const cancelTests = document.createElement('button');
+        cancelTests.className = 'theia-button';
+        cancelTests.type = 'button';
+        cancelTests.textContent = 'Cancel Tests';
+        cancelTests.disabled = true;
+        const checkpoint = document.createElement('button');
+        checkpoint.className = 'theia-button';
+        checkpoint.type = 'button';
+        checkpoint.textContent = 'Create Checkpoint';
+        const restore = document.createElement('button');
+        restore.className = 'theia-button';
+        restore.type = 'button';
+        restore.textContent = 'Restore Latest';
+        actions.append(approve, generateChange, cancelChange, applyChange, run, cancelTests, checkpoint, restore);
+
+        const changePreview = document.createElement('pre');
+        changePreview.className = 'nexcode-agent-change-preview';
+        changePreview.textContent = 'No file change proposed.';
+        content.append(heading, roleHint, form, plan, changePreview, status, actions);
+        this.node.append(content);
+
+        this.addEventListener(form, 'submit', event => {
+            event.preventDefault();
+            void this.generatePlan(provider.value, role.value, endpoint.value, model.value, apiKey.value, timeout.value, task.value,
+                plan, status, approve, generate, coordinate, cancel);
+        });
+        this.addEventListener(coordinate, 'click', () => {
+            void this.generateCoordinatedPlan(provider.value, endpoint.value, model.value, apiKey.value, timeout.value, task.value,
+                plan, status, approve, generate, coordinate, cancel);
+        });
+        let currentProvider = provider.value;
+        this.addEventListener(provider, 'change', () => {
+            if (provider.value !== currentProvider) {
+                apiKey.value = '';
+                currentProvider = provider.value;
+            }
+            apiKey.disabled = provider.value === 'ollama';
+            if (Object.values(defaultAIProviderEndpoints).includes(endpoint.value)) {
+                endpoint.value = defaultAIProviderEndpoints[provider.value as keyof typeof defaultAIProviderEndpoints];
+            }
+        });
+        this.addEventListener(loadModel, 'click', () => {
+            this.loadModelSelection(provider, endpoint, model, apiKey, status);
+        });
+        this.addEventListener(cancel, 'click', () => {
+            this.planRequest?.abort();
+        });
+        this.addEventListener(approve, 'click', () => {
+            if (approve.disabled) {
+                return;
+            }
+            run.disabled = false;
+            generateChange.disabled = false;
+            approve.disabled = true;
+            status.textContent = 'Plan approved. Declared tests require explicit execution.';
+        });
+        this.addEventListener(generateChange, 'click', () => {
+            void this.generateFileChange(provider.value, role.value, endpoint.value, model.value, apiKey.value, timeout.value,
+                task.value, plan.textContent ?? '',
+                changePreview, status, generateChange, cancelChange, applyChange);
+        });
+        this.addEventListener(cancelChange, 'click', () => {
+            this.fileChangeRequest?.abort();
+        });
+        this.addEventListener(applyChange, 'click', () => {
+            void this.applyFileChange(status, changePreview, applyChange);
+        });
+        this.addEventListener(run, 'click', () => {
+            void this.runDeclaredTests(status, run, cancelTests);
+        });
+        this.addEventListener(cancelTests, 'click', () => {
+            void this.cancelDeclaredTests(status);
+        });
+        this.addEventListener(checkpoint, 'click', () => {
+            void this.createCheckpoint(status);
+        });
+        this.addEventListener(restore, 'click', () => {
+            void this.restoreLatest(status);
+        });
+    }
+
+    private loadModelSelection(
+        provider: HTMLSelectElement,
+        endpoint: HTMLInputElement,
+        model: HTMLInputElement,
+        apiKey: HTMLInputElement,
+        status: HTMLElement
+    ): void {
+        try {
+            const selection = readAIModelSelection(window.localStorage);
+            if (!selection) {
+                status.textContent = 'No Model Studio selection has been saved.';
+                return;
+            }
+            provider.value = selection.provider;
+            provider.dispatchEvent(new Event('change'));
+            endpoint.value = selection.endpoint;
+            model.value = selection.model;
+            apiKey.value = '';
+            status.textContent = selection.provider === 'ollama'
+                ? `Loaded saved Ollama model "${selection.model}".`
+                : `Loaded saved ${selection.provider === 'gemini' ? 'Google Gemini'
+                    : selection.provider === 'anthropic' ? 'Anthropic Claude' : 'OpenAI-compatible'} model "${selection.model}". Enter an API key to use it.`;
+        } catch (error) {
+            status.textContent = `Could not load Model Studio selection: ${error instanceof Error ? error.message : String(error)}`;
+        }
+    }
+
+    private async generatePlan(
+        providerValue: string,
+        roleValue: string,
+        endpointValue: string,
+        modelName: string,
+        apiKey: string,
+        timeoutValue: string,
+        taskText: string,
+        plan: HTMLElement,
+        status: HTMLElement,
+        approve: HTMLButtonElement,
+        generate: HTMLButtonElement,
+        coordinate: HTMLButtonElement,
+        cancel: HTMLButtonElement
+    ): Promise<void> {
+        approve.disabled = true;
+        generate.disabled = true;
+        coordinate.disabled = true;
+        cancel.disabled = false;
+        status.textContent = 'Generating plan...';
+        plan.textContent = '';
+        this.pendingEdits = undefined;
+        const controller = new AbortController();
+        this.planRequest = controller;
+        let timeoutId: ReturnType<typeof setTimeout> | undefined;
+        let timedOut = false;
+        let timeoutSeconds: number | undefined;
+        try {
+            timeoutSeconds = parseGenerationTimeoutSeconds(timeoutValue);
+            if (this.permissions.get('network') === 'deny') {
+                throw new Error('Network access is denied by the Permission Dashboard.');
+            }
+            timeoutId = setTimeout(() => {
+                timedOut = true;
+                controller.abort();
+            }, timeoutSeconds * 1000);
+            await this.streamChat(providerValue, endpointValue, apiKey, modelName, [{
+                role: 'system',
+                content: `${getAgentRoleInstruction(roleValue)}\nCreate a concise implementation plan. Use numbered steps. Include files to inspect, the proposed change, test command, and risks. Never claim changes were applied.`
+            }, {
+                role: 'user',
+                content: taskText
+            }], controller.signal, content => {
+                plan.textContent = `${plan.textContent ?? ''}${content}`;
+            });
+            if (!plan.textContent?.trim()) {
+                throw new Error('AI provider returned no plan content.');
+            }
+            approve.disabled = false;
+            status.textContent = 'Plan ready for review. Nothing was applied.';
+        } catch (error) {
+            if (timedOut) {
+                plan.textContent = 'Plan generation timed out. Partial output discarded.';
+                status.textContent = `Plan generation timed out after ${timeoutSeconds} seconds.`;
+            } else if (controller.signal.aborted) {
+                plan.textContent = 'Plan generation cancelled. Partial output discarded.';
+            }
+            if (!timedOut) {
+                status.textContent = controller.signal.aborted
+                    ? 'Plan generation cancelled.'
+                    : `Plan generation failed: ${error instanceof Error ? error.message : String(error)}`;
+            }
+        } finally {
+            if (timeoutId) {
+                clearTimeout(timeoutId);
+            }
+            if (this.planRequest === controller) {
+                this.planRequest = undefined;
+            }
+            generate.disabled = false;
+            coordinate.disabled = false;
+            cancel.disabled = true;
+        }
+    }
+
+    private async generateCoordinatedPlan(
+        providerValue: string,
+        endpointValue: string,
+        modelName: string,
+        apiKey: string,
+        timeoutValue: string,
+        taskText: string,
+        plan: HTMLElement,
+        status: HTMLElement,
+        approve: HTMLButtonElement,
+        generate: HTMLButtonElement,
+        coordinate: HTMLButtonElement,
+        cancel: HTMLButtonElement
+    ): Promise<void> {
+        const roles = ['architect', 'developer', 'testing', 'security', 'reviewer'] as const;
+        const roleNames: Record<typeof roles[number], string> = {
+            architect: 'Architect',
+            developer: 'Developer',
+            testing: 'Testing',
+            security: 'Security',
+            reviewer: 'Reviewer'
+        };
+        approve.disabled = true;
+        generate.disabled = true;
+        coordinate.disabled = true;
+        cancel.disabled = false;
+        plan.textContent = '';
+        this.pendingEdits = undefined;
+        const controller = new AbortController();
+        this.planRequest = controller;
+        let timeoutId: ReturnType<typeof setTimeout> | undefined;
+        let timedOutRole: string | undefined;
+        let timeoutSeconds: number | undefined;
+        const roleOutputs: string[] = [];
+        try {
+            timeoutSeconds = parseGenerationTimeoutSeconds(timeoutValue);
+            if (this.permissions.get('network') === 'deny') {
+                throw new Error('Network access is denied by the Permission Dashboard.');
+            }
+            for (const role of roles) {
+                if (controller.signal.aborted) {
+                    throw new Error('Coordinated plan cancelled.');
+                }
+                const roleName = roleNames[role];
+                status.textContent = `${roleName} role is reviewing the task...`;
+                plan.textContent += `${roleName}\n`;
+                const outputStart = plan.textContent.length;
+                timeoutId = setTimeout(() => {
+                    timedOutRole = roleName;
+                    controller.abort();
+                }, timeoutSeconds * 1000);
+                await this.streamChat(providerValue, endpointValue, apiKey, modelName, [{
+                    role: 'system',
+                    content: `${agentRoleInstructions[role]}\nYou are one role in a coordinator-led sequence. Give concise findings for this role, surface uncertainty, and never claim tests or actions were performed.`
+                }, {
+                    role: 'user',
+                    content: `Task:\n${taskText}\n\nPrior role findings:\n${roleOutputs.length > 0 ? roleOutputs.join('\n\n') : '(none; you are first)'}`
+                }], controller.signal, content => {
+                    plan.textContent = `${plan.textContent ?? ''}${content}`;
+                });
+                clearTimeout(timeoutId);
+                timeoutId = undefined;
+                if (controller.signal.aborted) {
+                    throw new Error('Coordinated plan cancelled.');
+                }
+                const roleOutput = plan.textContent.slice(outputStart).trim();
+                if (!roleOutput) {
+                    throw new Error(`${roleName} role returned no findings.`);
+                }
+                roleOutputs.push(`${roleName}: ${roleOutput}`);
+                plan.textContent += '\n\n';
+            }
+            approve.disabled = false;
+            status.textContent = `Coordinated plan ready for review. ${roles.length} roles completed; nothing was applied.`;
+        } catch (error) {
+            plan.textContent = timedOutRole
+                ? `Coordinated plan timed out during ${timedOutRole}. Partial output discarded.`
+                : controller.signal.aborted
+                    ? 'Coordinated plan cancelled. Partial output discarded.'
+                    : plan.textContent;
+            status.textContent = timedOutRole
+                ? `Coordinated plan timed out during ${timedOutRole} after ${timeoutSeconds} seconds.`
+                : controller.signal.aborted
+                    ? 'Coordinated plan cancelled.'
+                    : `Coordinated plan failed: ${error instanceof Error ? error.message : String(error)}`;
+        } finally {
+            if (timeoutId) {
+                clearTimeout(timeoutId);
+            }
+            if (this.planRequest === controller) {
+                this.planRequest = undefined;
+            }
+            generate.disabled = false;
+            coordinate.disabled = false;
+            cancel.disabled = true;
+        }
+    }
+
+    private async generateFileChange(
+        providerValue: string,
+        roleValue: string,
+        endpointValue: string,
+        modelName: string,
+        apiKey: string,
+        timeoutValue: string,
+        taskText: string,
+        planText: string,
+        previewElement: HTMLElement,
+        status: HTMLElement,
+        generate: HTMLButtonElement,
+        cancel: HTMLButtonElement,
+        apply: HTMLButtonElement
+    ): Promise<void> {
+        generate.disabled = true;
+        cancel.disabled = false;
+        apply.disabled = true;
+        this.pendingEdits = undefined;
+        previewElement.textContent = '';
+        status.textContent = 'Generating a file change for review...';
+        const controller = new AbortController();
+        this.fileChangeRequest = controller;
+        let timeoutId: ReturnType<typeof setTimeout> | undefined;
+        let timedOut = false;
+        let timeoutSeconds: number | undefined;
+        try {
+            timeoutSeconds = parseGenerationTimeoutSeconds(timeoutValue);
+            if (this.permissions.get('network') === 'deny') {
+                throw new Error('Network access is denied by the Permission Dashboard.');
+            }
+            await this.workspaceService.ready;
+            const roots = await this.workspaceService.roots;
+            if (roots.length === 0) {
+                throw new Error('Open a workspace before generating a file change.');
+            }
+
+            timeoutId = setTimeout(() => {
+                timedOut = true;
+                controller.abort();
+            }, timeoutSeconds * 1000);
+            const content = await this.requestChat(providerValue, endpointValue, apiKey, modelName, [{
+                role: 'system',
+                content: `${getAgentRoleInstruction(roleValue)}\nReturn JSON only with exactly this shape: {"edits":[{"path":"workspace/relative/file","content":"complete UTF-8 file content"}]}. Propose 1 to 10 file replacements. Never use markdown fences. Do not edit .git or .nexcode. Do not claim changes were applied.`
+            }, {
+                role: 'user',
+                content: `Task:\n${taskText}\n\nApproved plan:\n${planText}`
+            }], true, controller.signal);
+            if (controller.signal.aborted) {
+                previewElement.textContent = 'No file change proposed.';
+                status.textContent = 'File change generation cancelled.';
+                return;
+            }
+            const parsed: unknown = JSON.parse(content);
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)
+                || !('edits' in parsed) || !Array.isArray(parsed.edits)
+                || parsed.edits.length < 1 || parsed.edits.length > 10) {
+                throw new Error('The AI provider must return a JSON object with 1 to 10 file edits.');
+            }
+            const edits: WorkspaceFileEdit[] = parsed.edits.map((edit: unknown) => {
+                if (!edit || typeof edit !== 'object' || Array.isArray(edit)
+                    || !('path' in edit) || typeof edit.path !== 'string'
+                    || !('content' in edit) || typeof edit.content !== 'string') {
+                    throw new Error('Each proposed edit must contain string path and content fields.');
+                }
+                return { path: edit.path, content: edit.content };
+            });
+            const previews = await this.workspaceEdits.previewFiles(
+                roots[0].resource.path.fsPath(),
+                edits
+            );
+            if (controller.signal.aborted) {
+                previewElement.textContent = 'No file change proposed.';
+                status.textContent = 'File change generation cancelled.';
+                return;
+            }
+            this.pendingEdits = previews;
+            previewElement.textContent = previews.flatMap((preview, index) => [
+                `FILE ${index + 1}/${previews.length}: ${preview.path}`,
+                '--- CURRENT CONTENT ---',
+                preview.originalContent || '(new file)',
+                '--- PROPOSED CONTENT ---',
+                preview.proposedContent,
+                ''
+            ]).join('\n');
+            apply.disabled = false;
+            status.textContent = `Preview ready for ${previews.length} file change${previews.length === 1 ? '' : 's'}. Nothing has been applied.`;
+        } catch (error) {
+            previewElement.textContent = 'No file change proposed.';
+            status.textContent = timedOut
+                ? `File change generation timed out after ${timeoutSeconds} seconds.`
+                : controller.signal.aborted
+                    ? 'File change generation cancelled.'
+                    : `File change generation failed: ${error instanceof Error ? error.message : String(error)}`;
+        } finally {
+            if (timeoutId) {
+                clearTimeout(timeoutId);
+            }
+            if (this.fileChangeRequest === controller) {
+                this.fileChangeRequest = undefined;
+            }
+            generate.disabled = false;
+            cancel.disabled = true;
+        }
+    }
+
+    private async requestChat(
+        providerValue: string,
+        endpointValue: string,
+        apiKey: string,
+        modelName: string,
+        messages: ChatMessage[],
+        jsonMode: boolean,
+        signal?: AbortSignal
+    ): Promise<string> {
+        const request = createChatRequest(providerValue, endpointValue, apiKey, modelName, messages, jsonMode, signal);
+        const response = await fetch(request.url, request.init);
+        if (!response.ok) {
+            const providerName = providerValue === 'ollama' ? 'Ollama'
+                : providerValue === 'gemini' ? 'Google Gemini'
+                    : providerValue === 'anthropic' ? 'Anthropic Claude' : 'OpenAI-compatible provider';
+            throw new Error(`${providerName} returned HTTP ${response.status}.`);
+        }
+        const payload: unknown = await response.json();
+        const content = extractChatContent(providerValue, payload);
+        if (!content) {
+            throw new Error('AI provider returned no chat content.');
+        }
+        return content;
+    }
+
+    private async streamChat(
+        providerValue: string,
+        endpointValue: string,
+        apiKey: string,
+        modelName: string,
+        messages: ChatMessage[],
+        signal: AbortSignal,
+        onContent: (content: string) => void
+    ): Promise<void> {
+        const request = createChatRequest(providerValue, endpointValue, apiKey, modelName, messages, false, signal, true);
+        const response = await fetch(request.url, request.init);
+        if (!response.ok) {
+            const providerName = providerValue === 'ollama' ? 'Ollama'
+                : providerValue === 'gemini' ? 'Google Gemini'
+                    : providerValue === 'anthropic' ? 'Anthropic Claude' : 'OpenAI-compatible provider';
+            throw new Error(`${providerName} returned HTTP ${response.status}.`);
+        }
+        if (!response.body) {
+            throw new Error('AI provider response does not support streaming.');
+        }
+        for await (const content of streamChatContent(providerValue, response.body)) {
+            onContent(content);
+        }
+    }
+
+    private async applyFileChange(
+        status: HTMLElement,
+        previewElement: HTMLElement,
+        apply: HTMLButtonElement
+    ): Promise<void> {
+        const previews = this.pendingEdits;
+        if (!previews) {
+            status.textContent = 'Generate and review file changes before applying them.';
+            return;
+        }
+        if (this.permissions.get('workspace-edit') === 'deny') {
+            status.textContent = 'Blocked: workspace edit permission is denied.';
+            return;
+        }
+        const paths = previews.map(preview => preview.path).join('\n');
+        if (!window.confirm(`Apply the reviewed changes to these files?\n\n${paths}\n\nNEXCODE will create a workspace checkpoint first.`)) {
+            status.textContent = 'File changes application cancelled.';
+            return;
+        }
+        apply.disabled = true;
+        try {
+            await this.workspaceService.ready;
+            const roots = await this.workspaceService.roots;
+            if (roots.length === 0) {
+                throw new Error('Open a workspace before applying a file change.');
+            }
+            const root = roots[0].resource.path.fsPath();
+            const checkpoint = await this.checkpoints.createCheckpoint(root, `agent-${Date.now()}`);
+            await this.workspaceEdits.applyFiles(root, previews, true);
+            this.pendingEdits = undefined;
+            previewElement.textContent = `Applied ${previews.length} file changes. Recovery checkpoint: ${checkpoint.id}`;
+            status.textContent = `Approved file changes applied. Checkpoint created: ${checkpoint.id}`;
+        } catch (error) {
+            apply.disabled = false;
+            status.textContent = `Could not apply file change: ${error instanceof Error ? error.message : String(error)}`;
+        }
+    }
+
+    private async createCheckpoint(status: HTMLElement): Promise<void> {
+        try {
+            if (this.permissions.get('workspace-edit') === 'deny') {
+                status.textContent = 'Blocked: workspace edit permission is denied.';
+                return;
+            }
+            await this.workspaceService.ready;
+            const roots = await this.workspaceService.roots;
+            if (roots.length === 0) {
+                status.textContent = 'Open a workspace before creating a checkpoint.';
+                return;
+            }
+            const id = `checkpoint-${Date.now()}`;
+            const checkpoint = await this.checkpoints.createCheckpoint(roots[0].resource.path.fsPath(), id);
+            status.textContent = `Checkpoint created: ${checkpoint.id}`;
+        } catch (error) {
+            status.textContent = `Could not create checkpoint: ${error instanceof Error ? error.message : String(error)}`;
+        }
+    }
+
+    private async restoreLatest(status: HTMLElement): Promise<void> {
+        try {
+            if (this.permissions.get('workspace-edit') === 'deny') {
+                status.textContent = 'Blocked: workspace edit permission is denied.';
+                return;
+            }
+            await this.workspaceService.ready;
+            const roots = await this.workspaceService.roots;
+            if (roots.length === 0) {
+                status.textContent = 'Open a workspace before restoring a checkpoint.';
+                return;
+            }
+            const root = roots[0].resource.path.fsPath();
+            const checkpoints = await this.checkpoints.listCheckpoints(root);
+            if (checkpoints.length === 0) {
+                status.textContent = 'No checkpoints are available.';
+                return;
+            }
+            const latest = checkpoints[checkpoints.length - 1];
+            if (!window.confirm(`Restore workspace checkpoint "${latest.id}"?`)) {
+                status.textContent = 'Restore cancelled.';
+                return;
+            }
+            await this.checkpoints.restoreCheckpoint(root, latest.id);
+            status.textContent = `Restored checkpoint: ${latest.id}`;
+        } catch (error) {
+            status.textContent = `Could not restore checkpoint: ${error instanceof Error ? error.message : String(error)}`;
+        }
+    }
+
+    private async runDeclaredTests(
+        status: HTMLElement,
+        run: HTMLButtonElement,
+        cancel: HTMLButtonElement
+    ): Promise<void> {
+        const shellPermission = this.permissions.get('shell');
+        const editPermission = this.permissions.get('workspace-edit');
+        if (shellPermission === 'deny' || editPermission === 'deny') {
+            status.textContent = 'Blocked: shell and workspace-edit permissions are required to run tests and save evidence.';
+            return;
+        }
+        if ((shellPermission === 'ask' || editPermission === 'ask')
+            && !window.confirm('Run declared Node tests? Workspace test code will execute with your user permissions. NEXCODE will save the results to .nexcode/evidence.json.')) {
+            status.textContent = 'Test run cancelled.';
+            return;
+        }
+        try {
+            await this.workspaceService.ready;
+            const roots = await this.workspaceService.roots;
+            if (roots.length === 0) {
+                status.textContent = 'Open a workspace before running declared tests.';
+                return;
+            }
+            const runId = globalThis.crypto.randomUUID();
+            this.testRunId = runId;
+            run.disabled = true;
+            cancel.disabled = false;
+            status.textContent = 'Running declared tests...';
+            try {
+                const result = await this.testExecution.runDeclaredTests(roots[0].resource.path.fsPath(), runId);
+                status.textContent = `Declared tests finished: ${result.passed} passed, ${result.failed} failed. Evidence saved to .nexcode/evidence.json.`;
+            } catch (error) {
+                status.textContent = error instanceof Error && error.message === 'Declared test run cancelled.'
+                    ? 'Declared test run cancelled. Evidence was not updated.'
+                    : `Declared test run failed: ${error instanceof Error ? error.message : String(error)}`;
+            } finally {
+                if (this.testRunId === runId) {
+                    this.testRunId = undefined;
+                }
+                run.disabled = false;
+                cancel.disabled = true;
+            }
+        } catch (error) {
+            status.textContent = `Declared test run failed: ${error instanceof Error ? error.message : String(error)}`;
+        }
+    }
+
+    private async cancelDeclaredTests(status: HTMLElement): Promise<void> {
+        const runId = this.testRunId;
+        if (!runId) {
+            return;
+        }
+        try {
+            const cancelled = await this.testExecution.cancelRun(runId);
+            status.textContent = cancelled
+                ? 'Test cancellation requested...'
+                : 'No active declared test run to cancel.';
+        } catch (error) {
+            status.textContent = `Could not cancel declared tests: ${error instanceof Error ? error.message : String(error)}`;
+        }
+    }
+}
+
+function parseGenerationTimeoutSeconds(value: string): number {
+    const seconds = Number(value);
+    if (!Number.isInteger(seconds) || seconds < 5 || seconds > 600) {
+        throw new Error('Generation timeout must be a whole number between 5 and 600 seconds.');
+    }
+    return seconds;
+}
+
+function getAgentRoleInstruction(role: string): string {
+    const instruction = agentRoleInstructions[role];
+    if (typeof instruction !== 'string') {
+        throw new Error('Select a supported Agent Studio role.');
+    }
+    return instruction;
+}

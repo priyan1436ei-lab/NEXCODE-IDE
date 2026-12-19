@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import { rm } from 'node:fs/promises';
+import path from 'node:path';
+import test from 'node:test';
+import { DatabaseServiceImpl } from '../nexcode/lib/node/database-service.js';
+
+test('closes databases opened by one-off query execution', async t => {
+    const databasePath = path.resolve('nexcode-database-one-off.sqlite');
+    await rm(databasePath, { force: true });
+    t.after(() => rm(databasePath, { force: true }));
+    const service = new DatabaseServiceImpl();
+
+    await service.execute(databasePath, "SELECT 'NEXCODE_SQLITE_OK' AS result;", false);
+
+    await rm(databasePath);
+});
+
+test('executes SQLite create, insert, and select operations', async t => {
+    const databasePath = path.resolve('nexcode-database-smoke.sqlite');
+    await rm(databasePath, { force: true });
+    t.after(() => rm(databasePath, { force: true }));
+    const service = new DatabaseServiceImpl();
+
+    await service.execute(databasePath, 'CREATE TABLE attendance(id INTEGER PRIMARY KEY, student TEXT);', true);
+    await service.execute(databasePath, "INSERT INTO attendance(student) VALUES ('Asha');", true);
+    const result = await service.execute(databasePath, 'SELECT id, student FROM attendance;', false);
+
+    assert.deepEqual(result, {
+        columns: ['id', 'student'],
+        rows: [[1, 'Asha']],
+        changes: 0
+    });
+    await service.closeDatabase(databasePath);
+});
+
+test('requires approval for mutating CTEs and executes them only after confirmation', async t => {
+    const databasePath = path.resolve('nexcode-database-cte.sqlite');
+    await rm(databasePath, { force: true });
+    t.after(() => rm(databasePath, { force: true }));
+    const service = new DatabaseServiceImpl();
+    await service.execute(databasePath, 'CREATE TABLE records(id INTEGER PRIMARY KEY, value TEXT);', true);
+    await service.execute(databasePath, "INSERT INTO records(value) VALUES ('keep');", true);
+    const deleteWithCte = 'WITH target AS (SELECT id FROM records) DELETE FROM records WHERE id IN (SELECT id FROM target);';
+
+    await assert.rejects(service.execute(databasePath, deleteWithCte, false), /read-only allowlist/);
+    assert.deepEqual((await service.execute(databasePath, 'SELECT value FROM records;', false)).rows, [['keep']]);
+    assert.deepEqual(await service.execute(databasePath, deleteWithCte, true), {
+        columns: [],
+        rows: [],
+        changes: 1
+    });
+    assert.deepEqual((await service.execute(databasePath, 'SELECT value FROM records;', false)).rows, []);
+    await service.closeDatabase(databasePath);
+});

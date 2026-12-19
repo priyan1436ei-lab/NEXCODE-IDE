@@ -1,0 +1,33 @@
+.nexcode-deployment-widget {
+    overflow: auto;
+}
+
+.nexcode-deployment-content {
+    max-width: 720px;
+    padding: 16px;
+}
+
+.nexcode-deployment-content h2 {
+    margin-top: 0;
+}
+
+.nexcode-deployment-content input {
+    box-sizing: border-box;
+    width: 100%;
+    border: 1px solid var(--theia-widget-border);
+    border-radius: 4px;
+    background: var(--theia-input-background);
+    color: var(--theia-input-foreground);
+    padding: 8px;
+}
+
+.nexcode-deployment-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.nexcode-deployment-status {
+    min-height: 20px;
+    color: var(--theia-descriptionForeground);
+}

@@ -1,0 +1,34 @@
+.nexcode-permissions-widget {
+    overflow: auto;
+    padding: 12px;
+}
+
+.nexcode-permissions-content h2 {
+    margin-top: 0;
+}
+
+.nexcode-permissions-note {
+    color: var(--theia-descriptionForeground);
+}
+
+.nexcode-permissions-list {
+    display: grid;
+    gap: 8px;
+}
+
+.nexcode-permission-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 90px;
+    align-items: center;
+    gap: 8px;
+    border-bottom: 1px solid var(--theia-widget-border);
+    padding: 8px 0;
+}
+
+.nexcode-permission-row select {
+    border: 1px solid var(--theia-widget-border);
+    border-radius: 4px;
+    background: var(--theia-input-background);
+    color: var(--theia-input-foreground);
+    padding: 5px;
+}

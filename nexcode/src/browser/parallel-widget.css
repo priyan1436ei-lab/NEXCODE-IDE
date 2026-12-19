@@ -1,0 +1,72 @@
+.nexcode-parallel-widget {
+    overflow: auto;
+}
+
+.nexcode-parallel-content {
+    max-width: 980px;
+    padding: 16px;
+}
+
+.nexcode-parallel-note,
+.nexcode-parallel-status {
+    color: var(--theia-descriptionForeground);
+}
+
+.nexcode-parallel-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    gap: 8px;
+}
+
+.nexcode-parallel-form input {
+    box-sizing: border-box;
+    width: 100%;
+    border: 1px solid var(--theia-widget-border);
+    border-radius: 4px;
+    background: var(--theia-input-background);
+    color: var(--theia-input-foreground);
+    padding: 8px;
+}
+
+.nexcode-parallel-manage {
+    display: grid;
+    gap: 8px;
+    margin-top: 20px;
+}
+
+.nexcode-parallel-manage h3 {
+    margin: 0;
+}
+
+.nexcode-parallel-manage select {
+    box-sizing: border-box;
+    width: 100%;
+    border: 1px solid var(--theia-widget-border);
+    border-radius: 4px;
+    background: var(--theia-input-background);
+    color: var(--theia-input-foreground);
+    padding: 8px;
+}
+
+.nexcode-parallel-actions {
+    display: flex;
+    gap: 8px;
+}
+
+.nexcode-parallel-results {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 12px;
+}
+
+.nexcode-parallel-result {
+    border: 1px solid var(--theia-widget-border);
+    border-radius: 6px;
+    padding: 10px;
+}
+
+.nexcode-parallel-result pre {
+    max-height: 220px;
+    overflow: auto;
+    white-space: pre-wrap;
+}

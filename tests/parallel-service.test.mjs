@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import test from 'node:test';
+import { ParallelServiceImpl } from '../nexcode/lib/node/parallel-service.js';
+
+const execFileAsync = promisify(execFile);
+
+async function createGitWorkspace(prefix) {
+    const workspace = await mkdtemp(path.join(os.tmpdir(), prefix));
+    await mkdir(path.join(workspace, 'test'), { recursive: true });
+    await writeFile(path.join(workspace, 'test/reality.test.js'), "const test = require('node:test'); test('fixture', () => {});\n");
+    await execFileAsync('git', ['init', '-q'], { cwd: workspace });
+    await execFileAsync('git', ['config', 'user.email', 'nexcode@example.invalid'], { cwd: workspace });
+    await execFileAsync('git', ['config', 'user.name', 'NEXCODE Test'], { cwd: workspace });
+    await execFileAsync('git', ['add', '.'], { cwd: workspace });
+    await execFileAsync('git', ['commit', '-qm', 'fixture'], { cwd: workspace });
+    return workspace;
+}
+
+test('creates isolated Git worktrees and runs the shared test command', async t => {
+    const workspace = await createGitWorkspace('nexcode-parallel-');
+    t.after(() => rm(workspace, { recursive: true, force: true }));
+
+    const service = new ParallelServiceImpl();
+    const results = await service.createRealities(workspace, ['implementation-a', 'implementation-b'], 'test/reality.test.js');
+
+    assert.equal(results.length, 2);
+    assert.deepEqual(results.map(result => result.exitCode), [0, 0]);
+    assert.deepEqual(results.map(result => result.name), ['implementation-a', 'implementation-b']);
+    assert.ok(results.every(result => result.path.startsWith(path.join(workspace, '.nexcode', 'realities'))));
+    assert.ok(results.every(result => result.durationMs >= 0));
+    assert.ok(results.every(result => /^[a-f0-9]{40,64}$/.test(result.revision)));
+    assert.equal(new Set(results.map(result => result.revision)).size, 1);
+    assert.deepEqual(results[0].command, ['node', '--test', 'test/reality.test.js']);
+    assert.deepEqual(results[0].environment, {
+        nodeVersion: process.version,
+        platform: process.platform,
+        architecture: process.arch
+    });
+});
+
+test('preserves previous reality worktrees and their experimental changes on rerun', async t => {
+    const workspace = await createGitWorkspace('nexcode-parallel-retain-');
+    t.after(() => rm(workspace, { recursive: true, force: true }));
+
+    const service = new ParallelServiceImpl();
+    const firstRun = await service.createRealities(workspace, ['implementation-a', 'implementation-b'], 'test/reality.test.js');
+    const experimentPath = path.join(firstRun[0].path, 'experiment.txt');
+    await writeFile(experimentPath, 'keep this experiment\n');
+
+    const secondRun = await service.createRealities(workspace, ['implementation-a', 'implementation-b'], 'test/reality.test.js');
+
+    assert.notEqual(firstRun[0].path, secondRun[0].path);
+    assert.equal(await readFile(experimentPath, 'utf8'), 'keep this experiment\n');
+    assert.deepEqual(secondRun.map(result => result.exitCode), [0, 0]);
+});
+
+test('validates all reality names before creating any worktree', async t => {
+    const workspace = await createGitWorkspace('nexcode-parallel-invalid-');
+    t.after(() => rm(workspace, { recursive: true, force: true }));
+
+    const service = new ParallelServiceImpl();
+    await assert.rejects(
+        service.createRealities(workspace, ['valid-name', 'invalid name'], 'test/reality.test.js'),
+        /Reality names must be short alphanumeric names/
+    );
+    await assert.rejects(
+        service.createRealities(workspace, ['duplicate', 'duplicate'], 'test/reality.test.js'),
+        /Reality names must be unique/
+    );
+
+    const worktrees = await execFileAsync('git', ['worktree', 'list', '--porcelain'], { cwd: workspace });
+    assert.equal((worktrees.stdout.match(/^worktree /gm) ?? []).length, 1);
+});
+
+test('lists and removes a selected clean reality worktree', async t => {
+    const workspace = await createGitWorkspace('nexcode-parallel-clean-remove-');
+    t.after(() => rm(workspace, { recursive: true, force: true }));
+    const service = new ParallelServiceImpl();
+    const [created] = await service.createRealities(workspace, ['clean-reality'], 'test/reality.test.js');
+
+    assert.deepEqual(await service.listRealities(workspace), [{ name: 'clean-reality', path: created.path }]);
+    await service.removeReality(workspace, created.path);
+
+    assert.deepEqual(await service.listRealities(workspace), []);
+    const worktrees = await execFileAsync('git', ['worktree', 'list', '--porcelain'], { cwd: workspace });
+    assert.equal((worktrees.stdout.match(/^worktree /gm) ?? []).length, 1);
+});
+
+test('refuses to remove a reality with uncommitted changes', async t => {
+    const workspace = await createGitWorkspace('nexcode-parallel-dirty-remove-');
+    t.after(() => rm(workspace, { recursive: true, force: true }));
+    const service = new ParallelServiceImpl();
+    const [created] = await service.createRealities(workspace, ['dirty-reality'], 'test/reality.test.js');
+    const testPath = path.join(created.path, 'test/reality.test.js');
+    await writeFile(testPath, 'uncommitted experiment\n');
+
+    await assert.rejects(service.removeReality(workspace, created.path));
+    assert.equal(await readFile(testPath, 'utf8'), 'uncommitted experiment\n');
+    assert.deepEqual((await service.listRealities(workspace)).map(reality => reality.path), [created.path]);
+});
+
+test('rejects removal paths outside the registered reality worktrees', async t => {
+    const workspace = await createGitWorkspace('nexcode-parallel-remove-guard-');
+    t.after(() => rm(workspace, { recursive: true, force: true }));
+    const service = new ParallelServiceImpl();
+    const [created] = await service.createRealities(workspace, ['guarded-reality'], 'test/reality.test.js');
+    const unrelated = path.join(workspace, 'unrelated');
+    await mkdir(unrelated);
+    await writeFile(path.join(unrelated, 'keep.txt'), 'preserve\n');
+
+    await assert.rejects(service.removeReality(workspace, unrelated), /Only worktrees under \.nexcode\/realities/);
+    await assert.rejects(service.removeReality(workspace, path.dirname(created.path)), /not a registered NEXCODE reality/);
+    assert.equal(await readFile(path.join(unrelated, 'keep.txt'), 'utf8'), 'preserve\n');
+});

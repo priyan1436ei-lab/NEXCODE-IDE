@@ -10,6 +10,7 @@ export interface EvidenceReport {
     schemaVersion: 1;
     runner: 'node:test';
     command: string[];
+    commands?: string[][];
     nodeVersion: string;
     startedAt: string;
     finishedAt: string;
@@ -43,6 +44,11 @@ export function parseEvidenceReport(content: string): EvidenceReport {
     if (!Array.isArray(value.command) || value.command.length === 0
         || !value.command.every(part => typeof part === 'string')) {
         throw new Error('Evidence report command must be a non-empty string array.');
+    }
+    if (value.commands !== undefined && (!Array.isArray(value.commands)
+        || !value.commands.every(command => Array.isArray(command) && command.length > 0
+            && command.every(part => typeof part === 'string')))) {
+        throw new Error('Evidence report commands must be arrays of non-empty string arrays.');
     }
     if (typeof value.nodeVersion !== 'string'
         || typeof value.startedAt !== 'string'
@@ -82,6 +88,7 @@ export function parseEvidenceReport(content: string): EvidenceReport {
         schemaVersion: 1,
         runner: 'node:test',
         command: value.command,
+        ...(value.commands === undefined ? {} : { commands: value.commands }),
         nodeVersion: value.nodeVersion,
         startedAt: value.startedAt,
         finishedAt: value.finishedAt,

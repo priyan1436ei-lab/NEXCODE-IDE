@@ -12,7 +12,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-2022
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -22,4 +22,11 @@ jobs:
       - run: npm ci
       - run: npm run test:fixture
       - run: npm run verify:fixture
-      - run: npm run build:electron
+      - run: npm run test:desktop
+      - run: npm run dist:win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nexcode-windows-x64
+          path: |
+            dist/*.exe
+            dist/release-manifest.json

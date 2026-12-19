@@ -1,10 +1,13 @@
 import { inject, injectable } from '@theia/core/shared/inversify';
-import { BaseWidget } from '@theia/core/lib/browser/widgets/widget';
+import { BaseWidget, open, OpenerService } from '@theia/core/lib/browser';
+import { MessageService } from '@theia/core/lib/common/message-service';
 import { FileService } from '@theia/filesystem/lib/browser/file-service';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
 import { FileStat } from '@theia/filesystem/lib/common/files';
 import { EvidenceReport, evaluateRequirementStatus, parseEvidenceReport, RequirementStatus } from './evidence-model';
-import { RequirementsManifest, parseRequirementsManifest } from './requirements-manifest';
+import { Requirement, RequirementsManifest, parseRequirementsManifest } from './requirements-manifest';
+import { PermissionService } from './permission-service';
+import { TestExecutionService } from '../common/test-execution-service';
 
 interface RootRequirements {
     root: FileStat;
@@ -49,10 +52,17 @@ export class RequirementsWidget extends BaseWidget {
     static readonly ID = 'nexcode.requirements';
     private readonly content = document.createElement('div');
     private refreshRequest = 0;
+    private refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    private readonly testRunStatuses = new Map<string, string>();
+    private readonly runningTestRoots = new Set<string>();
 
     constructor(
+        @inject(TestExecutionService) private readonly testExecution: TestExecutionService,
         @inject(WorkspaceService) private readonly workspaceService: WorkspaceService,
-        @inject(FileService) private readonly fileService: FileService
+        @inject(FileService) private readonly fileService: FileService,
+        @inject(OpenerService) private readonly openerService: OpenerService,
+        @inject(MessageService) private readonly messageService: MessageService,
+        @inject(PermissionService) private readonly permissions: PermissionService
     ) {
         super();
         this.id = RequirementsWidget.ID;
@@ -83,18 +93,38 @@ export class RequirementsWidget extends BaseWidget {
         this.toDispose.push(this.workspaceService.onWorkspaceChanged(() => {
             void this.refresh();
         }));
+        this.toDispose.push(this.fileService.onDidFilesChange(() => {
+            if (this.refreshTimer) {
+                clearTimeout(this.refreshTimer);
+            }
+            this.refreshTimer = setTimeout(() => {
+                this.refreshTimer = undefined;
+                void this.refresh();
+            }, 250);
+        }));
+        this.toDispose.push({
+            dispose: () => {
+                if (this.refreshTimer) {
+                    clearTimeout(this.refreshTimer);
+                }
+            }
+        });
         void this.refresh();
     }
 
     async refresh(): Promise<void> {
         const request = ++this.refreshRequest;
-        this.showMessage('Loading requirements...');
+        if (!this.content.hasChildNodes()) {
+            this.showMessage('Loading requirements...');
+        }
 
         try {
             await this.workspaceService.ready;
             const roots = await this.workspaceService.roots;
             if (roots.length === 0) {
-                this.showMessage('Open a project folder to load its requirements.');
+                if (!this.hasOpenRequirementForm()) {
+                    this.showMessage('Open a project folder to load its requirements.');
+                }
                 return;
             }
 
@@ -134,6 +164,9 @@ export class RequirementsWidget extends BaseWidget {
             if (request !== this.refreshRequest) {
                 return;
             }
+            if (this.hasOpenRequirementForm()) {
+                return;
+            }
             if (projects.length === 0) {
                 this.showMessage('No requirements manifest found. Add .nexcode/requirements.json to a workspace root.');
                 return;
@@ -141,8 +174,72 @@ export class RequirementsWidget extends BaseWidget {
             this.renderProjects(projects);
         } catch (error) {
             if (request === this.refreshRequest) {
-                this.showMessage(`Could not load requirements: ${error instanceof Error ? error.message : String(error)}`, true);
+                const message = `Could not load requirements: ${error instanceof Error ? error.message : String(error)}`;
+                const formStatus = this.content.querySelector<HTMLElement>('.nexcode-requirement-form-status');
+                if (formStatus) {
+                    formStatus.textContent = message;
+                } else {
+                    this.showMessage(message, true);
+                }
             }
+        }
+    }
+
+    private hasOpenRequirementForm(): boolean {
+        return this.content.querySelector('.nexcode-requirement-form') !== null;
+    }
+
+    private async runDeclaredTests(project: RootRequirements, button: HTMLButtonElement): Promise<void> {
+        const projectKey = project.root.resource.path.fsPath();
+        const updateStatus = (message: string): void => {
+            this.testRunStatuses.set(projectKey, message);
+            this.content.querySelectorAll<HTMLElement>('.nexcode-requirements-test-run-status').forEach(currentStatus => {
+                if (currentStatus.dataset.projectRoot === projectKey) {
+                    currentStatus.textContent = message;
+                }
+            });
+        };
+        const selectors = new Set(project.manifest.requirements.flatMap(requirement => requirement.tests));
+        if (selectors.size === 0) {
+            updateStatus('No declared Node test selectors are available.');
+            return;
+        }
+        const shellPermission = this.permissions.get('shell');
+        const editPermission = this.permissions.get('workspace-edit');
+        if (shellPermission === 'deny' || editPermission === 'deny') {
+            updateStatus('Blocked: shell and workspace-edit permissions are required to run tests and save evidence.');
+            return;
+        }
+        if ((shellPermission === 'ask' || editPermission === 'ask')
+            && !window.confirm(`Run ${selectors.size} declared Node test selector${selectors.size === 1 ? '' : 's'}? Workspace test code will execute with your user permissions. NEXCODE will save the results to .nexcode/evidence.json.`)) {
+            updateStatus('Test run cancelled.');
+            return;
+        }
+
+        this.runningTestRoots.add(projectKey);
+        button.disabled = true;
+        updateStatus('Running declared tests...');
+        try {
+            await this.workspaceService.ready;
+            const roots = await this.workspaceService.roots;
+            if (roots.length === 0) {
+                throw new Error('Open a workspace before running declared tests.');
+            }
+            updateStatus('Executing declared tests...');
+            const result = await this.testExecution.runDeclaredTests(roots[0].resource.path.fsPath());
+            updateStatus(`Test run finished: ${result.passed} passed, ${result.failed} failed. Evidence saved to .nexcode/evidence.json.`);
+            void this.refresh();
+        } catch (error) {
+            const message = `Test run failed: ${error instanceof Error ? error.message : String(error)}`;
+            updateStatus(message);
+        } finally {
+            this.runningTestRoots.delete(projectKey);
+            button.disabled = false;
+            this.content.querySelectorAll<HTMLButtonElement>('.nexcode-requirements-run-tests').forEach(currentButton => {
+                if (currentButton.dataset.projectRoot === projectKey) {
+                    currentButton.disabled = false;
+                }
+            });
         }
     }
 
@@ -172,7 +269,57 @@ export class RequirementsWidget extends BaseWidget {
             const title = document.createElement('h3');
             title.textContent = project.manifest.project;
             title.title = project.root.resource.toString();
-            section.append(title);
+            const projectHeader = document.createElement('header');
+            projectHeader.className = 'nexcode-requirements-project-header';
+            const addRequirement = document.createElement('button');
+            addRequirement.className = 'theia-button nexcode-requirements-add';
+            addRequirement.type = 'button';
+            addRequirement.textContent = 'Add Requirement';
+            addRequirement.setAttribute('aria-label', `Add requirement to ${project.manifest.project}`);
+            const projectKey = project.root.resource.path.fsPath();
+            const testRunStatus = document.createElement('p');
+            testRunStatus.className = 'nexcode-requirements-test-run-status';
+            testRunStatus.setAttribute('role', 'status');
+            testRunStatus.dataset.projectRoot = projectKey;
+            testRunStatus.textContent = this.testRunStatuses.get(projectKey)
+                ?? (this.testRunStatuses.size === 1 ? this.testRunStatuses.values().next().value ?? '' : '');
+            const runTests = document.createElement('button');
+            runTests.className = 'theia-button nexcode-requirements-run-tests';
+            runTests.type = 'button';
+            runTests.textContent = 'Run Declared Tests';
+            runTests.dataset.projectRoot = projectKey;
+            runTests.disabled = this.runningTestRoots.has(projectKey)
+                || !project.manifest.requirements.some(requirement => requirement.tests.length > 0);
+            runTests.setAttribute('aria-label', `Run declared tests for ${project.manifest.project}`);
+            this.addEventListener(addRequirement, 'click', () => {
+                this.showRequirementForm(project, section);
+            });
+            this.addEventListener(runTests, 'click', () => {
+                void this.runDeclaredTests(project, runTests);
+            });
+            projectHeader.append(title, runTests, addRequirement, testRunStatus);
+            section.append(projectHeader);
+
+            if (project.evidence) {
+                const evidence = document.createElement('div');
+                evidence.className = 'nexcode-requirements-evidence';
+
+                const runSummary = document.createElement('p');
+                runSummary.className = 'nexcode-requirements-run-summary';
+                runSummary.textContent = `${project.evidence.runner} • exit ${project.evidence.exitCode} • ${project.evidence.finishedAt}`;
+                evidence.append(runSummary);
+
+                const outcomeList = document.createElement('ul');
+                outcomeList.className = 'nexcode-requirements-outcomes';
+                for (const result of project.evidence.tests) {
+                    const outcome = document.createElement('li');
+                    outcome.className = `nexcode-requirements-outcome nexcode-requirements-outcome-${result.outcome}`;
+                    outcome.textContent = `${result.outcome === 'passed' ? 'Passed' : 'Failed'} • ${result.selector} • ${result.durationMs} ms`;
+                    outcomeList.append(outcome);
+                }
+                evidence.append(outcomeList);
+                section.append(evidence);
+            }
 
             for (const item of requirements.filter(entry => entry.project === project)) {
                 const { requirement, status: requirementStatus } = item;
@@ -189,7 +336,26 @@ export class RequirementsWidget extends BaseWidget {
                 const status = document.createElement('span');
                 status.className = `nexcode-requirement-status nexcode-requirement-status-${requirementStatus}`;
                 status.textContent = this.statusLabel(requirementStatus);
-                cardHeader.append(identifier, status);
+                const actions = document.createElement('div');
+                actions.className = 'nexcode-requirement-actions';
+                const edit = document.createElement('button');
+                edit.className = 'theia-button';
+                edit.type = 'button';
+                edit.textContent = 'Edit';
+                edit.setAttribute('aria-label', `Edit requirement ${requirement.id}`);
+                const remove = document.createElement('button');
+                remove.className = 'theia-button';
+                remove.type = 'button';
+                remove.textContent = 'Delete';
+                remove.setAttribute('aria-label', `Delete requirement ${requirement.id}`);
+                this.addEventListener(edit, 'click', () => {
+                    this.showRequirementForm(project, section, requirement);
+                });
+                this.addEventListener(remove, 'click', () => {
+                    void this.deleteRequirement(project, requirement.id, card);
+                });
+                actions.append(edit, remove);
+                cardHeader.append(identifier, status, actions);
                 card.append(cardHeader);
 
                 const statement = document.createElement('p');
@@ -212,10 +378,221 @@ export class RequirementsWidget extends BaseWidget {
                 const linkedTests = `${requirement.tests.length} linked test${requirement.tests.length === 1 ? '' : 's'}`;
                 testReferences.textContent = `${linkedFiles} / ${linkedTests}`;
                 card.append(testReferences);
+
+                const references = document.createElement('div');
+                references.className = 'nexcode-requirement-references';
+                for (const filePath of requirement.sourceFiles) {
+                    this.appendFileReference(references, project, filePath, `Source: ${filePath}`, `Open source file ${filePath}`);
+                }
+                for (const selector of requirement.tests) {
+                    const filePath = selector.slice(0, selector.lastIndexOf('#'));
+                    this.appendFileReference(references, project, filePath, `Test: ${selector}`, `Open test file ${filePath}`);
+                }
+                card.append(references);
                 section.append(card);
             }
 
             this.content.append(section);
+        }
+    }
+
+    private showRequirementForm(project: RootRequirements, section: HTMLElement, existing?: Requirement): void {
+        section.querySelector('.nexcode-requirement-form')?.remove();
+        const form = document.createElement('form');
+        form.className = 'nexcode-requirement-form';
+        form.setAttribute('aria-label', existing ? 'Edit project requirement' : 'New project requirement');
+
+        const id = document.createElement('input');
+        id.type = 'text';
+        id.required = true;
+        id.value = existing?.id ?? '';
+        id.setAttribute('aria-label', 'Requirement ID');
+        form.append(this.createRequirementField('Requirement ID', id));
+
+        const statement = document.createElement('textarea');
+        statement.rows = 2;
+        statement.required = true;
+        statement.value = existing?.statement ?? '';
+        statement.setAttribute('aria-label', 'Requirement statement');
+        form.append(this.createRequirementField('Statement', statement));
+
+        const criteria = document.createElement('textarea');
+        criteria.rows = 3;
+        criteria.required = true;
+        criteria.value = existing?.acceptanceCriteria.join('\n') ?? '';
+        criteria.placeholder = 'One acceptance criterion per line';
+        criteria.setAttribute('aria-label', 'Acceptance criteria');
+        form.append(this.createRequirementField('Acceptance criteria', criteria));
+
+        const sourceFiles = document.createElement('textarea');
+        sourceFiles.rows = 2;
+        sourceFiles.value = existing?.sourceFiles.join('\n') ?? '';
+        sourceFiles.placeholder = 'Optional; one workspace-relative path per line';
+        sourceFiles.setAttribute('aria-label', 'Source files');
+        form.append(this.createRequirementField('Source files', sourceFiles));
+
+        const tests = document.createElement('textarea');
+        tests.rows = 2;
+        tests.value = existing?.tests.join('\n') ?? '';
+        tests.placeholder = 'Optional; one path/to/test#test-name selector per line';
+        tests.setAttribute('aria-label', 'Linked tests');
+        form.append(this.createRequirementField('Linked tests', tests));
+
+        const status = document.createElement('p');
+        status.className = 'nexcode-requirement-form-status';
+        status.setAttribute('role', 'status');
+
+        const actions = document.createElement('div');
+        actions.className = 'nexcode-requirement-form-actions';
+        const save = document.createElement('button');
+        save.className = 'theia-button';
+        save.type = 'submit';
+        save.textContent = existing ? 'Update Requirement' : 'Save Requirement';
+        const cancel = document.createElement('button');
+        cancel.className = 'theia-button';
+        cancel.type = 'button';
+        cancel.textContent = 'Cancel';
+        actions.append(save, cancel);
+        form.append(status, actions);
+        section.insertBefore(form, section.children[1] ?? null);
+
+        this.addEventListener(cancel, 'click', () => form.remove());
+        this.addEventListener(form, 'submit', event => {
+            event.preventDefault();
+            const requirement: Requirement = {
+                id: id.value.trim(),
+                statement: statement.value.trim(),
+                acceptanceCriteria: this.lines(criteria.value),
+                sourceFiles: this.lines(sourceFiles.value),
+                tests: this.lines(tests.value)
+            };
+            void this.saveRequirement(project, requirement, existing?.id, status, save, cancel);
+        });
+    }
+
+    private createRequirementField(labelText: string, field: HTMLInputElement | HTMLTextAreaElement): HTMLLabelElement {
+        const label = document.createElement('label');
+        label.className = 'nexcode-requirement-form-field';
+        const caption = document.createElement('span');
+        caption.textContent = labelText;
+        label.append(caption, field);
+        return label;
+    }
+
+    private lines(value: string): string[] {
+        return value.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    }
+
+    private async saveRequirement(
+        project: RootRequirements,
+        requirement: Requirement,
+        originalId: string | undefined,
+        status: HTMLElement,
+        save: HTMLButtonElement,
+        cancel: HTMLButtonElement
+    ): Promise<void> {
+        save.disabled = true;
+        cancel.disabled = true;
+        status.textContent = 'Saving requirement...';
+        try {
+            const permission = this.permissions.get('workspace-edit');
+            if (permission === 'deny') {
+                throw new Error('Workspace edits are denied by the Permission Dashboard.');
+            }
+            if (permission === 'ask' && !window.confirm('Add this requirement to the workspace manifest?')) {
+                status.textContent = 'Save cancelled.';
+                save.disabled = false;
+                cancel.disabled = false;
+                return;
+            }
+
+            const manifestUri = project.root.resource.resolve('.nexcode/requirements.json');
+            const current = await this.fileService.read(manifestUri);
+            if (await sha256(current.value) !== project.manifestSha256) {
+                throw new Error('The requirements manifest changed. Refresh the view before editing it.');
+            }
+            const updatedContent = JSON.stringify({
+                ...project.manifest,
+                requirements: originalId
+                    ? project.manifest.requirements.map(current => current.id === originalId ? requirement : current)
+                    : [...project.manifest.requirements, requirement]
+            }, null, 2);
+            parseRequirementsManifest(updatedContent);
+            await this.fileService.write(manifestUri, updatedContent, { etag: current.etag });
+            status.closest('.nexcode-requirement-form')?.remove();
+            void this.refresh();
+        } catch (error) {
+            status.textContent = `Could not save requirement: ${error instanceof Error ? error.message : String(error)}`;
+            save.disabled = false;
+            cancel.disabled = false;
+        }
+    }
+
+    private async deleteRequirement(project: RootRequirements, requirementId: string, card: HTMLElement): Promise<void> {
+        let status = card.querySelector<HTMLElement>('.nexcode-requirement-card-message');
+        if (!status) {
+            status = document.createElement('p');
+            status.className = 'nexcode-requirement-card-message';
+            status.setAttribute('role', 'status');
+            card.append(status);
+        }
+        try {
+            if (this.permissions.get('workspace-edit') === 'deny') {
+                throw new Error('Workspace edits are denied by the Permission Dashboard.');
+            }
+            if (!window.confirm(`Delete requirement "${requirementId}" from the workspace manifest?`)) {
+                status.textContent = 'Delete cancelled.';
+                return;
+            }
+
+            const manifestUri = project.root.resource.resolve('.nexcode/requirements.json');
+            const current = await this.fileService.read(manifestUri);
+            if (await sha256(current.value) !== project.manifestSha256) {
+                throw new Error('The requirements manifest changed. Refresh the view before editing it.');
+            }
+            const updatedContent = JSON.stringify({
+                ...project.manifest,
+                requirements: project.manifest.requirements.filter(requirement => requirement.id !== requirementId)
+            }, null, 2);
+            parseRequirementsManifest(updatedContent);
+            await this.fileService.write(manifestUri, updatedContent, { etag: current.etag });
+            void this.refresh();
+        } catch (error) {
+            status.textContent = `Could not delete requirement: ${error instanceof Error ? error.message : String(error)}`;
+        }
+    }
+
+    private appendFileReference(
+        container: HTMLElement,
+        project: RootRequirements,
+        filePath: string,
+        label: string,
+        accessibleName: string
+    ): void {
+        if (!project.fileSha256[filePath]) {
+            const missing = document.createElement('span');
+            missing.className = 'nexcode-requirement-reference-missing';
+            missing.textContent = `Missing: ${label}`;
+            container.append(missing);
+            return;
+        }
+
+        const reference = document.createElement('button');
+        reference.className = 'nexcode-requirement-reference';
+        reference.type = 'button';
+        reference.textContent = label;
+        reference.setAttribute('aria-label', accessibleName);
+        this.addEventListener(reference, 'click', () => {
+            void this.openRequirementFile(project.root, filePath);
+        });
+        container.append(reference);
+    }
+
+    private async openRequirementFile(root: FileStat, filePath: string): Promise<void> {
+        try {
+            await open(this.openerService, root.resource.resolve(filePath));
+        } catch (error) {
+            await this.messageService.error(`Could not open requirement reference "${filePath}": ${error instanceof Error ? error.message : String(error)}`);
         }
     }
 

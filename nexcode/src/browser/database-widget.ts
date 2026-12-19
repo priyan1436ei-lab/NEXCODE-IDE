@@ -1,0 +1,107 @@
+import { inject, injectable } from '@theia/core/shared/inversify';
+import { BaseWidget } from '@theia/core/lib/browser';
+import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
+import { PermissionService } from './permission-service';
+import { DatabaseService } from '../common/database-service';
+
+@injectable()
+export class DatabaseWidget extends BaseWidget {
+    static readonly ID = 'nexcode.database';
+    private readonly database: DatabaseService;
+
+    constructor(
+        @inject(DatabaseService) database: DatabaseService,
+        @inject(WorkspaceService) private readonly workspaceService: WorkspaceService,
+        @inject(PermissionService) private readonly permissions: PermissionService
+    ) {
+        super();
+        this.database = database;
+        this.id = DatabaseWidget.ID;
+        this.title.label = 'Database';
+        this.title.caption = 'SQLite queries and result inspection';
+        this.title.iconClass = 'codicon codicon-database';
+        this.addClass('nexcode-database-widget');
+
+        const content = document.createElement('main');
+        content.className = 'nexcode-database-content';
+        const heading = document.createElement('h2');
+        heading.textContent = 'SQLite Database Studio';
+
+        const sql = document.createElement('textarea');
+        sql.className = 'nexcode-database-sql';
+        sql.rows = 8;
+        sql.value = 'SELECT sqlite_version() AS sqlite_version;';
+        sql.setAttribute('aria-label', 'SQL query');
+
+        const run = document.createElement('button');
+        run.className = 'theia-button nexcode-database-run';
+        run.type = 'button';
+        run.textContent = 'Run Query';
+
+        const status = document.createElement('p');
+        status.className = 'nexcode-database-status';
+        status.setAttribute('role', 'status');
+        const table = document.createElement('table');
+        table.className = 'nexcode-database-table';
+
+        content.append(heading, sql, run, status, table);
+        this.node.append(content);
+        this.addEventListener(run, 'click', () => void this.executeSql(sql.value, status, table));
+    }
+
+    private async executeSql(sql: string, status: HTMLElement, table: HTMLTableElement): Promise<void> {
+        table.replaceChildren();
+        status.textContent = 'Executing query...';
+        try {
+            await this.workspaceService.ready;
+            const roots = await this.workspaceService.roots;
+            if (roots.length === 0) {
+                status.textContent = 'Open a workspace to use SQLite.';
+                return;
+            }
+            const databasePath = roots[0].resource.path.fsPath() + '\\.nexcode\\nexcode.sqlite';
+
+            const requiresApproval = !/^(?:SELECT|EXPLAIN|PRAGMA\s+table_info)\b/i.test(sql.trim());
+            let allowMutation = false;
+            if (requiresApproval) {
+                if (this.permissions.get('workspace-edit') === 'deny') {
+                    throw new Error('Database mutations are denied by the Permission Dashboard.');
+                }
+                allowMutation = window.confirm(`This SQL is not on the read-only allowlist. Run it against the NEXCODE SQLite database?\n\n${sql}`);
+                if (!allowMutation) {
+                    status.textContent = 'Mutation cancelled.';
+                    return;
+                }
+            }
+
+            const result = await this.database.execute(databasePath, sql, allowMutation);
+            if (result.columns.length > 0) {
+                const head = document.createElement('thead');
+                const headRow = document.createElement('tr');
+                for (const column of result.columns) {
+                    const th = document.createElement('th');
+                    th.textContent = column;
+                    headRow.append(th);
+                }
+                head.append(headRow);
+                table.append(head);
+                const body = document.createElement('tbody');
+                for (const row of result.rows) {
+                    const tr = document.createElement('tr');
+                    for (const value of row) {
+                        const td = document.createElement('td');
+                        td.textContent = value === null || value === undefined ? 'NULL' : String(value);
+                        tr.append(td);
+                    }
+                    body.append(tr);
+                }
+                table.append(body);
+                status.textContent = `${result.rows.length} row${result.rows.length === 1 ? '' : 's'} returned`;
+            } else {
+                status.textContent = `Command completed • ${result.changes} change${result.changes === 1 ? '' : 's'}`;
+            }
+        } catch (error) {
+            status.textContent = `Database error: ${error instanceof Error ? error.message : String(error)}`;
+        }
+    }
+}

@@ -1,0 +1,73 @@
+.nexcode-architecture-widget {
+    overflow: auto;
+    padding: 12px;
+    color: var(--theia-foreground);
+}
+
+.nexcode-architecture-heading {
+    margin: 0;
+    font-size: var(--theia-ui-font-size1);
+}
+
+.nexcode-architecture-note,
+.nexcode-architecture-message {
+    color: var(--theia-descriptionForeground);
+}
+
+.nexcode-architecture-error {
+    color: var(--theia-errorForeground);
+}
+
+.nexcode-architecture-graph {
+    width: 100%;
+    min-width: 720px;
+    height: auto;
+}
+
+.nexcode-architecture-edge {
+    stroke: var(--theia-widget-border);
+    stroke-width: 2;
+}
+
+.nexcode-architecture-edge-import {
+    stroke: var(--theia-textLink-foreground);
+    stroke-dasharray: 6 4;
+}
+
+.nexcode-architecture-node-box {
+    fill: var(--theia-sideBar-background);
+    stroke: var(--theia-widget-border);
+    stroke-width: 1.5;
+}
+
+.nexcode-architecture-node-project .nexcode-architecture-node-box {
+    fill: var(--theia-editor-background);
+    stroke: var(--theia-focusBorder);
+}
+
+.nexcode-architecture-node-requirement .nexcode-architecture-node-box {
+    stroke: var(--theia-testing-iconPassed, #10b981);
+}
+
+.nexcode-architecture-node-source .nexcode-architecture-node-box {
+    stroke: var(--theia-textLink-foreground);
+}
+
+.nexcode-architecture-node-test .nexcode-architecture-node-box {
+    stroke: var(--theia-editorWarning-foreground, #f59e0b);
+}
+
+.nexcode-architecture-node-title {
+    fill: var(--theia-foreground);
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.nexcode-architecture-node-detail {
+    fill: var(--theia-descriptionForeground);
+    font-size: 12px;
+}
+
+.nexcode-architecture-node[role="button"] {
+    cursor: pointer;
+}

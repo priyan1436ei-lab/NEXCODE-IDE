@@ -1,0 +1,398 @@
+import { inject, injectable } from '@theia/core/shared/inversify';
+import { BaseWidget } from '@theia/core/lib/browser/widgets/widget';
+import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
+import { PermissionService } from './permission-service';
+
+type ApiMethod = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH';
+
+interface SavedApiRequest {
+    name: string;
+    method: ApiMethod;
+    url: string;
+}
+
+const apiMethods: readonly ApiMethod[] = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'];
+
+function isApiMethod(value: string): value is ApiMethod {
+    return apiMethods.some(method => method === value);
+}
+
+@injectable()
+export class ApiWidget extends BaseWidget {
+    static readonly ID = 'nexcode.api';
+    private activeRequest?: AbortController;
+
+    constructor(
+        @inject(PermissionService) private readonly permissions: PermissionService,
+        @inject(WorkspaceService) private readonly workspaceService: WorkspaceService
+    ) {
+        super();
+        this.id = ApiWidget.ID;
+        this.title.label = 'API';
+        this.title.caption = 'Create and test HTTP requests';
+        this.title.iconClass = 'codicon codicon-radio-tower';
+        this.addClass('nexcode-api-widget');
+
+        const content = document.createElement('main');
+        content.className = 'nexcode-api-content';
+
+        const heading = document.createElement('h2');
+        heading.textContent = 'API Request';
+
+        const form = document.createElement('form');
+        form.className = 'nexcode-api-form';
+
+        const requestRow = document.createElement('div');
+        requestRow.className = 'nexcode-api-request-row';
+
+        const method = document.createElement('select');
+        method.className = 'nexcode-api-method';
+        method.setAttribute('aria-label', 'HTTP method');
+        for (const value of ['GET', 'POST', 'PUT', 'DELETE', 'PATCH']) {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = value;
+            method.append(option);
+        }
+
+        const url = document.createElement('input');
+        url.className = 'nexcode-api-url';
+        url.type = 'url';
+        url.placeholder = 'http://127.0.0.1:3000/api';
+        url.setAttribute('aria-label', 'Request URL');
+
+        const send = document.createElement('button');
+        send.className = 'theia-button nexcode-api-send';
+        send.type = 'submit';
+        send.textContent = 'Send';
+        const cancel = document.createElement('button');
+        cancel.className = 'theia-button nexcode-api-cancel';
+        cancel.type = 'button';
+        cancel.textContent = 'Cancel';
+        cancel.disabled = true;
+        requestRow.append(method, url, send, cancel);
+
+        const headers = document.createElement('textarea');
+        headers.className = 'nexcode-api-headers';
+        headers.placeholder = 'Headers JSON\n{"Accept":"application/json"}';
+        headers.setAttribute('aria-label', 'Request headers JSON');
+        headers.rows = 4;
+
+        const body = document.createElement('textarea');
+        body.className = 'nexcode-api-body';
+        body.placeholder = 'Request body';
+        body.setAttribute('aria-label', 'Request body');
+        body.rows = 8;
+
+        const collection = document.createElement('section');
+        collection.className = 'nexcode-api-collection';
+        const collectionHeading = document.createElement('h3');
+        collectionHeading.textContent = 'Saved Requests';
+        const collectionNote = document.createElement('p');
+        collectionNote.textContent = 'Saved per workspace in this app profile. Only method and URL path are stored; query, headers, and body are omitted.';
+        const requestName = document.createElement('input');
+        requestName.className = 'nexcode-api-request-name';
+        requestName.type = 'text';
+        requestName.maxLength = 80;
+        requestName.placeholder = 'Request name';
+        requestName.setAttribute('aria-label', 'Saved request name');
+        const savedRequests = document.createElement('select');
+        savedRequests.className = 'nexcode-api-saved-requests';
+        savedRequests.setAttribute('aria-label', 'Saved API requests');
+        const collectionActions = document.createElement('div');
+        collectionActions.className = 'nexcode-api-collection-actions';
+        const refreshRequests = document.createElement('button');
+        refreshRequests.className = 'theia-button';
+        refreshRequests.type = 'button';
+        refreshRequests.textContent = 'Refresh Saved Requests';
+        const saveRequest = document.createElement('button');
+        saveRequest.className = 'theia-button';
+        saveRequest.type = 'button';
+        saveRequest.textContent = 'Save Request';
+        const loadRequest = document.createElement('button');
+        loadRequest.className = 'theia-button';
+        loadRequest.type = 'button';
+        loadRequest.textContent = 'Load Request';
+        const deleteRequest = document.createElement('button');
+        deleteRequest.className = 'theia-button';
+        deleteRequest.type = 'button';
+        deleteRequest.textContent = 'Delete Request';
+        collectionActions.append(refreshRequests, saveRequest, loadRequest, deleteRequest);
+        const collectionStatus = document.createElement('p');
+        collectionStatus.className = 'nexcode-api-collection-status';
+        collectionStatus.setAttribute('role', 'status');
+        collection.append(collectionHeading, collectionNote, requestName, savedRequests, collectionActions, collectionStatus);
+
+        const responseStatus = document.createElement('p');
+        responseStatus.className = 'nexcode-api-response-status';
+        responseStatus.setAttribute('role', 'status');
+
+        const responseHeaders = document.createElement('pre');
+        responseHeaders.className = 'nexcode-api-response-headers';
+
+        const responseBody = document.createElement('pre');
+        responseBody.className = 'nexcode-api-response-body';
+
+        form.append(requestRow, headers, body);
+        content.append(heading, form, collection, responseStatus, responseHeaders, responseBody);
+        this.node.append(content);
+
+        this.addEventListener(form, 'submit', event => {
+            event.preventDefault();
+            void this.sendRequest(method.value, url.value, headers.value, body.value,
+                responseStatus, responseHeaders, responseBody, send, cancel);
+        });
+        this.addEventListener(cancel, 'click', () => this.activeRequest?.abort());
+        this.addEventListener(refreshRequests, 'click', () => {
+            void this.refreshSavedRequests(savedRequests, collectionStatus);
+        });
+        this.addEventListener(saveRequest, 'click', () => {
+            void this.saveRequest(method, url, requestName, savedRequests, collectionStatus);
+        });
+        this.addEventListener(loadRequest, 'click', () => {
+            void this.loadRequest(savedRequests, method, url, headers, body, collectionStatus);
+        });
+        this.addEventListener(deleteRequest, 'click', () => {
+            void this.deleteRequest(savedRequests, collectionStatus);
+        });
+    }
+
+    private async saveRequest(
+        method: HTMLSelectElement,
+        url: HTMLInputElement,
+        name: HTMLInputElement,
+        select: HTMLSelectElement,
+        status: HTMLElement
+    ): Promise<void> {
+        try {
+            const requestName = name.value.trim();
+            if (!requestName || requestName.length > 80) {
+                throw new Error('Enter a request name between 1 and 80 characters.');
+            }
+            if (!isApiMethod(method.value)) {
+                throw new Error('Choose a supported HTTP method.');
+            }
+            const parsedUrl = new URL(url.value);
+            if ((parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') || parsedUrl.username || parsedUrl.password) {
+                throw new Error('Use an HTTP or HTTPS URL without embedded credentials.');
+            }
+            parsedUrl.search = '';
+            parsedUrl.hash = '';
+            const key = await this.collectionStorageKey();
+            const requests = this.readSavedRequests(window.localStorage.getItem(key));
+            const existingIndex = requests.findIndex(request => request.name.toLowerCase() === requestName.toLowerCase());
+            if (existingIndex >= 0 && !window.confirm(`Replace saved request "${requests[existingIndex].name}"?`)) {
+                status.textContent = 'Save cancelled.';
+                return;
+            }
+            const savedRequest: SavedApiRequest = {
+                name: requestName,
+                method: method.value,
+                url: parsedUrl.toString()
+            };
+            if (existingIndex >= 0) {
+                requests[existingIndex] = savedRequest;
+            } else {
+                if (requests.length >= 50) {
+                    throw new Error('The saved request collection is limited to 50 entries.');
+                }
+                requests.push(savedRequest);
+            }
+            window.localStorage.setItem(key, JSON.stringify(requests));
+            this.renderSavedRequests(select, requests, requestName);
+            status.textContent = 'Saved method and URL path. Query, headers, and body were not saved.';
+        } catch (error) {
+            status.textContent = `Could not save request: ${error instanceof Error ? error.message : String(error)}`;
+        }
+    }
+
+    private async loadRequest(
+        select: HTMLSelectElement,
+        method: HTMLSelectElement,
+        url: HTMLInputElement,
+        headers: HTMLTextAreaElement,
+        body: HTMLTextAreaElement,
+        status: HTMLElement
+    ): Promise<void> {
+        try {
+            const key = await this.collectionStorageKey();
+            const requests = this.readSavedRequests(window.localStorage.getItem(key));
+            const savedRequest = requests.find(request => request.name === select.value);
+            if (!savedRequest) {
+                throw new Error('Select a saved request first.');
+            }
+            method.value = savedRequest.method;
+            url.value = savedRequest.url;
+            headers.value = '';
+            body.value = '';
+            status.textContent = 'Loaded method and URL path. Add any required query, headers, and body before sending.';
+        } catch (error) {
+            status.textContent = `Could not load request: ${error instanceof Error ? error.message : String(error)}`;
+        }
+    }
+
+    private async refreshSavedRequests(select: HTMLSelectElement, status: HTMLElement): Promise<void> {
+        try {
+            const key = await this.collectionStorageKey();
+            const requests = this.readSavedRequests(window.localStorage.getItem(key));
+            this.renderSavedRequests(select, requests);
+            status.textContent = requests.length === 0 ? 'No saved requests for this workspace.' : `Loaded ${requests.length} saved requests.`;
+        } catch (error) {
+            status.textContent = `Could not refresh saved requests: ${error instanceof Error ? error.message : String(error)}`;
+        }
+    }
+
+    private async deleteRequest(select: HTMLSelectElement, status: HTMLElement): Promise<void> {
+        try {
+            const key = await this.collectionStorageKey();
+            const requests = this.readSavedRequests(window.localStorage.getItem(key));
+            const savedRequest = requests.find(request => request.name === select.value);
+            if (!savedRequest) {
+                throw new Error('Select a saved request first.');
+            }
+            if (!window.confirm(`Delete saved request "${savedRequest.name}"?`)) {
+                status.textContent = 'Delete cancelled.';
+                return;
+            }
+            const remaining = requests.filter(request => request.name !== savedRequest.name);
+            window.localStorage.setItem(key, JSON.stringify(remaining));
+            this.renderSavedRequests(select, remaining);
+            status.textContent = `Deleted "${savedRequest.name}".`;
+        } catch (error) {
+            status.textContent = `Could not delete request: ${error instanceof Error ? error.message : String(error)}`;
+        }
+    }
+
+    private async collectionStorageKey(): Promise<string> {
+        await this.workspaceService.ready;
+        const roots = await this.workspaceService.roots;
+        if (roots.length === 0) {
+            throw new Error('Open a workspace before saving API requests.');
+        }
+        return `nexcode.api.requests.v1:${encodeURIComponent(roots[0].resource.path.fsPath())}`;
+    }
+
+    private readSavedRequests(raw: string | null): SavedApiRequest[] {
+        if (raw === null) {
+            return [];
+        }
+        let value: unknown;
+        try {
+            value = JSON.parse(raw);
+        } catch (error) {
+            if (error instanceof SyntaxError) {
+                throw new Error('The saved request collection contains invalid JSON.');
+            }
+            throw error;
+        }
+        if (!Array.isArray(value) || value.length > 50) {
+            throw new Error('The saved request collection has an invalid shape or exceeds 50 entries.');
+        }
+        const requests: SavedApiRequest[] = [];
+        for (const entry of value) {
+            if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+                throw new Error('The saved request collection contains an invalid entry.');
+            }
+            const record = entry as Record<string, unknown>;
+            if (typeof record.name !== 'string' || !record.name.trim() || record.name.length > 80
+                || typeof record.method !== 'string' || !isApiMethod(record.method)
+                || typeof record.url !== 'string'
+                || Object.keys(record).some(key => !['name', 'method', 'url'].includes(key))) {
+                throw new Error('The saved request collection contains an invalid entry.');
+            }
+            const parsedUrl = new URL(record.url);
+            if ((parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:')
+                || parsedUrl.username || parsedUrl.password || parsedUrl.search || parsedUrl.hash) {
+                throw new Error('The saved request collection contains an unsafe URL.');
+            }
+            const request = { name: record.name, method: record.method, url: parsedUrl.toString() };
+            if (requests.some(existing => existing.name.toLowerCase() === request.name.toLowerCase())) {
+                throw new Error('The saved request collection contains duplicate names.');
+            }
+            requests.push(request);
+        }
+        return requests;
+    }
+
+    private renderSavedRequests(select: HTMLSelectElement, requests: SavedApiRequest[], selectedName?: string): void {
+        select.replaceChildren();
+        const placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = 'Select saved request';
+        select.append(placeholder);
+        for (const request of requests) {
+            const option = document.createElement('option');
+            option.value = request.name;
+            option.textContent = `${request.name} (${request.method})`;
+            select.append(option);
+        }
+        if (selectedName) {
+            select.value = selectedName;
+        }
+    }
+
+    private async sendRequest(
+        method: string,
+        url: string,
+        headersJson: string,
+        body: string,
+        responseStatus: HTMLElement,
+        responseHeaders: HTMLElement,
+        responseBody: HTMLElement,
+        send: HTMLButtonElement,
+        cancel: HTMLButtonElement
+    ): Promise<void> {
+        if (this.activeRequest) {
+            return;
+        }
+        const controller = new AbortController();
+        this.activeRequest = controller;
+        send.disabled = true;
+        cancel.disabled = false;
+        responseStatus.textContent = 'Sending request...';
+        responseHeaders.textContent = '';
+        responseBody.textContent = '';
+
+        try {
+            if (this.permissions.get('network') === 'deny') {
+                throw new Error('Network access is denied by the Permission Dashboard.');
+            }
+            const parsedUrl = new URL(url);
+            if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:' || parsedUrl.username || parsedUrl.password) {
+                throw new Error('Use an HTTP or HTTPS URL without embedded credentials.');
+            }
+
+            let headers: Record<string, string> = {};
+            if (headersJson.trim()) {
+                const parsed = JSON.parse(headersJson);
+                if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                    throw new Error('Headers must be a JSON object.');
+                }
+                headers = Object.fromEntries(Object.entries(parsed).map(([name, value]) => [name, String(value)]));
+            }
+
+            const options: RequestInit = { method, headers };
+            if (method !== 'GET' && body) {
+                options.body = body;
+            }
+            const response = await fetch(parsedUrl.toString(), { ...options, signal: controller.signal });
+            const headerLines: string[] = [];
+            response.headers.forEach((value, name) => headerLines.push(`${name}: ${value}`));
+            const headersText = headerLines.join('\n');
+            const text = await response.text();
+            responseStatus.textContent = `${response.status} ${response.statusText}`;
+            responseHeaders.textContent = headersText;
+            responseBody.textContent = text;
+        } catch (error) {
+            responseStatus.textContent = controller.signal.aborted
+                ? 'Request cancelled.'
+                : `Request failed: ${error instanceof Error ? error.message : String(error)}`;
+        } finally {
+            if (this.activeRequest === controller) {
+                this.activeRequest = undefined;
+            }
+            send.disabled = false;
+            cancel.disabled = true;
+        }
+    }
+}

@@ -1,0 +1,41 @@
+.nexcode-model-widget {
+    overflow: auto;
+    padding: 12px;
+}
+
+.nexcode-model-content h2 {
+    margin-top: 0;
+}
+
+.nexcode-model-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+}
+
+.nexcode-model-provider,
+.nexcode-model-endpoint,
+.nexcode-model-api-key,
+.nexcode-model-list {
+    box-sizing: border-box;
+    width: 100%;
+    border: 1px solid var(--theia-widget-border);
+    border-radius: 4px;
+    background: var(--theia-input-background);
+    color: var(--theia-input-foreground);
+    padding: 8px;
+    font: inherit;
+}
+
+.nexcode-model-form button {
+    grid-column: 2;
+}
+
+.nexcode-model-use {
+    margin-top: 8px;
+}
+
+.nexcode-model-status {
+    min-height: 20px;
+    color: var(--theia-descriptionForeground);
+}

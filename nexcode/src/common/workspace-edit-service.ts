@@ -1,0 +1,21 @@
+export const workspaceEditServicePath = '/services/nexcode/workspace-edit';
+export const WorkspaceEditService = Symbol('WorkspaceEditService');
+
+export interface WorkspaceFileEdit {
+    path: string;
+    content: string;
+}
+
+export interface WorkspaceFilePreview {
+    path: string;
+    originalContent: string;
+    proposedContent: string;
+    originalSha256: string | null;
+}
+
+export interface WorkspaceEditService {
+    previewFiles(workspacePath: string, edits: WorkspaceFileEdit[]): Promise<WorkspaceFilePreview[]>;
+    applyFiles(workspacePath: string, previews: WorkspaceFilePreview[], allowApply: boolean): Promise<void>;
+    previewFile(workspacePath: string, filePath: string, proposedContent: string): Promise<WorkspaceFilePreview>;
+    applyFile(workspacePath: string, preview: WorkspaceFilePreview, allowApply: boolean): Promise<void>;
+}

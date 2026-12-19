@@ -1,0 +1,101 @@
+.nexcode-agent-widget {
+    overflow: auto;
+}
+
+.nexcode-agent-content {
+    max-width: 980px;
+    padding: 16px;
+}
+
+.nexcode-agent-content h2 {
+    margin-top: 0;
+}
+
+.nexcode-agent-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 220px;
+    gap: 8px;
+}
+
+.nexcode-agent-form textarea,
+.nexcode-agent-form input,
+.nexcode-agent-form select {
+    box-sizing: border-box;
+    width: 100%;
+    border: 1px solid var(--theia-widget-border);
+    border-radius: 4px;
+    background: var(--theia-input-background);
+    color: var(--theia-input-foreground);
+    padding: 8px;
+    font: inherit;
+}
+
+.nexcode-agent-form textarea,
+.nexcode-agent-form button {
+    grid-column: 1 / -1;
+}
+
+.nexcode-agent-role {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.nexcode-agent-role select {
+    width: auto;
+    min-width: 220px;
+}
+
+.nexcode-agent-role-hint {
+    color: var(--theia-descriptionForeground);
+    margin: 0 0 12px;
+}
+
+.nexcode-agent-timeout {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.nexcode-agent-timeout input {
+    max-width: 100px;
+}
+
+.nexcode-agent-form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.nexcode-agent-form-actions button {
+    grid-column: auto;
+}
+
+.nexcode-agent-plan,
+.nexcode-agent-change-preview {
+    min-height: 180px;
+    max-height: 360px;
+    overflow: auto;
+    border: 1px solid var(--theia-widget-border);
+    border-radius: 4px;
+    background: var(--theia-editor-background);
+    padding: 12px;
+    white-space: pre-wrap;
+}
+
+.nexcode-agent-change-preview {
+    font-family: var(--theia-code-font-family);
+}
+
+.nexcode-agent-status {
+    min-height: 20px;
+    color: var(--theia-descriptionForeground);
+}
+
+.nexcode-agent-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}

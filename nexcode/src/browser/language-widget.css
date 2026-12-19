@@ -1,0 +1,21 @@
+.nexcode-language-widget {
+    overflow: auto;
+    padding: 12px;
+}
+
+.nexcode-language-content h2 {
+    margin-top: 0;
+}
+
+.nexcode-language-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--theia-ui-font-size0);
+}
+
+.nexcode-language-table th,
+.nexcode-language-table td {
+    border: 1px solid var(--theia-widget-border);
+    padding: 6px;
+    text-align: left;
+}

@@ -1,0 +1,73 @@
+.nexcode-welcome-widget {
+    overflow: auto;
+    color: var(--theia-foreground);
+}
+
+.nexcode-welcome-content {
+    box-sizing: border-box;
+    width: min(840px, 100%);
+    margin: 0 auto;
+    padding: clamp(24px, 6vw, 72px);
+}
+
+.nexcode-welcome-eyebrow {
+    color: var(--theia-textLink-foreground);
+    font-size: var(--theia-ui-font-size0);
+    font-weight: 700;
+    letter-spacing: 0.12em;
+}
+
+.nexcode-welcome-content h1 {
+    max-width: 680px;
+    margin: 12px 0;
+    font-size: clamp(28px, 4vw, 44px);
+    line-height: 1.15;
+}
+
+.nexcode-welcome-introduction {
+    max-width: 620px;
+    color: var(--theia-descriptionForeground);
+    line-height: 1.6;
+}
+
+.nexcode-welcome-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 24px 0 12px;
+}
+
+.nexcode-welcome-actions .secondary {
+    color: var(--theia-button-secondaryForeground);
+    background: var(--theia-button-secondaryBackground);
+}
+
+.nexcode-welcome-status {
+    min-height: 1.5em;
+    color: var(--theia-errorForeground);
+}
+
+.nexcode-welcome-principles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 12px;
+    margin-top: 40px;
+}
+
+.nexcode-welcome-principles article {
+    padding: 16px;
+    border: 1px solid var(--theia-widget-border);
+    border-radius: 6px;
+    background: var(--theia-sideBar-background);
+}
+
+.nexcode-welcome-principles h2 {
+    margin: 0 0 8px;
+    font-size: var(--theia-ui-font-size1);
+}
+
+.nexcode-welcome-principles p {
+    margin: 0;
+    color: var(--theia-descriptionForeground);
+    line-height: 1.5;
+}

@@ -1,0 +1,19 @@
+.nexcode-security-widget {
+    overflow: auto;
+    padding: 12px;
+}
+
+.nexcode-security-content h2 {
+    margin-top: 0;
+}
+
+.nexcode-security-note,
+.nexcode-security-status {
+    color: var(--theia-descriptionForeground);
+}
+
+.nexcode-security-findings {
+    display: grid;
+    gap: 6px;
+    padding-left: 20px;
+}

@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { WorkspaceEditServiceImpl } from '../nexcode/lib/node/workspace-edit-service.js';
+
+test('previews, guards stale edits, and applies an explicitly approved file change', async t => {
+    const workspace = await mkdtemp(path.join(os.tmpdir(), 'nexcode-workspace-edit-'));
+    t.after(() => rm(workspace, { recursive: true, force: true }));
+    await mkdir(path.join(workspace, 'src'));
+    const filePath = path.join(workspace, 'src', 'app.txt');
+    await writeFile(filePath, 'before\n');
+
+    const service = new WorkspaceEditServiceImpl();
+    const preview = await service.previewFile(workspace, 'src/app.txt', 'proposed\n');
+    assert.equal(preview.originalContent, 'before\n');
+    await writeFile(filePath, 'changed after preview\n');
+    await assert.rejects(service.applyFile(workspace, preview, true), /changed after review/);
+    assert.equal(await readFile(filePath, 'utf8'), 'changed after preview\n');
+
+    const freshPreview = await service.previewFile(workspace, 'src/app.txt', 'approved\n');
+    await assert.rejects(service.applyFile(workspace, freshPreview, false), /explicit approval/);
+    assert.equal(await readFile(filePath, 'utf8'), 'changed after preview\n');
+    await service.applyFile(workspace, freshPreview, true);
+    assert.equal(await readFile(filePath, 'utf8'), 'approved\n');
+});
+
+test('creates a new file only under an existing workspace directory', async t => {
+    const workspace = await mkdtemp(path.join(os.tmpdir(), 'nexcode-workspace-edit-new-'));
+    t.after(() => rm(workspace, { recursive: true, force: true }));
+    await mkdir(path.join(workspace, 'src'));
+
+    const service = new WorkspaceEditServiceImpl();
+    const preview = await service.previewFile(workspace, 'src/new.txt', 'new content\n');
+    assert.equal(preview.originalSha256, null);
+    await service.applyFile(workspace, preview, true);
+    assert.equal(await readFile(path.join(workspace, 'src/new.txt'), 'utf8'), 'new content\n');
+});
+
+test('previews and applies multiple files only when every reviewed snapshot is current', async t => {
+    const workspace = await mkdtemp(path.join(os.tmpdir(), 'nexcode-workspace-edit-batch-'));
+    t.after(() => rm(workspace, { recursive: true, force: true }));
+    await mkdir(path.join(workspace, 'src'));
+    await writeFile(path.join(workspace, 'src/first.txt'), 'first original\n');
+    await writeFile(path.join(workspace, 'src/second.txt'), 'second original\n');
+
+    const service = new WorkspaceEditServiceImpl();
+    const edits = [
+        { path: 'src/first.txt', content: 'first proposed\n' },
+        { path: 'src/second.txt', content: 'second proposed\n' }
+    ];
+    const stalePreviews = await service.previewFiles(workspace, edits);
+    await writeFile(path.join(workspace, 'src/second.txt'), 'changed after review\n');
+    await assert.rejects(service.applyFiles(workspace, stalePreviews, true), /changed after review/);
+    assert.equal(await readFile(path.join(workspace, 'src/first.txt'), 'utf8'), 'first original\n');
+    assert.equal(await readFile(path.join(workspace, 'src/second.txt'), 'utf8'), 'changed after review\n');
+
+    const currentPreviews = await service.previewFiles(workspace, edits);
+    await assert.rejects(service.applyFiles(workspace, currentPreviews, false), /explicit approval/);
+    await assert.rejects(service.previewFiles(workspace, [
+        edits[0],
+        { path: 'src/first.txt', content: 'duplicate\n' }
+    ]), /same file more than once/);
+    await service.applyFiles(workspace, currentPreviews, true);
+    assert.equal(await readFile(path.join(workspace, 'src/first.txt'), 'utf8'), 'first proposed\n');
+    assert.equal(await readFile(path.join(workspace, 'src/second.txt'), 'utf8'), 'second proposed\n');
+});
+
+test('rejects traversal, protected metadata, symlinks, and oversized edits', async t => {
+    const workspace = await mkdtemp(path.join(os.tmpdir(), 'nexcode-workspace-edit-safe-'));
+    t.after(() => rm(workspace, { recursive: true, force: true }));
+    await mkdir(path.join(workspace, 'src'));
+    const outsideDirectory = path.join(workspace, 'outside-dir');
+    const outsidePath = path.join(outsideDirectory, 'outside.txt');
+    const linkPath = path.join(workspace, 'src', 'linked-dir');
+    await mkdir(outsideDirectory);
+    await writeFile(outsidePath, 'outside\n');
+    await symlink(outsideDirectory, linkPath, 'junction');
+
+    const service = new WorkspaceEditServiceImpl();
+    await assert.rejects(service.previewFile(workspace, '../outside.txt', 'overwrite\n'), /invalid or protected/);
+    await assert.rejects(service.previewFile(workspace, '.nexcode/evidence.json', '{}'), /invalid or protected/);
+    await assert.rejects(service.previewFile(workspace, 'src/alternate:stream.txt', 'overwrite\n'), /invalid or protected/);
+    await assert.rejects(service.previewFile(workspace, 'src/linked-dir/outside.txt', 'overwrite\n'), /symbolic link/);
+    await assert.rejects(service.previewFile(workspace, 'src/large.txt', 'x'.repeat(1024 * 1024 + 1)), /1 MiB/);
+    await assert.rejects(service.previewFile(workspace, 'src/binary.txt', 'text\0binary'), /text files only/);
+    await assert.rejects(service.applyFiles(workspace, [{
+        path: 'src/forged.txt',
+        originalContent: 'forged',
+        proposedContent: 'overwrite\n',
+        originalSha256: 'not-a-real-hash'
+    }], true), /snapshot is invalid/);
+    assert.equal(await readFile(outsidePath, 'utf8'), 'outside\n');
+});

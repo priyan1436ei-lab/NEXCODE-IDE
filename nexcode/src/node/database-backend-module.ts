@@ -1,0 +1,61 @@
+import { ContainerModule } from '@theia/core/shared/inversify';
+import { ConnectionHandler, RpcConnectionHandler } from '@theia/core/lib/common';
+import { databaseServicePath } from '../common/database-service';
+import { DatabaseServiceImpl } from './database-service';
+import { ParallelServiceImpl } from './parallel-service';
+import { parallelServicePath } from '../common/parallel-service';
+import { CheckpointServiceImpl } from './checkpoint-service';
+import { checkpointServicePath } from '../common/checkpoint-service';
+import { SecurityServiceImpl } from './security-service';
+import { securityServicePath } from '../common/security-service';
+import { GitServiceImpl } from './git-service';
+import { gitServicePath } from '../common/git-service';
+import { TestExecutionServiceImpl } from './test-execution-service';
+import { testExecutionServicePath } from '../common/test-execution-service';
+import { WorkspaceEditServiceImpl } from './workspace-edit-service';
+import { workspaceEditServicePath } from '../common/workspace-edit-service';
+
+export default new ContainerModule(bind => {
+    bind(DatabaseServiceImpl).toSelf().inSingletonScope();
+    bind(ConnectionHandler).toDynamicValue(ctx =>
+        new RpcConnectionHandler(databaseServicePath, () =>
+            ctx.container.get(DatabaseServiceImpl)
+        )
+    ).inSingletonScope();
+    bind(ParallelServiceImpl).toSelf().inSingletonScope();
+    bind(ConnectionHandler).toDynamicValue(ctx =>
+        new RpcConnectionHandler(parallelServicePath, () =>
+            ctx.container.get(ParallelServiceImpl)
+        )
+    ).inSingletonScope();
+    bind(CheckpointServiceImpl).toSelf().inSingletonScope();
+    bind(ConnectionHandler).toDynamicValue(ctx =>
+        new RpcConnectionHandler(checkpointServicePath, () =>
+            ctx.container.get(CheckpointServiceImpl)
+        )
+    ).inSingletonScope();
+    bind(SecurityServiceImpl).toSelf().inSingletonScope();
+    bind(ConnectionHandler).toDynamicValue(ctx =>
+        new RpcConnectionHandler(securityServicePath, () =>
+            ctx.container.get(SecurityServiceImpl)
+        )
+    ).inSingletonScope();
+    bind(GitServiceImpl).toSelf().inSingletonScope();
+    bind(ConnectionHandler).toDynamicValue(ctx =>
+        new RpcConnectionHandler(gitServicePath, () =>
+            ctx.container.get(GitServiceImpl)
+        )
+    ).inSingletonScope();
+    bind(TestExecutionServiceImpl).toSelf().inSingletonScope();
+    bind(ConnectionHandler).toDynamicValue(ctx =>
+        new RpcConnectionHandler(testExecutionServicePath, () =>
+            ctx.container.get(TestExecutionServiceImpl)
+        )
+    ).inSingletonScope();
+    bind(WorkspaceEditServiceImpl).toSelf().inSingletonScope();
+    bind(ConnectionHandler).toDynamicValue(ctx =>
+        new RpcConnectionHandler(workspaceEditServicePath, () =>
+            ctx.container.get(WorkspaceEditServiceImpl)
+        )
+    ).inSingletonScope();
+});

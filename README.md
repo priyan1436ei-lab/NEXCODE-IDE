@@ -7,18 +7,34 @@ Theia desktop foundation. Its defining goal is to connect project requirements
 to implementation and reproducible test evidence, rather than treating generated
 code as proof that a feature works.
 
-The product is in Phase 1 (foundation). The Theia desktop starter and NEXCODE
-extension build successfully, and the Windows Electron app launches to the
-ready state. A Windows CI workflow, initial threat model, and deterministic
+Phase 1 release gates remain in progress while Phase 2 workbench development
+continues. The Theia desktop starter and NEXCODE extension build successfully,
+and the Windows Electron app launches to the ready state. The Welcome view
+supports Create Project, Open Folder, and Open Recent; desktop smoke tests also
+cover creating files and folders from Explorer, opening a workspace file,
+editing/saving it with external HTTP(S) requests blocked, searching and
+replacing workspace contents, and running commands in multiple integrated
+terminals. The Architecture view displays a 2D manifest-derived topology linking
+requirements, source files, and test selectors. The API view supports GET,
+POST, PUT, DELETE, and PATCH requests with JSON headers and response inspection.
+The Model Studio tests a local Ollama endpoint and discovers available local
+models without storing credentials. The Permission Dashboard separates deny,
+ask, and allow controls for sensitive action classes. A Windows CI workflow, initial threat model, and deterministic
 requirement fixture are in place. The Requirements view reads
-`.nexcode/requirements.json`; the attendance fixture can generate local
-test-run evidence tied to current manifest, source, and test hashes. Generic
-test-framework integration and signed attestations remain unimplemented.
+`.nexcode/requirements.json`; a desktop smoke test confirms the attendance
+fixture renders both requirements as verified, displays run metadata and
+individual test outcomes, and opens linked source/test files.
+Evidence automatically becomes stale when a linked manifest, source, or test
+file changes. The fixture can generate local test-run evidence tied to current manifest,
+source, and test hashes. Generic test-framework integration and signed
+attestations remain unimplemented.
 Dependency security review, license inventory, and Windows support-floor
 validation remain pending.
 
 See the [master development plan](docs/MASTER_DEVELOPMENT_PLAN.md) for product
 scope, architecture, security requirements, phase gates, and release criteria.
+The [implementation status matrix](docs/IMPLEMENTATION_STATUS.md) separates
+implemented vertical slices from external release gates.
 The [foundation validation ledger](docs/FOUNDATION_VALIDATION.md) records
 observed platform/build results and the remaining Phase 1 release gates.
 
@@ -33,6 +49,7 @@ can find the compiler and SDK.
 npm ci
 npm run test:fixture
 npm run verify:fixture
+npm run test:desktop
 npm run build:electron
 npm run start:electron
 ```

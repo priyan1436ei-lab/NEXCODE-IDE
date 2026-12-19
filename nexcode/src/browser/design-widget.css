@@ -1,0 +1,44 @@
+.nexcode-design-widget {
+    overflow: auto;
+}
+
+.nexcode-design-content {
+    display: grid;
+    gap: 10px;
+    height: 100%;
+    padding: 16px;
+    box-sizing: border-box;
+}
+
+.nexcode-design-content h2 {
+    margin: 0;
+}
+
+.nexcode-design-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 120px;
+    gap: 8px;
+}
+
+.nexcode-design-form input {
+    box-sizing: border-box;
+    width: 100%;
+    border: 1px solid var(--theia-widget-border);
+    border-radius: 4px;
+    background: var(--theia-input-background);
+    color: var(--theia-input-foreground);
+    padding: 8px;
+}
+
+.nexcode-design-status {
+    margin: 0;
+    color: var(--theia-descriptionForeground);
+}
+
+.nexcode-design-frame {
+    width: 100%;
+    min-height: 420px;
+    border: 1px solid var(--theia-widget-border);
+    border-radius: 4px;
+    background: white;
+}

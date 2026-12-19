@@ -2,6 +2,11 @@
   "private": true,
   "name": "electron-app",
   "version": "0.0.0",
+  "description": "NEXCODE Windows desktop development environment",
+  "author": {
+    "name": "NEXCODE",
+    "email": "nexcode@example.invalid"
+  },
   "main": "lib/backend/electron-main.js",
   "dependencies": {
     "@theia/core": "1.78.0",
@@ -14,6 +19,7 @@
     "@theia/navigator": "1.78.0",
     "@theia/preferences": "1.78.0",
     "@theia/process": "1.78.0",
+    "@theia/search-in-workspace": "1.78.0",
     "@theia/terminal": "1.78.0",
     "@theia/workspace": "1.78.0",
     "bindings": "^1.5.0",
@@ -30,7 +36,44 @@
     "start": "theia start",
     "watch": "npm run rebuild && theia build --watch --mode development"
   },
+  "build": {
+    "appId": "com.nexcode.desktop",
+    "productName": "NEXCODE",
+    "asar": true,
+    "directories": {
+      "output": "../dist"
+    },
+    "files": [
+      "lib/**",
+      "package.json"
+    ],
+    "artifactName": "NEXCODE-Setup-${version}-${arch}.${ext}",
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "NEXCODE-Setup-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  },
   "theia": {
-    "target": "electron"
+    "target": "electron",
+    "frontend": {
+      "config": {
+        "applicationName": "NEXCODE"
+      }
+    }
   }
 }

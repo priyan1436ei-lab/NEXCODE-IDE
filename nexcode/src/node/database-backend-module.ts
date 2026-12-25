@@ -26,9 +26,12 @@ export default new ContainerModule(bind => {
     bind(ConnectionHandler).toDynamicValue(ctx => new RpcConnectionHandler(securityAuditPath, () => ({
         recent: () => ctx.container.get(SecurityAuditTrail).recent()
     }))).inSingletonScope();
-    bind(LanguageAnalysisImpl).toSelf().inSingletonScope();
+    bind(LanguageAnalysisImpl).toSelf().inTransientScope();
     bind(ConnectionHandler).toDynamicValue(ctx =>
-        new RpcConnectionHandler(languageAnalysisPath, () => ctx.container.get(LanguageAnalysisImpl))
+        new RpcConnectionHandler(languageAnalysisPath, () => {
+            const session = ctx.container.get(LanguageAnalysisImpl);
+            return { analyze: session.analyze.bind(session) };
+        })
     ).inSingletonScope();
     bind(DatabaseServiceImpl).toSelf().inSingletonScope();
     bind(ConnectionHandler).toDynamicValue(ctx =>

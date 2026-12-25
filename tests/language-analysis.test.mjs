@@ -61,3 +61,18 @@ test('Electron workbench ships version-aligned Theia contributions with resolvab
         }
     }
 });
+
+test('incremental checks refresh dependencies, missing imports and equal-length edits', async () => {
+    const session = new LanguageAnalysisImpl();
+    const main = { path: 'use.ts', text: "import { x } from './dep'; export const y: number = x;" };
+    const check = async text => (await session.analyze({
+        entry: main.path, files: text ? [main, { path: 'dep.ts', text }] : [main]
+    })).diagnostics.map(d => d.code);
+    const valid = 'export const x = 123;';
+    const invalid = "export const x = 'a';";
+    assert.ok((await check()).includes(2307));
+    assert.deepEqual(await check(valid), []);
+    assert.ok((await check(invalid)).includes(2322));
+    assert.deepEqual(await check(valid), []);
+    assert.ok((await check()).includes(2307));
+});

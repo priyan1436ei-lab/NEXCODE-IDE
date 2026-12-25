@@ -31,38 +31,15 @@ export class LanguageAnalysisImpl implements LanguageAnalysis {
             throw new Error('Entry file or UTF-16 cursor offset is invalid.');
         }
 
-        // Only the explicit source snapshot and the bundled compiler's standard library
-        // are visible. Workspace configs, dependencies, plugins and arbitrary disk reads are excluded.
-        const options: ts.CompilerOptions = {
-            target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext,
-            moduleResolution: ts.ModuleResolutionKind.Bundler, strict: true,
-            allowJs: true, checkJs: true, jsx: ts.JsxEmit.Preserve, noEmit: true,
-            types: [], skipLibCheck: true
-        };
-        const libDir = path.dirname(ts.getDefaultLibFilePath(options));
-        const read = (name: string): string | undefined => {
-            const key = name.replace(/\\/g, '/');
-            if (files.has(key)) { return files.get(key); }
-            const match = /^\/typescript-lib\/(lib(?:\.[a-z0-9.-]+)?\.d\.ts)$/.exec(key);
-            return match ? ts.sys.readFile(path.join(libDir, match[1])) : undefined;
-        };
-        const host: ts.LanguageServiceHost = {
-            getCompilationSettings: () => options,
-            getScriptFileNames: () => [...files.keys()],
-            getScriptVersion: () => '1',
-            getScriptSnapshot: name => {
-                const source = read(name);
-                return source === undefined ? undefined : ts.ScriptSnapshot.fromString(source);
-            },
-            getCurrentDirectory: () => '/workspace',
-            getDefaultLibFileName: () => '/typescript-lib/' + ts.getDefaultLibFileName(options),
-            fileExists: name => read(name) !== undefined,
-            readFile: read,
-            directoryExists: name => name === '/' || name === '/typescript-lib'
-                || [...files.keys()].some(file => file.startsWith(name.replace(/\/$/, '') + '/')),
-            useCaseSensitiveFileNames: () => true
-        };
-        const service = ts.createLanguageService(host);
+        if (!this.session?.update(files)) {
+            this.reset();
+            this.session = this.createSession(files);
+        }
+        // Hold one bounded source snapshot per connection, only while checks are active.
+        clearTimeout(this.expiry);
+        this.expiry = setTimeout(() => this.reset(), 30000);
+        this.expiry.unref();
+        const { service } = this.session;
         const location = (name: string, offset: number): LanguageLocation | undefined => {
             if (!files.has(name)) { return undefined; }
             const source = service.getProgram()?.getSourceFile(name);
@@ -115,6 +92,70 @@ export class LanguageAnalysisImpl implements LanguageAnalysis {
                 result.completions = (completions?.entries ?? []).slice(0, 100).map(item => item.name);
             }
             return result;
-        } finally { service.dispose(); }
+        } catch (error) {
+            this.reset();
+            throw error;
+        }
+    }
+
+    private session?: ReturnType<LanguageAnalysisImpl['createSession']>;
+    private expiry?: NodeJS.Timeout;
+
+    private reset(): void {
+        clearTimeout(this.expiry);
+        this.session?.service.dispose();
+        this.session = undefined;
+    }
+
+    private createSession(files: Map<string, string>) {
+        const versions = new Map<string, number>();
+        let revision = 1;
+        // Only the explicit source snapshot and the bundled compiler's standard library
+        // are visible. Workspace configs, dependencies, plugins and arbitrary disk reads are excluded.
+        const options: ts.CompilerOptions = {
+            target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext,
+            moduleResolution: ts.ModuleResolutionKind.Bundler, strict: true,
+            allowJs: true, checkJs: true, jsx: ts.JsxEmit.Preserve, noEmit: true,
+            types: [], skipLibCheck: true
+        };
+        const libDir = path.dirname(ts.getDefaultLibFilePath(options));
+        const read = (name: string): string | undefined => {
+            const key = name.replace(/\\/g, '/');
+            if (files.has(key)) { return files.get(key); }
+            const match = /^\/typescript-lib\/(lib(?:\.[a-z0-9.-]+)?\.d\.ts)$/.exec(key);
+            return match ? ts.sys.readFile(path.join(libDir, match[1])) : undefined;
+        };
+        const host: ts.LanguageServiceHost = {
+            getCompilationSettings: () => options,
+            getScriptFileNames: () => [...files.keys()],
+            getScriptVersion: name => String(versions.get(name) ?? 0),
+            getProjectVersion: () => String(revision),
+            getScriptSnapshot: name => {
+                const source = read(name);
+                return source === undefined ? undefined : ts.ScriptSnapshot.fromString(source);
+            },
+            getCurrentDirectory: () => '/workspace',
+            getDefaultLibFileName: () => '/typescript-lib/' + ts.getDefaultLibFileName(options),
+            fileExists: name => read(name) !== undefined,
+            readFile: read,
+            directoryExists: name => name === '/' || name === '/typescript-lib'
+                || [...files.keys()].some(file => file.startsWith(name.replace(/\/$/, '') + '/')),
+            useCaseSensitiveFileNames: () => true
+        };
+        return {
+            service: ts.createLanguageService(host),
+            update(next: Map<string, string>): boolean {
+                // A changed root list can invalidate previously unresolved imports.
+                const roots = [...files.keys()];
+                if (roots.length !== next.size || [...next.keys()].some((key, i) => roots[i] !== key)) return false;
+                for (const [name, text] of next) {
+                    if (files.get(name) !== text) {
+                        files.set(name, text);
+                        versions.set(name, ++revision);
+                    }
+                }
+                return true;
+            }
+        };
     }
 }

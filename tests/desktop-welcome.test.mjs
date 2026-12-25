@@ -75,6 +75,72 @@ async function waitForPath(filePath, expectedExists = true) {
     assert.equal(exists, expectedExists, `Expected ${filePath} to ${expectedExists ? 'exist' : 'be absent'}`);
 }
 
+test('benchmark desktop startup and a 5000-file workspace', { timeout: 240_000 }, async t => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'nexcode-perf-'));
+    t.after(() => cleanupDirectory(root));
+    const marker = 'NEXCODEPERF5000';
+    await writeFile(path.join(root, 'entry.ts'), 'export const entry = 42;');
+    for (let i = 0; i < 50; i++) {
+        const dir = path.join(root, 'group-' + i);
+        await mkdir(dir);
+        await Promise.all(Array.from({ length: i === 49 ? 99 : 100 }, (_, j) =>
+            writeFile(path.join(dir, 'unit-' + i + '-' + j + '.ts'),
+                'export const value = ' + j + ';\n' + (i === 49 && j === 98 ? '// ' + marker : ''))));
+    }
+    const start = performance.now();
+    const { app, page } = await openWorkbench(t, root);
+    const report = {
+        revision: process.env.GITHUB_SHA, platform: process.platform, logicalCPUs: os.cpus().length,
+        files: 5000, freshProfileToWelcomeMs: Math.round(performance.now() - start),
+        scope: 'Electron app.getAppMetrics only. Working sets may share pages. CPU is summed over reported processes since the previous sample.',
+        samples: []
+    };
+    const sample = async phase => {
+        const processes = await app.evaluate(({ app }) => app.getAppMetrics().map(p => ({
+            type: p.type, workingSetKiB: p.memory.workingSetSize, cpu: p.cpu.percentCPUUsage
+        })));
+        const sum = key => processes.reduce((total, p) => total + p[key], 0);
+        report.samples.push({ phase, elapsedMs: Math.round(performance.now() - start),
+            workingSetMiB: Math.round(sum('workingSetKiB') / 1024),
+            cpuPercent: phase === 'welcome' ? null : Number(sum('cpu').toFixed(2)), processes: processes.length });
+    };
+    try {
+        await sample('welcome');
+        await page.getByRole('button', { name: 'Open Folder' }).click();
+        const trust = page.getByRole('button', { name: "No, I don't trust the authors" });
+        await trust.waitFor({ timeout: 30000 });
+        const opening = performance.now();
+        await trust.click();
+        await page.keyboard.press('Control+Shift+E');
+        const file = page.getByText('entry.ts', { exact: true }).first();
+        await file.waitFor({ timeout: 30000 });
+        report.trustDecisionToExplorerMs = Math.round(performance.now() - opening);
+        await sample('explorer');
+        const editing = performance.now();
+        await file.dblclick();
+        await page.locator('.monaco-editor .view-lines').filter({ hasText: '42' }).first().waitFor({ timeout: 30000 });
+        report.openToRenderedCodeMs = Math.round(performance.now() - editing);
+        await sample('editor');
+        await page.keyboard.press('Control+Shift+F');
+        const input = page.locator('#search-input-field');
+        await input.fill('');
+        const searching = performance.now();
+        await input.pressSequentially(marker);
+        await page.locator('.result-head .file-name').filter({ hasText: /^unit-49-98\.ts$/ }).first().waitFor({ timeout: 30000 });
+        report.typeToSearchResultMs = Math.round(performance.now() - searching);
+        await sample('search');
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        await sample('settled');
+        await new Promise(resolve => setTimeout(resolve, 5000));
+        await sample('idle5s');
+        report.complete = true;
+    } finally {
+        await mkdir('release-evidence/desktop', { recursive: true });
+        await writeFile('release-evidence/desktop/performance.json', JSON.stringify(report, null, 2));
+        console.log('NEXCODE_DESKTOP_METRICS', JSON.stringify(report));
+    }
+});
+
 test('creates a project from Welcome and reopens it through Open Recent', { timeout: 90_000 }, async t => {
     const parentDir = await mkdtemp(path.join(os.tmpdir(), 'nexcode-projects-'));
     t.after(() => cleanupDirectory(parentDir));

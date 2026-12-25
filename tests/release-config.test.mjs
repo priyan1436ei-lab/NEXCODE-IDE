@@ -32,4 +32,7 @@ test('release manifest refuses missing installers and never hashes its own stale
     const manifest = JSON.parse(await readFile(join(dir,'release-manifest.json'),'utf8'));
     assert.deepEqual(manifest.artifacts.map(a => a.file),[name]);
     assert.equal(manifest.qualification,'unverified-installer');
+    assert.match(manifest.lockfileSha256, /^[a-f0-9]{64}$/);
+    assert.equal(manifest.signatureVerification, 'not-performed');
+    assert.equal(manifest.installedApplicationTest, 'not-performed');
 });

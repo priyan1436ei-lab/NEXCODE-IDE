@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import test from 'node:test';
 import { createServer } from 'node:http';
 import { _electron as electron } from 'playwright';
+import { TestExecutionServiceImpl } from '../nexcode/lib/node/test-execution-service.js';
 
 const require = createRequire(import.meta.url);
 
@@ -144,6 +145,17 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
     await page.getByLabel('Editor font family', { exact: true }).fill('JetBrains Mono');
     await page.getByLabel('Editor font family', { exact: true }).press('Enter');
     await page.getByText('Keyboard shortcuts', { exact: true }).waitFor({ timeout: 30_000 });
+    await page.getByLabel('Workbench preset', { exact: true }).selectOption('Focus');
+    await page.getByRole('button', { name: 'Load preset', exact: true }).click();
+    assert.equal(await page.getByLabel('Profile Font size', { exact: true }).inputValue(), '16');
+    assert.equal(await page.getByLabel('Profile Minimap', { exact: true }).isChecked(), false);
+    page.on('dialog', dialog => { void dialog.accept(); });
+    await page.getByRole('button', { name: 'Apply profile', exact: true }).click();
+    await page.getByText('Applied profile: Focus. Workspace overrides may take precedence.', { exact: true }).waitFor({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Capture current settings', exact: true }).click();
+    const captured = JSON.parse(await page.getByLabel('Workbench profile JSON', { exact: true }).inputValue());
+    assert.equal(captured.preferences['editor.minimap.enabled'], false);
+    assert.equal(captured.preferences['editor.wordWrap'], 'on');
 });
 
 test('opens a selected folder from Welcome without trusting its contents', { timeout: 90_000 }, async t => {
@@ -528,6 +540,7 @@ test('generates and approves an agent plan before test execution', { timeout: 90
     t.after(() => cleanupDirectory(parentDir));
     const workspaceDir = path.join(parentDir, 'attendance');
     await cp(path.resolve('tests/fixtures/attendance'), workspaceDir, { recursive: true });
+    assert.equal((await new TestExecutionServiceImpl().runDeclaredTests(workspaceDir)).exitCode, 0);
     await writeFile(path.join(workspaceDir, 'src/agent-note.txt'), 'Original agent note\n');
     const initialEvidence = JSON.parse(await readFile(path.join(workspaceDir, '.nexcode', 'evidence.json'), 'utf8'));
     const manifestPath = path.join(workspaceDir, '.nexcode', 'requirements.json');
@@ -656,6 +669,7 @@ test('times out stalled Agent Studio requests and discards partial or applicable
     const workspaceDir = await mkdtemp(path.join(os.tmpdir(), 'nexcode-agent-timeout-'));
     t.after(() => cleanupDirectory(workspaceDir));
     await cp(path.resolve('tests/fixtures/attendance'), workspaceDir, { recursive: true });
+    assert.equal((await new TestExecutionServiceImpl().runDeclaredTests(workspaceDir)).exitCode, 0);
 
     let planCalls = 0;
     let fileChangeCalls = 0;
@@ -970,6 +984,7 @@ test('shows requirement status from matching workspace evidence', { timeout: 90_
     t.after(() => cleanupDirectory(parentDir));
     const workspaceDir = path.join(parentDir, 'attendance');
     await cp(path.resolve('tests/fixtures/attendance'), workspaceDir, { recursive: true });
+    assert.equal((await new TestExecutionServiceImpl().runDeclaredTests(workspaceDir)).exitCode, 0);
 
     const { page } = await openWorkbench(t, workspaceDir);
     await page.getByRole('button', { name: 'Open Folder' }).click();
@@ -1015,6 +1030,7 @@ test('adds a requirement through the Requirements Studio', { timeout: 90_000 }, 
     t.after(() => cleanupDirectory(parentDir));
     const workspaceDir = path.join(parentDir, 'attendance');
     await cp(path.resolve('tests/fixtures/attendance'), workspaceDir, { recursive: true });
+    assert.equal((await new TestExecutionServiceImpl().runDeclaredTests(workspaceDir)).exitCode, 0);
     const { page } = await openWorkbench(t, workspaceDir);
     await page.getByRole('button', { name: 'Open Folder' }).click();
     const trustPrompt = page.getByRole('button', { name: 'Yes, I trust the authors' });
@@ -1068,6 +1084,7 @@ test('runs declared tests from the Requirements Studio and records evidence', { 
     t.after(() => cleanupDirectory(parentDir));
     const workspaceDir = path.join(parentDir, 'attendance');
     await cp(path.resolve('tests/fixtures/attendance'), workspaceDir, { recursive: true });
+    assert.equal((await new TestExecutionServiceImpl().runDeclaredTests(workspaceDir)).exitCode, 0);
     const initialEvidence = JSON.parse(await readFile(path.join(workspaceDir, '.nexcode', 'evidence.json'), 'utf8'));
 
     const { page } = await openWorkbench(t, workspaceDir);

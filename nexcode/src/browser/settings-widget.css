@@ -29,3 +29,19 @@
     color: var(--theia-input-foreground);
     padding: 8px;
 }
+
+.nexcode-profile-section {
+    margin-top: 24px;
+    border-top: 1px solid var(--theia-widget-border);
+    padding-top: 12px;
+}
+.nexcode-profile-section textarea {
+    width: 100%;
+    box-sizing: border-box;
+    background: var(--theia-input-background);
+    color: var(--theia-input-foreground);
+    font-family: monospace;
+    resize: vertical;
+}
+.nexcode-profile-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.nexcode-profile-section input[type="checkbox"] { width: auto; justify-self: start; }

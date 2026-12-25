@@ -6,9 +6,16 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { parseRequirementsManifest } from '../browser/requirements-manifest';
 import { EvidenceReport, EvidenceTestResult, parseEvidenceReport } from '../browser/evidence-model';
-import { TestExecutionService, TestExecutionSummary, EvidenceHistory } from '../common/test-execution-service';
+import { TestExecutionService, TestExecutionSummary, EvidenceHistory, EvidenceContext } from '../common/test-execution-service';
+
+import { createTestEnvironment } from './test-environment';
 
 const execFileAsync = promisify(execFile);
+const CONFIGURATION_FILES = [
+    'package.json', 'package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'yarn.lock',
+    'tsconfig.json', 'jsconfig.json', 'vitest.config.ts', 'vitest.config.js',
+    'jest.config.js', 'jest.config.ts', 'jest.config.cjs', 'jest.config.mjs'
+];
 const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 const TEST_TIMEOUT_MS = 5 * 60 * 1000;
 
@@ -146,6 +153,43 @@ export class TestExecutionServiceImpl implements TestExecutionService {
         return true;
     }
 
+    async getEvidenceContext(workspacePath: string): Promise<EvidenceContext> {
+        if (!isAbsolute(workspacePath)) {
+            throw new Error('Workspace path must be absolute.');
+        }
+        const root = await realpath(resolve(workspacePath));
+        const configurationSha256: Record<string, string> = {};
+        for (const file of CONFIGURATION_FILES) {
+            try {
+                const info = await lstat(join(root, file));
+                if (!info.isFile() || info.isSymbolicLink() || info.size > 8 * 1024 * 1024) {
+                    throw new Error('Invalid or oversized configuration input: ' + file);
+                }
+                configurationSha256[file] = sha256(await this.readWorkspaceFile(root, file));
+            } catch (error) {
+                if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
+                    throw error;
+                }
+            }
+        }
+        try {
+            const git = await execFileAsync('git', ['rev-parse', '--verify', 'HEAD'], {
+                cwd: root, env: { ...createTestEnvironment(process.env), LC_ALL: 'C' },
+                windowsHide: true, timeout: 10_000
+            });
+            const revision = git.stdout.trim();
+            if (/^[a-f0-9]{40,64}$/.test(revision)) {
+                return { revisionState: 'git', revision, configurationSha256 };
+            }
+        } catch (error) {
+            // An unborn repository or a missing Git executable is not a local folder.
+            if (isProcessFailure(error) && /not a git repository/i.test(outputText(error.stderr))) {
+                return { revisionState: 'local', configurationSha256 };
+            }
+        }
+        return { revisionState: 'unavailable', configurationSha256 };
+    }
+
     async listEvidenceHistory(workspacePath: string): Promise<EvidenceHistory> {
         if (!isAbsolute(workspacePath)) {
             throw new Error('Workspace path must be absolute.');
@@ -227,28 +271,16 @@ export class TestExecutionServiceImpl implements TestExecutionService {
         for (const file of inputFiles) {
             fileSha256[file] = sha256(await this.readWorkspaceFile(root, file));
         }
-        const nodeEnvironment = { ...process.env };
-        delete nodeEnvironment.NODE_TEST_CONTEXT;
-        delete nodeEnvironment.NODE_OPTIONS;
-        delete nodeEnvironment.NODE_PATH;
-
+        const nodeEnvironment = createTestEnvironment(process.env);
+        const context = await this.getEvidenceContext(root);
+        if (context.revisionState === 'unavailable') {
+            throw new Error('Workspace revision is unavailable; cannot qualify current evidence.');
+        }
         const version = await execFileAsync('node', ['--version'], {
-            cwd: root,
-            env: nodeEnvironment,
-            windowsHide: true,
-            timeout: 10_000,
-            maxBuffer: MAX_OUTPUT_BYTES
+            cwd: root, env: nodeEnvironment, windowsHide: true,
+            timeout: 10_000, maxBuffer: MAX_OUTPUT_BYTES
         });
         const nodeVersion = version.stdout.trim();
-        let revision: string | undefined;
-        try {
-            const git = await execFileAsync('git', ['rev-parse', '--verify', 'HEAD'], { cwd: root, windowsHide: true, timeout: 10000 });
-            if (/^[a-f0-9]{40,64}$/.test(git.stdout.trim())) {
-                revision = git.stdout.trim();
-            }
-        } catch {
-            // Non-Git workspaces still have content hash evidence.
-        }
         const startedAt = new Date().toISOString();
         const tests: EvidenceTestResult[] = [];
         const commands: string[][] = [];
@@ -278,6 +310,10 @@ export class TestExecutionServiceImpl implements TestExecutionService {
             throw new Error('The requirements manifest changed during testing; evidence was not saved.');
         }
 
+        const finalContext = await this.getEvidenceContext(root);
+        if (JSON.stringify(finalContext) !== JSON.stringify(context)) {
+            throw new Error('Git revision or configuration changed during testing; evidence was not saved.');
+        }
         const failed = tests.filter(test => test.outcome === 'failed').length;
         const report: EvidenceReport = {
             schemaVersion: 1,
@@ -286,7 +322,8 @@ export class TestExecutionServiceImpl implements TestExecutionService {
             commands,
             nodeVersion,
             environment: { platform: process.platform, architecture: process.arch },
-            ...(revision ? { revision } : {}),
+            ...(context.revision ? { revision: context.revision } : {}),
+            configurationSha256: context.configurationSha256,
             startedAt,
             finishedAt,
             exitCode: failed === 0 ? 0 : 1,

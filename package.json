@@ -3,24 +3,26 @@
   "version": "0.0.0",
   "private": true,
   "engines": {
-    "node": ">=24",
+    "node": "^24.15.0 || >=26.0.0",
     "npm": ">=10"
   },
   "scripts": {
     "build:electron": "npm --prefix electron-app run bundle",
-    "dist:win": "npm run build:electron && electron-builder --win nsis --x64 --project electron-app && node scripts/write-release-manifest.mjs",
+    "dist:win": "npm run build:electron:production && electron-builder --win nsis --x64 --project electron-app && node scripts/write-release-manifest.mjs",
     "prepare": "npm run prepare --workspace=nexcode",
     "postinstall": "theia check:theia-version",
     "start:electron": "npm --prefix electron-app start",
     "test:desktop": "npm run prepare --workspace=nexcode && npm run verify:fixture && npm run build:electron && node --test tests/desktop-welcome.test.mjs",
-    "test:fixture": "node --test tests/fixtures/attendance/test/attendance.test.js tests/requirements-manifest.test.mjs tests/evidence-model.test.mjs tests/test-execution-service.test.mjs tests/project-name.test.mjs tests/database-service.test.mjs tests/parallel-service.test.mjs tests/ai-provider-client.test.mjs tests/release-config.test.mjs tests/language-provider.test.mjs tests/checkpoint-service.test.mjs tests/security-service.test.mjs tests/deployment-policy.test.mjs tests/release-gates.test.mjs tests/git-service.test.mjs tests/workspace-edit-service.test.mjs tests/import-analysis.test.mjs tests/design-inspection.test.mjs tests/api-policy.test.mjs tests/build-archive-compat.test.mjs",
+    "test:fixture": "node --test tests/fixtures/attendance/test/attendance.test.js tests/requirements-manifest.test.mjs tests/evidence-model.test.mjs tests/test-execution-service.test.mjs tests/project-name.test.mjs tests/database-service.test.mjs tests/parallel-service.test.mjs tests/ai-provider-client.test.mjs tests/release-config.test.mjs tests/language-provider.test.mjs tests/checkpoint-service.test.mjs tests/security-service.test.mjs tests/deployment-policy.test.mjs tests/release-gates.test.mjs tests/git-service.test.mjs tests/workspace-edit-service.test.mjs tests/import-analysis.test.mjs tests/design-inspection.test.mjs tests/api-policy.test.mjs tests/build-archive-compat.test.mjs tests/workbench-profile.test.mjs tests/evidence-context.test.mjs",
     "verify:fixture": "npm --prefix tests/fixtures/attendance run verify",
     "watch:electron": "npm run watch --workspaces --if-present",
-    "qualify:dependencies": "node scripts/collect-release-evidence.mjs"
+    "qualify:dependencies": "node scripts/collect-release-evidence.mjs",
+    "build:electron:production": "npm --prefix electron-app run bundle:production",
+    "test:desktop:production": "npm run prepare --workspace=nexcode && npm run verify:fixture && npm run build:electron:production && node --test tests/desktop-welcome.test.mjs"
   },
   "devDependencies": {
     "electron-builder": "^26.18.0",
-    "node-gyp": "^12.4.0",
+    "node-gyp": "13.2.0",
     "playwright": "^1.66.0"
   },
   "workspaces": [
@@ -29,6 +31,7 @@
   ],
   "overrides": {
     "unzipper": "0.12.5",
-    "tar": "8.2.1"
+    "tar": "8.2.1",
+    "node-gyp": "$node-gyp"
   }
 }

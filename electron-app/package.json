@@ -1,7 +1,7 @@
 {
   "private": true,
   "name": "electron-app",
-  "version": "0.0.0",
+  "version": "0.1.0-alpha.1",
   "description": "NEXCODE Windows desktop development environment",
   "author": {
     "name": "NEXCODE",
@@ -34,7 +34,8 @@
     "bundle": "npm run rebuild && theia build --mode development",
     "rebuild": "theia rebuild:electron --cacheRoot ..",
     "start": "theia start",
-    "watch": "npm run rebuild && theia build --watch --mode development"
+    "watch": "npm run rebuild && theia build --watch --mode development",
+    "bundle:production": "npm run rebuild && theia build --mode production"
   },
   "build": {
     "appId": "com.nexcode.desktop",

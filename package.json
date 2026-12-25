@@ -13,12 +13,13 @@
     "postinstall": "theia check:theia-version",
     "start:electron": "npm --prefix electron-app start",
     "test:desktop": "npm run prepare --workspace=nexcode && npm run verify:fixture && npm run build:electron && node --test tests/desktop-welcome.test.mjs",
-    "test:fixture": "node --test tests/fixtures/attendance/test/attendance.test.js tests/requirements-manifest.test.mjs tests/evidence-model.test.mjs tests/test-execution-service.test.mjs tests/project-name.test.mjs tests/database-service.test.mjs tests/parallel-service.test.mjs tests/ai-provider-client.test.mjs tests/release-config.test.mjs tests/language-provider.test.mjs tests/checkpoint-service.test.mjs tests/security-service.test.mjs tests/deployment-policy.test.mjs tests/release-gates.test.mjs tests/git-service.test.mjs tests/workspace-edit-service.test.mjs tests/import-analysis.test.mjs tests/design-inspection.test.mjs tests/api-policy.test.mjs tests/build-archive-compat.test.mjs tests/workbench-profile.test.mjs tests/evidence-context.test.mjs",
+    "test:fixture": "node --test tests/fixtures/attendance/test/attendance.test.js tests/requirements-manifest.test.mjs tests/evidence-model.test.mjs tests/test-execution-service.test.mjs tests/project-name.test.mjs tests/database-service.test.mjs tests/parallel-service.test.mjs tests/ai-provider-client.test.mjs tests/release-config.test.mjs tests/language-provider.test.mjs tests/checkpoint-service.test.mjs tests/security-service.test.mjs tests/deployment-policy.test.mjs tests/release-gates.test.mjs tests/git-service.test.mjs tests/workspace-edit-service.test.mjs tests/import-analysis.test.mjs tests/design-inspection.test.mjs tests/api-policy.test.mjs tests/build-archive-compat.test.mjs tests/workbench-profile.test.mjs tests/evidence-context.test.mjs tests/language-analysis.test.mjs tests/node-inspector.test.mjs tests/dependency-overrides.test.mjs",
     "verify:fixture": "npm --prefix tests/fixtures/attendance run verify",
     "watch:electron": "npm run watch --workspaces --if-present",
     "qualify:dependencies": "node scripts/collect-release-evidence.mjs",
     "build:electron:production": "npm --prefix electron-app run bundle:production",
-    "test:desktop:production": "npm run prepare --workspace=nexcode && npm run verify:fixture && npm run build:electron:production && node --test tests/desktop-welcome.test.mjs"
+    "test:desktop:production": "npm run prepare --workspace=nexcode && npm run verify:fixture && npm run build:electron:production && node --test tests/desktop-welcome.test.mjs",
+    "benchmark:language": "node scripts/benchmark-language.mjs"
   },
   "devDependencies": {
     "electron-builder": "^26.18.0",
@@ -32,6 +33,14 @@
   "overrides": {
     "unzipper": "0.12.5",
     "tar": "8.2.1",
-    "node-gyp": "$node-gyp"
+    "node-gyp": "$node-gyp",
+    "semver@>=7 <7.8.6": "7.8.6",
+    "minimatch@>=7 <11.0.8": "11.0.23",
+    "react-tooltip": {
+      "uuid": "11.1.1"
+    },
+    "mocha": {
+      "glob": "15.0.12"
+    }
   }
 }

@@ -15,7 +15,14 @@ import { testExecutionServicePath } from '../common/test-execution-service';
 import { WorkspaceEditServiceImpl } from './workspace-edit-service';
 import { workspaceEditServicePath } from '../common/workspace-edit-service';
 
+import { languageAnalysisPath } from '../common/language-analysis';
+import { LanguageAnalysisImpl } from './language-analysis';
+
 export default new ContainerModule(bind => {
+    bind(LanguageAnalysisImpl).toSelf().inSingletonScope();
+    bind(ConnectionHandler).toDynamicValue(ctx =>
+        new RpcConnectionHandler(languageAnalysisPath, () => ctx.container.get(LanguageAnalysisImpl))
+    ).inSingletonScope();
     bind(DatabaseServiceImpl).toSelf().inSingletonScope();
     bind(ConnectionHandler).toDynamicValue(ctx =>
         new RpcConnectionHandler(databaseServicePath, () =>

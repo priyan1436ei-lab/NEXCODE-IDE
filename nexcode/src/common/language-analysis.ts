@@ -1,0 +1,34 @@
+export const LanguageAnalysis = Symbol('LanguageAnalysis');
+export const languageAnalysisPath = '/services/nexcode-language-analysis';
+export const MAX_LANGUAGE_FILES = 64;
+export const MAX_LANGUAGE_BYTES = 1024 * 1024;
+
+export interface SourceSnapshot {
+    path: string;
+    text: string;
+}
+export interface LanguageRequest {
+    files: SourceSnapshot[];
+    entry: string;
+    offset?: number;
+}
+export interface LanguageLocation {
+    path: string;
+    line: number;
+    column: number;
+}
+export interface LanguageResult {
+    diagnostics: (LanguageLocation & { code: number; message: string; category: string })[];
+    definitions: LanguageLocation[];
+    hover?: string;
+    completions: string[];
+    truncated: boolean;
+}
+export interface LanguageAnalysis {
+    analyze(request: LanguageRequest): Promise<LanguageResult>;
+}
+export function safeSourcePath(path: string): boolean {
+    return typeof path === 'string' && path.length <= 240 && /\.(?:tsx?|jsx?|mjs|cjs)$/i.test(path)
+        && path.split('/').every(part => /^[\w.@ -]+$/.test(part) && part !== '.' && part !== '..'
+            && !part.endsWith('.') && !part.endsWith(' ') && !/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part));
+}

@@ -6,6 +6,8 @@ import { WorkspaceEditService, WorkspaceFileEdit, WorkspaceFilePreview } from '.
 
 const MAX_FILE_BYTES = 1024 * 1024;
 const MAX_FILES_PER_EDIT = 10;
+const REVIEW_TTL_MS = 10 * 60 * 1000;
+const MAX_PENDING_REVIEWS = 100;
 
 interface ResolvedEdit {
     preview: WorkspaceFilePreview;
@@ -16,6 +18,25 @@ interface ResolvedEdit {
 
 @injectable()
 export class WorkspaceEditServiceImpl implements WorkspaceEditService {
+    private readonly reviews = new Map<string, number>();
+    private readonly activePaths = new Set<string>();
+
+    private async reviewKey(workspacePath: string, previews: WorkspaceFilePreview[]): Promise<string> {
+        const root = await realpath(resolve(workspacePath));
+        return this.sha256(JSON.stringify([root, previews.map(p =>
+            [p.path, p.originalSha256, p.originalContent, p.proposedContent])]));
+    }
+
+    private rememberReview(key: string): void {
+        const now = Date.now();
+        for (const [id, expiry] of this.reviews) {
+            if (expiry <= now) this.reviews.delete(id);
+        }
+        while (this.reviews.size >= MAX_PENDING_REVIEWS) {
+            this.reviews.delete(this.reviews.keys().next().value!);
+        }
+        this.reviews.set(key, now + REVIEW_TTL_MS);
+    }
     async previewFile(workspacePath: string, filePath: string, proposedContent: string): Promise<WorkspaceFilePreview> {
         return (await this.previewFiles(workspacePath, [{ path: filePath, content: proposedContent }]))[0];
     }
@@ -55,6 +76,7 @@ export class WorkspaceEditServiceImpl implements WorkspaceEditService {
                 originalSha256: original?.sha256 ?? null
             });
         }
+        this.rememberReview(await this.reviewKey(workspacePath, previews));
         return previews;
     }
 
@@ -79,6 +101,24 @@ export class WorkspaceEditServiceImpl implements WorkspaceEditService {
             edits.push({ preview, targetPath, parentPath, mode: original?.mode });
         }
 
+        const key = await this.reviewKey(workspacePath, previews);
+        if ((this.reviews.get(key) ?? 0) <= Date.now()) {
+            throw new Error('No current server-issued review exists for this workspace and exact change.');
+        }
+        const locks = edits.map(edit => process.platform === 'win32' ? edit.targetPath.toLowerCase() : edit.targetPath);
+        if (locks.some(path => this.activePaths.has(path))) {
+            throw new Error('Another approved operation owns a target file. Review again after it finishes.');
+        }
+        this.reviews.delete(key);
+        locks.forEach(path => this.activePaths.add(path));
+        try {
+            await this.writeReviewedEdits(workspacePath, edits);
+        } finally {
+            locks.forEach(path => this.activePaths.delete(path));
+        }
+    }
+
+    private async writeReviewedEdits(workspacePath: string, edits: ResolvedEdit[]): Promise<void> {
         const temporaryPaths: string[] = [];
         try {
             for (const edit of edits) {
@@ -111,6 +151,11 @@ export class WorkspaceEditServiceImpl implements WorkspaceEditService {
             const rollbackErrors: unknown[] = [];
             for (const edit of applied.reverse()) {
                 try {
+                    const resolved = await this.resolveTarget(workspacePath, edit.preview.path);
+                    const current = await this.readExistingFile(resolved.targetPath);
+                    if (current?.sha256 !== this.sha256(edit.preview.proposedContent)) {
+                        throw new Error('File changed after application; preserving newer contents: ' + edit.preview.path);
+                    }
                     if (edit.preview.originalSha256 === null) {
                         await rm(edit.targetPath, { force: true });
                     } else {
@@ -188,7 +233,7 @@ export class WorkspaceEditServiceImpl implements WorkspaceEditService {
         const segments = filePath.split('/');
         if (segments.some(segment => !segment || segment === '.' || segment === '..' || segment.includes(':')
             || segment.endsWith('.') || segment.endsWith(' '))
-            || segments.some(segment => segment.toLowerCase() === '.git' || segment.toLowerCase() === '.nexcode')) {
+            || segments.some(segment => /^(?:\.git|\.nexcode|node_modules|\.env(?:\..*)?|\.ssh|\.aws|\.npmrc|\.netrc|.*\.(?:pem|key|pfx|p12))$/i.test(segment) || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(segment))) {
             throw new Error('File path contains an invalid or protected workspace segment.');
         }
 

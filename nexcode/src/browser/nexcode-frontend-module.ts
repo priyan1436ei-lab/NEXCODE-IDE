@@ -56,7 +56,13 @@ import '../../src/browser/deployment-widget.css';
 import '../../src/browser/git-widget.css';
 import '../../src/browser/settings-widget.css';
 
+import { LanguageAnalysis, languageAnalysisPath } from '../common/language-analysis';
+
 export default new ContainerModule(bind => {
+    bind(LanguageAnalysis).toDynamicValue(ctx =>
+        ctx.container.get<ServiceConnectionProvider>(RemoteConnectionProvider)
+            .createProxy<LanguageAnalysis>(languageAnalysisPath)
+    ).inSingletonScope();
     bind(SettingsWidget).toSelf().inSingletonScope();
     bind(WidgetFactory).toDynamicValue(({ container }) => ({
         id: SettingsWidget.ID,

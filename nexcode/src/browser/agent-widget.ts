@@ -34,6 +34,7 @@ export class AgentWidget extends BaseWidget {
     private fileChangeRequest?: AbortController;
     private testRunId?: string;
     private pendingEdits?: WorkspaceFilePreview[];
+    private pendingWorkspace?: string;
 
     constructor(
         @inject(TestExecutionService) private readonly testExecution: TestExecutionService,
@@ -48,6 +49,12 @@ export class AgentWidget extends BaseWidget {
         this.title.caption = 'Reviewable AI-assisted development';
         this.title.iconClass = 'codicon codicon-copilot';
         this.addClass('nexcode-agent-widget');
+        this.toDispose.push(this.workspaceService.onWorkspaceChanged(() => {
+            this.pendingEdits = undefined;
+            this.pendingWorkspace = undefined;
+            this.fileChangeRequest?.abort();
+            this.planRequest?.abort();
+        }));
 
         const content = document.createElement('main');
         content.className = 'nexcode-agent-content';
@@ -527,12 +534,14 @@ export class AgentWidget extends BaseWidget {
             }
             const parsed: unknown = JSON.parse(content);
             if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)
+                || Object.keys(parsed).some(key => key !== 'edits')
                 || !('edits' in parsed) || !Array.isArray(parsed.edits)
                 || parsed.edits.length < 1 || parsed.edits.length > 10) {
                 throw new Error('The AI provider must return a JSON object with 1 to 10 file edits.');
             }
             const edits: WorkspaceFileEdit[] = parsed.edits.map((edit: unknown) => {
                 if (!edit || typeof edit !== 'object' || Array.isArray(edit)
+                    || Object.keys(edit).some(key => key !== 'path' && key !== 'content')
                     || !('path' in edit) || typeof edit.path !== 'string'
                     || !('content' in edit) || typeof edit.content !== 'string') {
                     throw new Error('Each proposed edit must contain string path and content fields.');
@@ -549,6 +558,7 @@ export class AgentWidget extends BaseWidget {
                 return;
             }
             this.pendingEdits = previews;
+            this.pendingWorkspace = roots[0].resource.path.fsPath();
             previewElement.textContent = previews.flatMap((preview, index) => [
                 `FILE ${index + 1}/${previews.length}: ${preview.path}`,
                 '--- CURRENT CONTENT ---',
@@ -655,6 +665,10 @@ export class AgentWidget extends BaseWidget {
                 throw new Error('Open a workspace before applying a file change.');
             }
             const root = roots[0].resource.path.fsPath();
+            if (root !== this.pendingWorkspace) {
+                this.pendingEdits = undefined;
+                throw new Error('Workspace changed since review. Generate a new preview.');
+            }
             const checkpoint = await this.checkpoints.createCheckpoint(root, `agent-${Date.now()}`);
             await this.workspaceEdits.applyFiles(root, previews, true);
             this.pendingEdits = undefined;

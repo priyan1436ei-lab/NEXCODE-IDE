@@ -6,7 +6,7 @@ import { providerCapabilities } from '../nexcode/lib/browser/provider-capabiliti
 test('publishes an explicit initial language support matrix', () => {
     const typescript = initialLanguageSupport.find(entry => entry.language === 'TypeScript');
     assert.deepEqual(typescript?.extensions, ['.ts', '.tsx']);
-    assert.equal(typescript?.lsp, 'builtin');
+    assert.equal(typescript?.lsp, 'planned');
     assert.equal(typescript?.dap, 'planned');
 });
 

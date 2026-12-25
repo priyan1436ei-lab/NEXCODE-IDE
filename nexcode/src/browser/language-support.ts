@@ -13,7 +13,7 @@ export const initialLanguageSupport: LanguageSupportEntry[] = [
     {
         language: 'TypeScript',
         extensions: ['.ts', '.tsx'],
-        lsp: 'builtin',
+        lsp: 'planned',
         dap: 'planned',
         completion: 'builtin',
         formatting: 'builtin'
@@ -21,7 +21,7 @@ export const initialLanguageSupport: LanguageSupportEntry[] = [
     {
         language: 'JavaScript',
         extensions: ['.js', '.jsx', '.mjs', '.cjs'],
-        lsp: 'builtin',
+        lsp: 'planned',
         dap: 'planned',
         completion: 'builtin',
         formatting: 'builtin'
@@ -29,7 +29,7 @@ export const initialLanguageSupport: LanguageSupportEntry[] = [
     {
         language: 'JSON',
         extensions: ['.json', '.jsonc'],
-        lsp: 'builtin',
+        lsp: 'planned',
         dap: 'planned',
         completion: 'builtin',
         formatting: 'builtin'

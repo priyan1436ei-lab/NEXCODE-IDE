@@ -40,6 +40,13 @@ async function openWorkbench(t, location) {
     return { app, page };
 }
 
+async function runPaletteCommand(page, input, label) {
+    // fill() replaces the command prefix too. Without it, the picker searches files.
+    await input.fill('>' + label);
+    await page.locator('.quick-input-list .monaco-list-row').filter({ hasText: label }).first().click();
+    await input.waitFor({ state: 'hidden', timeout: 30000 });
+}
+
 async function cleanupDirectory(directory) {
     for (let attempt = 0; attempt < 10; attempt++) {
         try {
@@ -213,8 +220,7 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
     await page.keyboard.press('Control+Shift+P');
     const commandInput = page.locator('.quick-input-widget input');
     await commandInput.waitFor({ timeout: 30_000 });
-    await commandInput.fill('Toggle NEXCODE Settings');
-    await commandInput.press('Enter');
+    await runPaletteCommand(page, commandInput, 'Toggle NEXCODE Settings');
     await page.getByRole('heading', { name: 'NEXCODE Settings', exact: true }).waitFor({ timeout: 30_000 });
     for (const mode of ['Dawn', 'Midnight']) {
         await page.getByRole('button', { name: 'Use NEXCODE Glass ' + mode, exact: true }).click();
@@ -379,12 +385,8 @@ test('sends an API request and inspects the response', { timeout: 90_000 }, asyn
     await page.keyboard.press('Control+Shift+P');
     const commandInput = page.locator('.quick-input-widget input');
     await commandInput.waitFor({ timeout: 30_000 });
-    await commandInput.fill('Toggle API');
-    await commandInput.press('Enter');
-    await page.keyboard.press('Escape');
-    await commandInput.waitFor({ state: 'hidden', timeout: 30_000 });
+    await runPaletteCommand(page, commandInput, 'Toggle API');
     await page.locator('[id="shell-tab-nexcode.api"]').waitFor({ timeout: 30_000 });
-    await page.locator('[id="shell-tab-nexcode.api"]').click();
     await page.getByText('API Request', { exact: true }).waitFor({ timeout: 30_000 });
     await page.getByLabel('HTTP method').selectOption('POST');
     await page.getByLabel('Request URL').fill(`http://127.0.0.1:${address.port}/api`);
@@ -414,12 +416,8 @@ test('saves workspace-scoped API endpoint templates without request secrets', { 
     await page.keyboard.press('Control+Shift+P');
     const commandInput = page.locator('.quick-input-widget input');
     await commandInput.waitFor({ timeout: 30_000 });
-    await commandInput.fill('Toggle API');
-    await commandInput.press('Enter');
-    await page.keyboard.press('Escape');
-    await commandInput.waitFor({ state: 'hidden', timeout: 30_000 });
+    await runPaletteCommand(page, commandInput, 'Toggle API');
     await page.locator('[id="shell-tab-nexcode.api"]').waitFor({ timeout: 30_000 });
-    await page.locator('[id="shell-tab-nexcode.api"]').click();
     await page.getByText('API Request', { exact: true }).waitFor({ timeout: 30_000 });
 
     await page.getByLabel('HTTP method', { exact: true }).selectOption('POST');

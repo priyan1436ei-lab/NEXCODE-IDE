@@ -7,7 +7,7 @@ import { FileStat } from '@theia/filesystem/lib/common/files';
 import { EvidenceReport, evaluateRequirementStatus, parseEvidenceReport, RequirementStatus } from './evidence-model';
 import { Requirement, RequirementsManifest, parseRequirementsManifest } from './requirements-manifest';
 import { PermissionService } from './permission-service';
-import { TestExecutionService } from '../common/test-execution-service';
+import { TestExecutionService, EvidenceHistory } from '../common/test-execution-service';
 
 interface RootRequirements {
     root: FileStat;
@@ -15,6 +15,8 @@ interface RootRequirements {
     manifestSha256: string;
     fileSha256: Record<string, string>;
     evidence?: EvidenceReport;
+    history?: EvidenceHistory;
+    historyError?: string;
 }
 
 async function readWorkspaceFile(fileService: FileService, root: FileStat, relativePath: string): Promise<string> {
@@ -54,7 +56,7 @@ export class RequirementsWidget extends BaseWidget {
     private refreshRequest = 0;
     private refreshTimer: ReturnType<typeof setTimeout> | undefined;
     private readonly testRunStatuses = new Map<string, string>();
-    private readonly runningTestRoots = new Set<string>();
+    private readonly runningTestRoots = new Map<string, string>();
 
     constructor(
         @inject(TestExecutionService) private readonly testExecution: TestExecutionService,
@@ -152,12 +154,19 @@ export class RequirementsWidget extends BaseWidget {
                 const evidence = await this.fileService.exists(root.resource.resolve(evidencePath))
                     ? parseEvidenceReport(await readWorkspaceFile(this.fileService, root, evidencePath))
                     : undefined;
+                let history: EvidenceHistory | undefined;
+                let historyError: string | undefined;
+                try {
+                    history = await this.testExecution.listEvidenceHistory(root.resource.path.fsPath());
+                } catch (error) {
+                    historyError = error instanceof Error ? error.message : String(error);
+                }
                 projects.push({
                     root,
                     manifest,
                     manifestSha256: await sha256(manifestContent),
                     fileSha256,
-                    evidence
+                    evidence, history, historyError
                 });
             }
 
@@ -216,17 +225,19 @@ export class RequirementsWidget extends BaseWidget {
             return;
         }
 
-        this.runningTestRoots.add(projectKey);
+        const runId = window.crypto.randomUUID();
+        this.runningTestRoots.set(projectKey, runId);
         button.disabled = true;
         updateStatus('Running declared tests...');
+        void this.refresh();
         try {
             await this.workspaceService.ready;
             const roots = await this.workspaceService.roots;
-            if (roots.length === 0) {
-                throw new Error('Open a workspace before running declared tests.');
+            if (!roots.some(root => root.resource.path.fsPath() === projectKey)) {
+                throw new Error('The selected workspace has been closed.');
             }
             updateStatus('Executing declared tests...');
-            const result = await this.testExecution.runDeclaredTests(roots[0].resource.path.fsPath());
+            const result = await this.testExecution.runDeclaredTests(projectKey, runId);
             updateStatus(`Test run finished: ${result.passed} passed, ${result.failed} failed. Evidence saved to .nexcode/evidence.json.`);
             void this.refresh();
         } catch (error) {
@@ -234,6 +245,7 @@ export class RequirementsWidget extends BaseWidget {
             updateStatus(message);
         } finally {
             this.runningTestRoots.delete(projectKey);
+            void this.refresh();
             button.disabled = false;
             this.content.querySelectorAll<HTMLButtonElement>('.nexcode-requirements-run-tests').forEach(currentButton => {
                 if (currentButton.dataset.projectRoot === projectKey) {
@@ -248,7 +260,7 @@ export class RequirementsWidget extends BaseWidget {
         const requirements = projects.flatMap(project => project.manifest.requirements.map(requirement => ({
             project,
             requirement,
-            status: evaluateRequirementStatus(requirement, project.evidence, project.manifestSha256, project.fileSha256)
+            status: this.runningTestRoots.has(project.root.resource.path.fsPath()) ? 'testing' as RequirementStatus : evaluateRequirementStatus(requirement, project.evidence, project.manifestSha256, project.fileSha256)
         })));
         const total = requirements.length;
         const verified = requirements.filter(item => item.status === 'verified').length;
@@ -281,8 +293,7 @@ export class RequirementsWidget extends BaseWidget {
             testRunStatus.className = 'nexcode-requirements-test-run-status';
             testRunStatus.setAttribute('role', 'status');
             testRunStatus.dataset.projectRoot = projectKey;
-            testRunStatus.textContent = this.testRunStatuses.get(projectKey)
-                ?? (this.testRunStatuses.size === 1 ? this.testRunStatuses.values().next().value ?? '' : '');
+            testRunStatus.textContent = this.testRunStatuses.get(projectKey) ?? '';
             const runTests = document.createElement('button');
             runTests.className = 'theia-button nexcode-requirements-run-tests';
             runTests.type = 'button';
@@ -297,7 +308,25 @@ export class RequirementsWidget extends BaseWidget {
             this.addEventListener(runTests, 'click', () => {
                 void this.runDeclaredTests(project, runTests);
             });
-            projectHeader.append(title, runTests, addRequirement, testRunStatus);
+            const cancel = document.createElement('button');
+            cancel.className = 'theia-button';
+            cancel.textContent = 'Cancel Tests';
+            cancel.type = 'button';
+            cancel.disabled = !this.runningTestRoots.has(projectKey);
+            this.addEventListener(cancel, 'click', async () => {
+                const runId = this.runningTestRoots.get(projectKey);
+                if (!runId) {
+                    return;
+                }
+                try {
+                    await this.testExecution.cancelRun(runId);
+                    cancel.disabled = true;
+                    testRunStatus.textContent = 'Cancellation requested...';
+                } catch (error) {
+                    testRunStatus.textContent = 'Cancellation failed: ' + String(error);
+                }
+            });
+            projectHeader.append(title, runTests, cancel, addRequirement, testRunStatus);
             section.append(projectHeader);
 
             if (project.evidence) {
@@ -320,6 +349,33 @@ export class RequirementsWidget extends BaseWidget {
                 evidence.append(outcomeList);
                 section.append(evidence);
             }
+
+            const history = document.createElement('details');
+            history.className = 'nexcode-requirements-evidence';
+            const historyHeading = document.createElement('summary');
+            historyHeading.textContent = 'Archived evidence (historical only)';
+            history.append(historyHeading);
+            if (project.historyError) {
+                const error = document.createElement('p');
+                error.textContent = project.historyError;
+                history.append(error);
+            } else {
+                const reportList = document.createElement('ul');
+                for (const report of project.history?.reports ?? []) {
+                    const entry = document.createElement('li');
+                    entry.textContent = report.finishedAt + ' — exit ' + report.exitCode + ' — '
+                        + report.passed + ' passed, ' + report.failed + ' failed'
+                        + (report.revision ? ' — revision ' + report.revision.slice(0, 12) : '');
+                    reportList.append(entry);
+                }
+                history.append(reportList);
+                const notice = document.createElement('p');
+                notice.textContent = 'Archived reports never verify current requirements. '
+                    + (project.history?.truncated ? 'Showing the latest 20 archived reports. ' : '')
+                    + (project.history?.unreadable ? project.history.unreadable + ' invalid or unreadable reports omitted.' : '');
+                history.append(notice);
+            }
+            section.append(history);
 
             for (const item of requirements.filter(entry => entry.project === project)) {
                 const { requirement, status: requirementStatus } = item;

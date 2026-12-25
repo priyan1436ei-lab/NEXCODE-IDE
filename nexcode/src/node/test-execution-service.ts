@@ -1,12 +1,12 @@
 import { injectable } from '@theia/core/shared/inversify';
 import { execFile, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { parseRequirementsManifest } from '../browser/requirements-manifest';
-import { EvidenceReport, EvidenceTestResult } from '../browser/evidence-model';
-import { TestExecutionService, TestExecutionSummary } from '../common/test-execution-service';
+import { EvidenceReport, EvidenceTestResult, parseEvidenceReport } from '../browser/evidence-model';
+import { TestExecutionService, TestExecutionSummary, EvidenceHistory } from '../common/test-execution-service';
 
 const execFileAsync = promisify(execFile);
 const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
@@ -58,7 +58,7 @@ function sha256(content: string): string {
 function safeWorkspaceSegments(path: string): string[] {
     const segments = path.split('/');
     if (path.startsWith('/') || path.includes('\\') || /^[A-Za-z]:/.test(path)
-        || segments.some(segment => segment === '' || segment === '.' || segment === '..')) {
+        || segments.some(segment => segment === '' || segment === '.' || segment === '..' || /[:<>"|?*\x00-\x1f]/.test(segment) || /[. ]$/.test(segment) || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(segment))) {
         throw new Error(`Not a safe workspace-relative path: ${path}`);
     }
     return segments;
@@ -109,17 +109,24 @@ export class TestExecutionServiceImpl implements TestExecutionService {
         if (this.activeRuns.has(runId)) {
             throw new Error(`Test run is already active: ${runId}`);
         }
-        const root = await realpath(resolve(workspacePath));
-        if (this.activeWorkspaces.has(root)) {
-            throw new Error('A declared test run is already active for this workspace.');
-        }
-        this.activeWorkspaces.add(root);
+        // Reserve the run ID before any asynchronous work so an immediate
+        // cancellation can find the run even during workspace canonicalization.
         const activeRun: ActiveTestRun = { cancelled: false };
         this.activeRuns.set(runId, activeRun);
+        let root: string | undefined;
+        let registered = false;
         try {
+            root = await realpath(resolve(workspacePath));
+            if (this.activeWorkspaces.has(root)) {
+                throw new Error('A declared test run is already active for this workspace.');
+            }
+            this.activeWorkspaces.add(root);
+            registered = true;
             return await this.executeDeclaredTests(root, runId, activeRun);
         } finally {
-            this.activeWorkspaces.delete(root);
+            if (registered && root) {
+                this.activeWorkspaces.delete(root);
+            }
             if (this.activeRuns.get(runId) === activeRun) {
                 this.activeRuns.delete(runId);
             }
@@ -139,6 +146,48 @@ export class TestExecutionServiceImpl implements TestExecutionService {
         return true;
     }
 
+    async listEvidenceHistory(workspacePath: string): Promise<EvidenceHistory> {
+        if (!isAbsolute(workspacePath)) {
+            throw new Error('Workspace path must be absolute.');
+        }
+        const root = await realpath(resolve(workspacePath));
+        const history = join(root, '.nexcode', 'evidence-history');
+        const result: EvidenceHistory = { reports: [], unreadable: 0, truncated: false };
+        try {
+            for (const dir of [join(root, '.nexcode'), history]) {
+                const info = await lstat(dir);
+                if (!info.isDirectory() || info.isSymbolicLink()) {
+                    throw new Error('Evidence history must stay in a real workspace directory.');
+                }
+            }
+        } catch (error) {
+            if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+                return result;
+            }
+            throw error;
+        }
+        const names = (await readdir(history))
+            .filter(name => /^\d{13}-[a-f0-9-]{36}\.json$/i.test(name)).sort().reverse();
+        result.truncated = names.length > 20;
+        for (const name of names.slice(0, 20)) {
+            try {
+                const path = join(history, name);
+                const info = await lstat(path);
+                if (!info.isFile() || info.isSymbolicLink() || info.size > 2 * 1024 * 1024) {
+                    result.unreadable++;
+                    continue;
+                }
+                const report = parseEvidenceReport(await this.readWorkspaceFile(root, '.nexcode/evidence-history/' + name));
+                const failed = report.tests.filter(test => test.outcome === 'failed').length;
+                result.reports.push({ file: name, finishedAt: report.finishedAt, exitCode: report.exitCode,
+                    passed: report.tests.length - failed, failed, revision: report.revision });
+            } catch {
+                result.unreadable++;
+            }
+        }
+        return result;
+    }
+
     private async executeDeclaredTests(
         workspacePath: string,
         runId: string,
@@ -154,6 +203,9 @@ export class TestExecutionServiceImpl implements TestExecutionService {
         // Retire prior current evidence before beginning a fresh attempt. A
         // cancelled, crashed or failed-to-start run cannot leave a Verified badge.
         await this.invalidateEvidence(root);
+        if (activeRun.cancelled) {
+            throw new CancelledTestRunError();
+        }
         const selectors = Array.from(new Set(manifest.requirements.flatMap(requirement => requirement.tests)))
             .map((selector): TestSelector => {
                 const separator = selector.lastIndexOf('#');
@@ -242,7 +294,14 @@ export class TestExecutionServiceImpl implements TestExecutionService {
             fileSha256,
             tests
         };
+        if (activeRun.cancelled) {
+            throw new CancelledTestRunError();
+        }
         await this.writeEvidence(root, JSON.stringify(report, null, 2));
+        if (activeRun.cancelled) {
+            await rm(join(root, '.nexcode', 'evidence.json'), { force: true });
+            throw new CancelledTestRunError();
+        }
         if (this.activeRuns.get(runId) === activeRun) {
             this.activeRuns.delete(runId);
         }

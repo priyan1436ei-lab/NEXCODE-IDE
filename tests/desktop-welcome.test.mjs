@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { access, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -198,7 +198,7 @@ test('loads a bounded loopback Design preview', { timeout: 90_000 }, async t => 
     t.after(() => cleanupDirectory(workspaceDir));
     const server = createServer((_request, response) => {
         response.setHeader('Content-Type', 'text/html');
-        response.end('<html><body><button>NEXCODE PREVIEW BUTTON</button></body></html>');
+        response.end('<html><body><button>NEXCODE PREVIEW BUTTON</button><script>document.querySelector("button").onclick=()=>parent.postMessage({type:"nexcode:component-selected",tag:"button",label:"Preview button",sourceHint:"src/App.tsx"},"*")</script></body></html>');
     });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     t.after(() => new Promise(resolve => server.close(resolve)));
@@ -218,6 +218,8 @@ test('loads a bounded loopback Design preview', { timeout: 90_000 }, async t => 
     await page.getByRole('button', { name: 'Load Preview', exact: true }).click();
     await page.getByText(/Preview loaded: http:\/\/127\.0\.0\.1:/).waitFor({ timeout: 30_000 });
     await page.locator('.nexcode-design-frame').waitFor({ timeout: 30_000 });
+    await page.frameLocator('.nexcode-design-frame').getByRole('button', { name: 'NEXCODE PREVIEW BUTTON' }).click();
+    await page.getByText(/button: Preview button.*src\/App.tsx/).waitFor({ timeout: 30_000 });
 });
 
 test('sends an API request and inspects the response', { timeout: 90_000 }, async t => {
@@ -533,7 +535,7 @@ test('generates and approves an agent plan before test execution', { timeout: 90
     manifest.requirements.push({
         id: 'REQ-CANCEL-DESKTOP',
         statement: 'The desktop can cancel an active test run.',
-        acceptanceCriteria: ['Cancellation preserves the latest existing evidence.'],
+        acceptanceCriteria: ['Cancellation archives prior evidence and leaves no current result.'],
         sourceFiles: [],
         tests: ['test/long-running.test.js#waits']
     });
@@ -631,10 +633,13 @@ test('generates and approves an agent plan before test execution', { timeout: 90
     await runButton.click();
     const cancelTestsButton = page.getByRole('button', { name: 'Cancel Tests', exact: true });
     await cancelTestsButton.click();
-    await page.getByText('Declared test run cancelled. Evidence was not updated.', { exact: true })
+    await page.getByText('Declared test run cancelled. Prior current evidence was archived.', { exact: true })
         .waitFor({ timeout: 30_000 });
-    let report = JSON.parse(await readFile(path.join(workspaceDir, '.nexcode', 'evidence.json'), 'utf8'));
-    assert.equal(report.finishedAt, initialEvidence.finishedAt);
+    await assert.rejects(readFile(path.join(workspaceDir, '.nexcode', 'evidence.json'), 'utf8'), { code: 'ENOENT' });
+    const historyPath = path.join(workspaceDir, '.nexcode', 'evidence-history');
+    const archived = await Promise.all((await readdir(historyPath)).map(async name => JSON.parse(await readFile(path.join(historyPath,name), 'utf8'))));
+    assert.ok(archived.some(entry => entry.finishedAt === initialEvidence.finishedAt));
+    let report;
 
     manifest.requirements = manifest.requirements.filter(requirement => requirement.id !== 'REQ-CANCEL-DESKTOP');
     await writeFile(manifestPath, JSON.stringify(manifest, null, 2));
@@ -979,7 +984,8 @@ test('shows requirement status from matching workspace evidence', { timeout: 90_
         .waitFor({ timeout: 30_000 });
     await page.getByText('Attendance can be recorded for a registered student on a given date.', { exact: true })
         .waitFor({ timeout: 30_000 });
-    await page.getByText(/node:test • exit 0 • 2026-12-11T17:45:00.828Z/)
+    const expectedEvidence = JSON.parse(await readFile(path.join(workspaceDir, '.nexcode', 'evidence.json'), 'utf8'));
+    await page.getByText(`node:test • exit 0 • ${expectedEvidence.finishedAt}`, { exact: true })
         .waitFor({ timeout: 30_000 });
     await page.getByText(/Passed • test\/attendance.test.js#registers-a-student/)
         .waitFor({ timeout: 30_000 });
@@ -992,7 +998,7 @@ test('shows requirement status from matching workspace evidence', { timeout: 90_
     await page.getByText('View', { exact: true }).click();
     await page.getByRole('menuitem', { name: 'Architecture', exact: true }).click();
     await page.getByText('2D Requirement, Evidence & Source Topology', { exact: true }).waitFor({ timeout: 30_000 });
-    await page.getByText(/Coverage: analyzed \d+\/\d+ linked files/)
+    await page.getByText(/Coverage: analyzed \d+ files from \d+ declared files/)
         .waitFor({ timeout: 30_000 });
     await page.getByText('src/attendance-register.js', { exact: true }).waitFor({ timeout: 30_000 });
     await page.locator('.nexcode-architecture-edge-import').first().waitFor({ timeout: 30_000 });
@@ -1088,12 +1094,20 @@ test('runs declared tests from the Requirements Studio and records evidence', { 
     let evidence;
     const deadline = Date.now() + 10_000;
     while (Date.now() < deadline) {
-        evidence = JSON.parse(await readFile(path.join(workspaceDir, '.nexcode', 'evidence.json'), 'utf8'));
-        if (evidence.finishedAt !== initialEvidence.finishedAt) {
-            break;
+        try {
+            evidence = JSON.parse(await readFile(path.join(workspaceDir, '.nexcode', 'evidence.json'), 'utf8'));
+            if (evidence.finishedAt !== initialEvidence.finishedAt) {
+                break;
+            }
+        } catch (error) {
+            if (error.code !== 'ENOENT') {
+                throw error;
+            }
         }
         await new Promise(resolve => setTimeout(resolve, 250));
     }
+    await page.getByText(/Test run finished: 4 passed, 0 failed/).waitFor({ timeout: 30_000 });
+    await page.getByText('2 verified / 2 requirements').waitFor({ timeout: 30_000 });
     const requirementsContent = await page.locator('.nexcode-requirements-content').innerText();
     assert.match(requirementsContent, /2 verified \/ 2 requirements/, requirementsContent);
     assert.equal(await page.locator('.nexcode-requirements-test-run-status').count(), 1);
@@ -1102,6 +1116,8 @@ test('runs declared tests from the Requirements Studio and records evidence', { 
     const runStatus = await page.locator('.nexcode-requirements-test-run-status').textContent();
     assert.match(runStatus ?? '', /Test run finished: 4 passed, 0 failed/);
     assert.equal(await runTests.isEnabled(), true);
+    await page.getByText('Archived evidence (historical only)', { exact: true }).click();
+    await page.locator('.nexcode-requirements-evidence').getByText(initialEvidence.finishedAt, { exact: false }).first().waitFor({ timeout: 30_000 });
     assert.notEqual(
         evidence.finishedAt,
         initialEvidence.finishedAt,

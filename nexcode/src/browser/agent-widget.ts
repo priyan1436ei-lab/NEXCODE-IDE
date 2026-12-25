@@ -749,7 +749,7 @@ export class AgentWidget extends BaseWidget {
                 status.textContent = `Declared tests finished: ${result.passed} passed, ${result.failed} failed. Evidence saved to .nexcode/evidence.json.`;
             } catch (error) {
                 status.textContent = error instanceof Error && error.message === 'Declared test run cancelled.'
-                    ? 'Declared test run cancelled. Evidence was not updated.'
+                    ? 'Declared test run cancelled. Prior current evidence was archived.'
                     : `Declared test run failed: ${error instanceof Error ? error.message : String(error)}`;
             } finally {
                 if (this.testRunId === runId) {

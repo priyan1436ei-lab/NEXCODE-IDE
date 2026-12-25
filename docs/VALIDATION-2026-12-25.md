@@ -114,3 +114,44 @@ References:
 - https://nodejs.org/download/release/v24.22.1/docs/api/fs.html (native realpath)
 
 CI run: https://github.com/priyan1436ei-lab/NEXCODE-IDE/actions/runs/51751941766
+
+## Requirements Studio and dependency qualification follow-up
+
+Windows CI run 51752987908 for commit `465e1995cb96be43692bb907fb29a0d69a868c33`
+passed dependency installation, all fixture tests and fixture evidence generation.
+Desktop smoke was running at the observation time; no installer was yet available.
+This validates the Windows retained-worktree path fix, not the entire Windows release.
+
+The next source update corrects per-root Requirements Studio test execution,
+adds a Cancel Tests control and bounded archived evidence summaries, prevents
+immediate cancellation from missing a run before asynchronous root resolution,
+and rejects Windows alternate-stream/device paths in manifests. Historical
+evidence is never used to verify current input hashes. Desktop smoke assertions
+now derive expected timestamps from actual generated evidence, wait through the
+temporary absence of current evidence during a run, and require cancellation
+to leave no current report. The Design preview smoke additionally exercises
+the opt-in component selection bridge. These updated desktop journeys await
+Windows CI; the TypeScript build, 81 fixture tests, and 4 attendance tests passed
+locally on Linux.
+
+Run the repeatable dependency qualification check from the repository root:
+```powershell
+npm run qualify:dependencies
+```
+It records full and production JSON audits, SPDX inventory, declared lockfile
+licenses, environment, Git revision and lockfile hash under `release-evidence/`.
+It exits nonzero on unavailable audit/SBOM or high/critical findings; it does not
+claim to be a legal license review or installer qualification.
+
+Observed results: full tree 5 high / 29 moderate / 0 critical; production-only
+0 high / 20 moderate / 0 critical. SPDX inventory generated successfully.
+The lockfile lists 1,032 non-link package entries, including platform-optional
+entries, with 5 missing declared licenses. Non-forced npm audit fix dry-run
+proposed no changes. Registry inspection showed Theia FFmpeg 1.78.1 still
+requires unzipper ^0.9.15; merely upgrading to that patch does not resolve
+this high-severity chain. Do not force incompatible downgrades or overrides
+before native-build qualification. The dependency security gate remains blocked.
+
+Build/CI links:
+- https://github.com/priyan1436ei-lab/NEXCODE-IDE/actions/runs/51752987908
+- https://github.com/priyan1436ei-lab/NEXCODE-IDE/pull/2

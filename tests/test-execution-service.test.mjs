@@ -120,3 +120,38 @@ test('retiring old evidence blocks stale verification after cancellation and non
     const archived = await readdir(path.join(workspace, '.nexcode/evidence-history'));
     assert.ok(archived.length >= 1);
 });
+
+test('lists bounded archived evidence as history and ignores malformed or symlinked entries', async t => {
+    const parent = await mkdtemp(path.join(os.tmpdir(), 'nexcode-evidence-history-'));
+    t.after(() => rm(parent, { recursive: true, force: true }));
+    const workspace = path.join(parent, 'attendance');
+    await cp(path.resolve('tests/fixtures/attendance'), workspace, { recursive: true });
+    const service = new TestExecutionServiceImpl();
+    await service.runDeclaredTests(workspace);
+    await service.runDeclaredTests(workspace);
+    const history = await service.listEvidenceHistory(workspace);
+    assert.ok(history.reports.length >= 1);
+    assert.ok(history.reports.some(report => report.passed === 4 && report.exitCode === 0));
+    assert.equal(history.unreadable, 0);
+    const historyPath = path.join(workspace, '.nexcode/evidence-history');
+    await writeFile(path.join(historyPath, '9999999999999-00000000-0000-0000-0000-000000000000.json'), 'not JSON');
+    const invalid = await service.listEvidenceHistory(workspace);
+    assert.equal(invalid.unreadable, 1);
+    const { mkdir, symlink } = await import('node:fs/promises');
+    const outside = path.join(parent, 'outside');
+    await mkdir(outside);
+    await symlink(outside, path.join(historyPath, '9999999999998-00000000-0000-0000-0000-000000000000.json'), 'junction');
+    assert.equal((await service.listEvidenceHistory(workspace)).unreadable, 2);
+});
+
+test('registers run cancellation before asynchronous workspace resolution', async t => {
+    const parent = await mkdtemp(path.join(os.tmpdir(), 'nexcode-early-cancel-'));
+    t.after(() => rm(parent, { recursive: true, force: true }));
+    const workspace = path.join(parent, 'attendance');
+    await cp(path.resolve('tests/fixtures/attendance'), workspace, { recursive: true });
+    const service = new TestExecutionServiceImpl();
+    const run = service.runDeclaredTests(workspace, 'immediate-cancel');
+    assert.equal(await service.cancelRun('immediate-cancel'), true);
+    await assert.rejects(run, /Declared test run cancelled/);
+    await assert.rejects(readFile(path.join(workspace, '.nexcode/evidence.json')), { code: 'ENOENT' });
+});

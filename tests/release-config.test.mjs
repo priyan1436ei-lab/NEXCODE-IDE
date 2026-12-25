@@ -13,3 +13,23 @@ test('Windows release configuration targets x64 NSIS without a silent installer'
     assert.equal(build.nsis.oneClick, false);
     assert.equal(build.nsis.allowToChangeInstallationDirectory, true);
 });
+
+test('release manifest refuses missing installers and never hashes its own stale output', async t => {
+    const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { execFile } = await import('node:child_process');
+    const { promisify } = await import('node:util');
+    const exec = promisify(execFile);
+    const dir = await mkdtemp(join(tmpdir(), 'nexcode-manifest-'));
+    t.after(() => rm(dir,{recursive:true,force:true}));
+    await assert.rejects(exec(process.execPath,['scripts/write-release-manifest.mjs',dir]), /build the installer/);
+    const app = JSON.parse(await readFile('electron-app/package.json','utf8'));
+    const name = `NEXCODE-Setup-${app.version}-x64.exe`;
+    await writeFile(join(dir,name),'fixture bytes (not an installer)');
+    await writeFile(join(dir,'release-manifest.json'),'old manifest');
+    await exec(process.execPath,['scripts/write-release-manifest.mjs',dir]);
+    const manifest = JSON.parse(await readFile(join(dir,'release-manifest.json'),'utf8'));
+    assert.deepEqual(manifest.artifacts.map(a => a.file),[name]);
+    assert.equal(manifest.qualification,'unverified-installer');
+});

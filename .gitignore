@@ -6,3 +6,6 @@ electron-app/gen-esbuild.*.mjs
 .browser_modules/
 tests/fixtures/attendance/.nexcode/evidence.json
 *.log
+
+tests/fixtures/attendance/.nexcode/evidence-history/
+dist/

@@ -1,6 +1,7 @@
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget } from '@theia/core/lib/browser';
 import { PermissionService } from './permission-service';
+import { parsePreviewSelection } from './design-inspection';
 
 @injectable()
 export class DesignWidget extends BaseWidget {
@@ -36,14 +37,43 @@ export class DesignWidget extends BaseWidget {
         const frame = document.createElement('iframe');
         frame.className = 'nexcode-design-frame';
         frame.title = 'Local application preview';
-        frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+        frame.setAttribute('sandbox', 'allow-scripts');
         frame.setAttribute('referrerpolicy', 'no-referrer');
 
-        content.append(heading, form, status, frame);
+        const selection = document.createElement('section');
+        selection.className = 'nexcode-design-selection';
+        selection.setAttribute('aria-live', 'polite');
+        const selectHeading = document.createElement('h3');
+        selectHeading.textContent = 'Component inspector';
+        const selected = document.createElement('p');
+        selected.textContent = 'No component selected. Connect the opt-in NEXCODE preview bridge in your local app.';
+        selection.append(selectHeading, selected);
+        const listener = (event: MessageEvent): void => {
+            // Sandboxed preview is opaque. Do not accept messages from other frames.
+            if (event.source !== frame.contentWindow || event.origin !== 'null' || !frame.hasAttribute('src')) {
+                return;
+            }
+            const item = parsePreviewSelection(event.data);
+            if (item) {
+                selected.textContent = item.tag + ': ' + item.label
+                    + (item.sourceHint ? ' — unverified source hint: ' + item.sourceHint : '');
+            }
+        };
+        window.addEventListener('message', listener);
+        this.toDispose.push({ dispose: () => window.removeEventListener('message', listener) });
+        const note = document.createElement('p');
+        note.textContent = 'Preview runs with an opaque origin. Only use trusted local applications; preview pages may make their own network requests.';
+        content.append(heading, form, status, note, frame, selection);
+        this.addEventListener(frame, 'load', () => {
+            if (frame.hasAttribute('src')) {
+                status.textContent = 'Preview loaded: ' + frame.src;
+            }
+        });
         this.node.append(content);
 
         this.addEventListener(form, 'submit', event => {
             event.preventDefault();
+            selected.textContent = 'Waiting for a component selection from the preview bridge.';
             void this.loadPreview(url.value, frame, status);
         });
     }
@@ -56,11 +86,12 @@ export class DesignWidget extends BaseWidget {
             }
             const parsed = new URL(previewUrl);
             if (!['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)
-                || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) {
+                || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
+                || parsed.username || parsed.password || parsed.origin === window.location.origin) {
                 throw new Error('Preview URLs must be local loopback HTTP(S) endpoints.');
             }
             frame.src = parsed.toString();
-            status.textContent = `Preview loaded: ${parsed.toString()}`;
+            status.textContent = `Preview requested: ${parsed.toString()}`;
         } catch (error) {
             frame.removeAttribute('src');
             status.textContent = `Preview blocked: ${error instanceof Error ? error.message : String(error)}`;

@@ -52,3 +52,15 @@ test('requires approval for mutating CTEs and executes them only after confirmat
     assert.deepEqual((await service.execute(databasePath, 'SELECT value FROM records;', false)).rows, []);
     await service.closeDatabase(databasePath);
 });
+
+test('SQLite authorizer blocks external database attachments and unrestricted pragmas even with mutation approval', async t => {
+    const databasePath = path.resolve('nexcode-sqlite-policy.sqlite');
+    await rm(databasePath, { force: true });
+    t.after(() => rm(databasePath, { force: true }));
+    const service = new DatabaseServiceImpl();
+    await service.execute(databasePath, 'CREATE TABLE records(id INTEGER);', true);
+    await assert.rejects(service.execute(databasePath, "ATTACH DATABASE ':memory:' AS other", true), /not authorized/);
+    await assert.rejects(service.execute(databasePath, 'PRAGMA writable_schema=ON', true), /not authorized/);
+    assert.ok((await service.execute(databasePath, 'PRAGMA table_info(records)', false)).rows.length > 0);
+    assert.deepEqual((await service.execute(databasePath, 'SELECT * FROM records', false)).rows, []);
+});

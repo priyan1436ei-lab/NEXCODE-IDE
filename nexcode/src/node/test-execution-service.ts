@@ -1,7 +1,7 @@
 import { injectable } from '@theia/core/shared/inversify';
 import { execFile, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { parseRequirementsManifest } from '../browser/requirements-manifest';
@@ -96,6 +96,7 @@ function parseTestOutcome(output: string, expectedName: string): 'passed' | 'fai
 @injectable()
 export class TestExecutionServiceImpl implements TestExecutionService {
     private readonly activeRuns = new Map<string, ActiveTestRun>();
+    private readonly activeWorkspaces = new Set<string>();
 
     async runDeclaredTests(workspacePath: string, requestedRunId?: string): Promise<TestExecutionSummary> {
         if (!isAbsolute(workspacePath)) {
@@ -108,11 +109,17 @@ export class TestExecutionServiceImpl implements TestExecutionService {
         if (this.activeRuns.has(runId)) {
             throw new Error(`Test run is already active: ${runId}`);
         }
+        const root = await realpath(resolve(workspacePath));
+        if (this.activeWorkspaces.has(root)) {
+            throw new Error('A declared test run is already active for this workspace.');
+        }
+        this.activeWorkspaces.add(root);
         const activeRun: ActiveTestRun = { cancelled: false };
         this.activeRuns.set(runId, activeRun);
         try {
-            return await this.executeDeclaredTests(workspacePath, runId, activeRun);
+            return await this.executeDeclaredTests(root, runId, activeRun);
         } finally {
+            this.activeWorkspaces.delete(root);
             if (this.activeRuns.get(runId) === activeRun) {
                 this.activeRuns.delete(runId);
             }
@@ -144,6 +151,9 @@ export class TestExecutionServiceImpl implements TestExecutionService {
 
         const manifestContent = await this.readWorkspaceFile(root, '.nexcode/requirements.json');
         const manifest = parseRequirementsManifest(manifestContent);
+        // Retire prior current evidence before beginning a fresh attempt. A
+        // cancelled, crashed or failed-to-start run cannot leave a Verified badge.
+        await this.invalidateEvidence(root);
         const selectors = Array.from(new Set(manifest.requirements.flatMap(requirement => requirement.tests)))
             .map((selector): TestSelector => {
                 const separator = selector.lastIndexOf('#');
@@ -167,6 +177,8 @@ export class TestExecutionServiceImpl implements TestExecutionService {
         }
         const nodeEnvironment = { ...process.env };
         delete nodeEnvironment.NODE_TEST_CONTEXT;
+        delete nodeEnvironment.NODE_OPTIONS;
+        delete nodeEnvironment.NODE_PATH;
 
         const version = await execFileAsync('node', ['--version'], {
             cwd: root,
@@ -176,6 +188,15 @@ export class TestExecutionServiceImpl implements TestExecutionService {
             maxBuffer: MAX_OUTPUT_BYTES
         });
         const nodeVersion = version.stdout.trim();
+        let revision: string | undefined;
+        try {
+            const git = await execFileAsync('git', ['rev-parse', '--verify', 'HEAD'], { cwd: root, windowsHide: true, timeout: 10000 });
+            if (/^[a-f0-9]{40,64}$/.test(git.stdout.trim())) {
+                revision = git.stdout.trim();
+            }
+        } catch {
+            // Non-Git workspaces still have content hash evidence.
+        }
         const startedAt = new Date().toISOString();
         const tests: EvidenceTestResult[] = [];
         const commands: string[][] = [];
@@ -187,7 +208,7 @@ export class TestExecutionServiceImpl implements TestExecutionService {
             commands.push(invocation.command);
             tests.push({
                 selector: test.selector,
-                outcome: parseTestOutcome(invocation.output, test.name),
+                outcome: invocation.exitCode === 0 ? parseTestOutcome(invocation.output, test.name) : 'failed',
                 durationMs: invocation.durationMs
             });
         }
@@ -212,6 +233,8 @@ export class TestExecutionServiceImpl implements TestExecutionService {
             command: commands[0],
             commands,
             nodeVersion,
+            environment: { platform: process.platform, architecture: process.arch },
+            ...(revision ? { revision } : {}),
             startedAt,
             finishedAt,
             exitCode: failed === 0 ? 0 : 1,
@@ -269,6 +292,7 @@ export class TestExecutionServiceImpl implements TestExecutionService {
             '--test',
             '--test-reporter=tap',
             `--test-name-pattern=${testNamePattern(test.name)}`,
+            '--',
             test.file
         ];
         const startedAt = Date.now();
@@ -322,6 +346,34 @@ export class TestExecutionServiceImpl implements TestExecutionService {
             });
             activeRun.child = child;
         });
+    }
+
+    private async invalidateEvidence(root: string): Promise<void> {
+        const directory = join(root, '.nexcode');
+        const evidencePath = join(directory, 'evidence.json');
+        try {
+            const info = await lstat(evidencePath);
+            if (!info.isFile() || info.isSymbolicLink()) {
+                throw new Error('Evidence output must be a regular file.');
+            }
+            const history = join(directory, 'evidence-history');
+            try {
+                await mkdir(history);
+            } catch (error) {
+                if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) {
+                    throw error;
+                }
+            }
+            const historyStat = await lstat(history);
+            if (!historyStat.isDirectory() || historyStat.isSymbolicLink()) {
+                throw new Error('Evidence history must be a real workspace directory.');
+            }
+            await rename(evidencePath, join(history, Date.now() + '-' + randomUUID() + '.json'));
+        } catch (error) {
+            if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
+                throw error;
+            }
+        }
     }
 
     private async writeEvidence(root: string, content: string): Promise<void> {

@@ -59,7 +59,7 @@ export class DatabaseWidget extends BaseWidget {
                 status.textContent = 'Open a workspace to use SQLite.';
                 return;
             }
-            const databasePath = roots[0].resource.path.fsPath() + '\\.nexcode\\nexcode.sqlite';
+            const databasePath = roots[0].resource.resolve('.nexcode/nexcode.sqlite').path.fsPath();
 
             const requiresApproval = !/^(?:SELECT|EXPLAIN|PRAGMA\s+table_info)\b/i.test(sql.trim());
             let allowMutation = false;

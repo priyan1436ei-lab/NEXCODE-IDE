@@ -1,7 +1,7 @@
 import { injectable } from '@theia/core/shared/inversify';
 import { execFile } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, realpathSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { ParallelService, RealityResult, RealityWorktree } from '../common/parallel-service';
@@ -13,20 +13,17 @@ export class ParallelServiceImpl implements ParallelService {
     async createRealities(workspacePath: string, names: string[], testFile: string): Promise<RealityResult[]> {
         const root = this.workspaceRoot(workspacePath);
         const testRelative = this.safeRelative(testFile);
+        if (!Array.isArray(names) || names.length < 1 || names.length > 5) {
+            throw new Error('Provide one to five reality names.');
+        }
         const safeNames = names.map(name => this.safeName(name));
-        if (new Set(safeNames).size !== safeNames.length) {
+        if (new Set(safeNames.map(name => name.toLowerCase())).size !== safeNames.length) {
             throw new Error('Reality names must be unique within a comparison.');
         }
         const revision = (await execFileAsync('git', ['rev-parse', '--verify', 'HEAD'], {
             cwd: root,
             windowsHide: true
         })).stdout.trim();
-        const command = ['node', '--test', testRelative];
-        const environment = {
-            nodeVersion: process.version,
-            platform: process.platform,
-            architecture: process.arch
-        };
         const basePath = this.realitiesRoot(root, true);
         if (!basePath) {
             throw new Error('Could not create the NEXCODE realities directory.');
@@ -39,37 +36,81 @@ export class ParallelServiceImpl implements ParallelService {
             const realityPath = join(realitiesRoot, safeName);
             await execFileAsync('git', ['worktree', 'add', '--detach', realityPath, revision], { cwd: root, windowsHide: true });
 
-            const started = Date.now();
-            let exitCode = 0;
-            let stdout = '';
-            let stderr = '';
-            try {
-                const output = await execFileAsync(process.execPath, command.slice(1), {
-                    cwd: realityPath,
-                    windowsHide: true,
-                    timeout: 120_000
-                });
-                stdout = output.stdout;
-                stderr = output.stderr;
-            } catch (error) {
-                const execution = error as { code?: number | string; stdout?: string; stderr?: string };
-                exitCode = typeof execution.code === 'number' ? execution.code : 1;
-                stdout = execution.stdout ?? '';
-                stderr = execution.stderr ?? '';
-            }
-            results.push({
-                name: safeName,
-                path: realityPath,
-                revision,
-                command,
-                environment,
-                exitCode,
-                durationMs: Date.now() - started,
-                stdout,
-                stderr
-            });
+            results.push(await this.runReality(safeName, realityPath, revision, testRelative));
         }
         return results;
+    }
+
+    // Repeat the exact command against edited retained worktrees rather than
+    // creating identical copies of HEAD on every comparison.
+    async compareRealities(workspacePath: string, realityPaths: string[], testFile: string): Promise<RealityResult[]> {
+        const root = this.workspaceRoot(workspacePath);
+        const testRelative = this.safeRelative(testFile);
+        if (!Array.isArray(realityPaths) || realityPaths.length < 2 || realityPaths.length > 5) {
+            throw new Error('Select two to five retained realities.');
+        }
+        const registered = await this.listRealities(root);
+        const selected = realityPaths.map(path => {
+            const reality = registered.find(item => this.samePath(item.path, path));
+            if (!reality) {
+                throw new Error('Only registered reality worktrees can be compared.');
+            }
+            return reality;
+        });
+        if (new Set(selected.map(item => item.path)).size !== selected.length) {
+            throw new Error('Select distinct realities.');
+        }
+        const results: RealityResult[] = [];
+        for (const item of selected) {
+            const revision = (await execFileAsync('git', ['rev-parse', '--verify', 'HEAD'], { cwd: item.path, windowsHide: true })).stdout.trim();
+            results.push(await this.runReality(item.name, item.path, revision, testRelative));
+        }
+        return results;
+    }
+
+    private async runReality(name: string, path: string, revision: string, testRelative: string): Promise<RealityResult> {
+        const command = ['node', '--test', '--', testRelative];
+        const environment = { nodeVersion: process.version, platform: process.platform, architecture: process.arch };
+        const started = Date.now();
+        let exitCode = 0;
+        let stdout = '';
+        let stderr = '';
+        let testSha256: string | undefined;
+        try {
+            let file = path;
+            for (const segment of testRelative.split('/')) {
+                file = join(file, segment);
+                if (lstatSync(file).isSymbolicLink()) {
+                    throw new Error('Symbolic links are not allowed in the shared test path.');
+                }
+            }
+            const info = lstatSync(file);
+            if (!info.isFile() || info.size > 1024 * 1024 || !this.isWithin(path, realpathSync(file))) {
+                throw new Error('Shared test must be a regular workspace file no larger than 1 MiB.');
+            }
+            testSha256 = createHash('sha256').update(readFileSync(file)).digest('hex');
+            const env = { ...process.env };
+            delete env.NODE_OPTIONS;
+            delete env.NODE_PATH;
+            delete env.NODE_TEST_CONTEXT;
+            // Electron's executable is not necessarily the user's Node runtime.
+            const version = await execFileAsync('node', ['--version'], { cwd: path, env, windowsHide: true, timeout: 10000 });
+            environment.nodeVersion = version.stdout.trim();
+            const output = await execFileAsync('node', command.slice(1), {
+                cwd: path, env, windowsHide: true, timeout: 120000, maxBuffer: 1024 * 1024
+            });
+            stdout = output.stdout;
+            stderr = output.stderr;
+            if (testSha256 !== createHash('sha256').update(readFileSync(file)).digest('hex')) {
+                throw new Error('Shared test input changed during execution.');
+            }
+        } catch (error) {
+            const execution = error as { code?: number | string; stdout?: string; stderr?: string; message?: string };
+            exitCode = typeof execution.code === 'number' ? execution.code : 1;
+            stdout = execution.stdout ?? stdout;
+            stderr = execution.stderr || execution.message || 'Test execution failed.';
+        }
+        return { name, path, revision, command, environment, exitCode, durationMs: Date.now() - started, stdout, stderr, testSha256 };
     }
 
     async listRealities(workspacePath: string): Promise<RealityWorktree[]> {
@@ -154,17 +195,18 @@ export class ParallelServiceImpl implements ParallelService {
 
     private safeName(name: string): string {
         const trimmed = name.trim();
-        if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(trimmed) || trimmed.length > 64) {
+        if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(trimmed) || trimmed.length > 64 || /[. ]$/.test(trimmed)
+            || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(trimmed)) {
             throw new Error('Reality names must be short alphanumeric names.');
         }
         return trimmed;
     }
 
     private safeRelative(file: string): string {
-        const normalized = normalize(file);
-        if (normalized.startsWith('..') || isAbsolute(normalized) || normalized.includes('\\') && normalized.includes('/')) {
+        if (typeof file !== 'string' || file.startsWith('-') || file.startsWith('/') || file.includes('\\')
+            || file.split('/').some(part => !part || part === '.' || part === '..' || part.includes(':'))) {
             throw new Error('Test file must be workspace-relative.');
         }
-        return normalized.split('\\').join('/');
+        return file;
     }
 }

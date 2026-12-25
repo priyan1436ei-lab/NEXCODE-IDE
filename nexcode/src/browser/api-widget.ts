@@ -1,3 +1,4 @@
+import { validateApiRequest, readBoundedResponse } from './api-policy';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget } from '@theia/core/lib/browser/widgets/widget';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
@@ -347,6 +348,8 @@ export class ApiWidget extends BaseWidget {
         }
         const controller = new AbortController();
         this.activeRequest = controller;
+        let timedOut = false;
+        const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, 30000);
         send.disabled = true;
         cancel.disabled = false;
         responseStatus.textContent = 'Sending request...';
@@ -356,10 +359,6 @@ export class ApiWidget extends BaseWidget {
         try {
             if (this.permissions.get('network') === 'deny') {
                 throw new Error('Network access is denied by the Permission Dashboard.');
-            }
-            const parsedUrl = new URL(url);
-            if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:' || parsedUrl.username || parsedUrl.password) {
-                throw new Error('Use an HTTP or HTTPS URL without embedded credentials.');
             }
 
             let headers: Record<string, string> = {};
@@ -371,7 +370,8 @@ export class ApiWidget extends BaseWidget {
                 headers = Object.fromEntries(Object.entries(parsed).map(([name, value]) => [name, String(value)]));
             }
 
-            const options: RequestInit = { method, headers };
+            const parsedUrl = validateApiRequest(url, headers);
+            const options: RequestInit = { method, headers, redirect: 'error', credentials: 'omit' };
             if (method !== 'GET' && body) {
                 options.body = body;
             }
@@ -379,15 +379,16 @@ export class ApiWidget extends BaseWidget {
             const headerLines: string[] = [];
             response.headers.forEach((value, name) => headerLines.push(`${name}: ${value}`));
             const headersText = headerLines.join('\n');
-            const text = await response.text();
+            const text = await readBoundedResponse(response);
             responseStatus.textContent = `${response.status} ${response.statusText}`;
             responseHeaders.textContent = headersText;
             responseBody.textContent = text;
         } catch (error) {
-            responseStatus.textContent = controller.signal.aborted
+            responseStatus.textContent = timedOut ? 'Request timed out after 30 seconds.' : controller.signal.aborted
                 ? 'Request cancelled.'
                 : `Request failed: ${error instanceof Error ? error.message : String(error)}`;
         } finally {
+            clearTimeout(timeout);
             if (this.activeRequest === controller) {
                 this.activeRequest = undefined;
             }

@@ -35,7 +35,7 @@ test('creates isolated Git worktrees and runs the shared test command', async t 
     assert.ok(results.every(result => result.durationMs >= 0));
     assert.ok(results.every(result => /^[a-f0-9]{40,64}$/.test(result.revision)));
     assert.equal(new Set(results.map(result => result.revision)).size, 1);
-    assert.deepEqual(results[0].command, ['node', '--test', 'test/reality.test.js']);
+    assert.deepEqual(results[0].command, ['node', '--test', '--', 'test/reality.test.js']);
     assert.deepEqual(results[0].environment, {
         nodeVersion: process.version,
         platform: process.platform,
@@ -116,4 +116,17 @@ test('rejects removal paths outside the registered reality worktrees', async t =
     await assert.rejects(service.removeReality(workspace, unrelated), /Only worktrees under \.nexcode\/realities/);
     await assert.rejects(service.removeReality(workspace, path.dirname(created.path)), /not a registered NEXCODE reality/);
     assert.equal(await readFile(path.join(unrelated, 'keep.txt'), 'utf8'), 'preserve\n');
+});
+
+test('recompares edited worktrees and reports different test input hashes', async t => {
+    const workspace = await createGitWorkspace('nexcode-parallel-recompare-');
+    t.after(() => rm(workspace, { recursive: true, force: true }));
+    const service = new ParallelServiceImpl();
+    const created = await service.createRealities(workspace, ['a', 'b'], 'test/reality.test.js');
+    await writeFile(path.join(created[1].path, 'test/reality.test.js'), "require('node:test')('fixture', () => { throw Error('different experiment'); });");
+    const results = await service.compareRealities(workspace, created.map(item => item.path), 'test/reality.test.js');
+    assert.deepEqual(results.map(item => item.exitCode), [0, 1]);
+    assert.notEqual(results[0].testSha256, results[1].testSha256);
+    await assert.rejects(service.compareRealities(workspace, [workspace, created[0].path], 'test/reality.test.js'), /registered reality/);
+    await assert.rejects(service.createRealities(workspace, ['a'], '--help'), /workspace-relative/);
 });

@@ -1361,15 +1361,14 @@ test('finds matching text in workspace files', { timeout: 90_000 }, async t => {
     await trustPrompt.click();
 
     await page.keyboard.press('Control+Shift+F');
-    const searchInput = page.getByPlaceholder('Search');
+    const searchInput = page.locator('#search-input-field');
     await searchInput.waitFor({ timeout: 30_000 });
     await searchInput.pressSequentially('UNIQUE_NEXCODE_SEARCH_MARKER');
-    await page.locator('[data-test-id="virtuoso-item-list"]')
-        .getByText('UNIQUE_NEXCODE_SEARCH_MARKER', { exact: true })
-        .waitFor({ timeout: 30_000 });
-    await page.locator('[data-test-id="virtuoso-item-list"]')
-        .getByText('UNIQUE_NEXCODE_SEARCH_MARKER', { exact: true })
-        .dblclick();
+    await searchInput.press('Enter');
+    // Match the rendered Theia result line, not a virtual-list implementation detail.
+    const result = page.locator('.resultLine .match').filter({ hasText: /^UNIQUE_NEXCODE_SEARCH_MARKER$/ });
+    await result.waitFor({ timeout: 30_000 });
+    await result.dblclick();
 
     const editor = page.locator('.monaco-editor');
     await editor.waitFor({ timeout: 30_000 });

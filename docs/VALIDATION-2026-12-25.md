@@ -155,3 +155,48 @@ before native-build qualification. The dependency security gate remains blocked.
 Build/CI links:
 - https://github.com/priyan1436ei-lab/NEXCODE-IDE/actions/runs/51752987908
 - https://github.com/priyan1436ei-lab/NEXCODE-IDE/pull/2
+
+## Archive dependency remediation and Windows desktop diagnosis
+
+Run 51752987908 completed: clean dependency installation, 78/78 fixture tests,
+4/4 attendance tests, native Electron rebuild, FFmpeg replacement, and browser,
+Node and Electron bundles all passed on Windows Server 2022. Desktop execution
+passed 22/26 tests. The four failures were Agent/Requirements evidence reads
+during archive replacement, a stale hard-coded evidence timestamp, and a
+workspace search result timeout. The previous follow-up addresses the
+evidence timing/timestamp assertions; this update explicitly submits the
+workspace search, targets the actual Theia result-line match rather than a
+virtual-list wrapper, and retains the assertion that the file changes on disk.
+The desktop fix is a hypothesis until Windows reruns it. CI skipped installer
+packaging because the desktop smoke stage failed.
+
+Targeted, pinned npm overrides update the deprecated Theia FFmpeg archive
+dependency to unzipper 0.12.5 and the build-tool tar dependency to 8.2.1.
+These are cross-major dependency overrides; their upstream consumers have
+not declared those major versions. Synthetic archive tests exercise Theia's
+Open.file/stream API and electron-builder/node-gyp's tar create/extract
+(strip/filter) APIs, but are not substitutes for native Windows downloads,
+rebuild, packaging, or license qualification. The initial nested-only override
+did not resolve cleanly, so it was replaced by a validated top-level override.
+No forced audit downgrade or Theia version change was used.
+
+Fresh Linux results on the overridden lockfile:
+- Clean npm ci --ignore-scripts: 894 installed packages; npm ls tar unzipper
+  reports the intended versions without invalid dependencies.
+- TypeScript prepare: passed; fixture suite: 83/83, including two archive tests;
+  attendance verification: 4/4.
+- Full audit: 0 high, 0 critical, 30 moderate (previously 5 high, 29 moderate).
+  Production audit: 0 high, 0 critical, 20 moderate.
+- SPDX inventory: generated; 945 non-link lock entries, 4 lack a declared
+  license. The automated dependency scan gate passes; manual license review,
+  evaluation of remaining moderate findings, and Windows native integration
+  remain open.
+- Lockfile SHA-256: a0c3f6d4deb6a7e429702dee2480a3fc35f7bc044a5b9cba43bd78b009a22224.
+
+The Windows workflow now runs dependency qualification before desktop testing,
+uploads evidence even on failure, and fails the installer artifact upload if
+the expected files are absent. A successful development Electron bundle is
+not a verified installed application.
+
+Requalification of the updated evidence journeys:
+https://github.com/priyan1436ei-lab/NEXCODE-IDE/actions/runs/51753641662

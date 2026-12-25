@@ -1,9 +1,10 @@
+import { themeOptions } from './nexcode-themes';
 // Portable, allowlisted presentation settings only. No commands, extensions,
 // permissions, providers, credentials or executable workspace configuration.
 type PreferenceValue = string | number | boolean;
 type Field = { label: string; fallback: PreferenceValue; min?: number; max?: number; choices?: readonly string[] };
 export const profileFields: Record<string, Field> = {
-    'workbench.colorTheme': { label: 'Theme', fallback: 'theia-dark', choices: ['theia-dark', 'theia-light', 'hc-theia'] },
+    'workbench.colorTheme': { label: 'Theme', fallback: 'nexcode-slate', choices: themeOptions.map(theme => theme.id) },
     'editor.fontSize': { label: 'Font size', fallback: 14, min: 10, max: 32 },
     'editor.fontFamily': { label: 'Font family', fallback: 'JetBrains Mono' },
     'editor.tabSize': { label: 'Tab width', fallback: 4, min: 1, max: 8 },
@@ -47,6 +48,7 @@ export function parseWorkbenchProfile(text: string): WorkbenchProfile {
 const defaults = Object.fromEntries(Object.entries(profileFields).map(([key, field]) => [key, field.fallback]));
 export const workbenchPresets: WorkbenchProfile[] = [
     { schemaVersion: 1, name: 'Balanced', preferences: { ...defaults } },
+    { schemaVersion: 1, name: 'Pearl', preferences: { ...defaults, 'workbench.colorTheme': 'nexcode-pearl', 'editor.minimap.enabled': false } },
     { schemaVersion: 1, name: 'Focus', preferences: { ...defaults, 'editor.minimap.enabled': false, 'editor.wordWrap': 'on', 'editor.fontSize': 16 } },
     { schemaVersion: 1, name: 'Large text / contrast', preferences: { ...defaults, 'workbench.colorTheme': 'hc-theia', 'editor.fontSize': 21, 'editor.minimap.enabled': false } },
     { schemaVersion: 1, name: 'Compact review', preferences: { ...defaults, 'editor.fontSize': 12, 'editor.lineNumbers': 'relative', 'editor.renderWhitespace': 'all' } }

@@ -139,6 +139,14 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
     await commandInput.fill('Toggle NEXCODE Settings');
     await commandInput.press('Enter');
     await page.getByRole('heading', { name: 'NEXCODE Settings', exact: true }).waitFor({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Use NEXCODE Pearl', exact: true }).click();
+    await page.waitForFunction(() => {
+        const raw = getComputedStyle(document.body).getPropertyValue('--theia-editor-background').trim().toLowerCase();
+        return document.body.classList.contains('nexcode-native-style') && ['#f9fafc', 'rgb(249, 250, 252)'].includes(raw);
+    });
+    await page.getByRole('button', { name: 'Use NEXCODE Slate', exact: true }).click();
+    await page.waitForFunction(() => ['#1d2027', 'rgb(29, 32, 39)'].includes(
+        getComputedStyle(document.body).getPropertyValue('--theia-editor-background').trim().toLowerCase()));
     await page.getByLabel('Theme', { exact: true }).selectOption('theia-light');
     await page.getByLabel('Editor font size', { exact: true }).fill('16');
     await page.getByLabel('Editor font size', { exact: true }).press('Enter');
@@ -203,6 +211,9 @@ test('shows and updates action permissions', { timeout: 90_000 }, async t => {
     const securityContent = await page.locator('.nexcode-security-content').innerText();
     assert.match(securityContent, /local-config\.txt:1 — api-key/);
     assert.doesNotMatch(securityContent, /NEXCODE_TEST_SECRET_VALUE_123456/);
+    await page.getByRole('button', { name: 'Refresh audit history', exact: true }).click();
+    await page.getByLabel('Recent security events').getByText(/secret-scan: succeeded/).first().waitFor({ timeout: 30_000 });
+    assert.doesNotMatch(await page.getByLabel('Recent security events').innerText(), /NEXCODE_TEST_SECRET_VALUE_123456|local-config/);
 });
 
 test('loads a bounded loopback Design preview', { timeout: 90_000 }, async t => {
@@ -1004,6 +1015,10 @@ test('shows requirement status from matching workspace evidence', { timeout: 90_
         .waitFor({ timeout: 30_000 });
     await page.getByText(/Passed • test\/attendance.test.js#registers-a-student/)
         .waitFor({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Run declared tests for Attendance fixture' }).click();
+    await page.getByText('Blocked: test execution requires a trusted workspace.', { exact: true }).waitFor({ timeout: 30_000 });
+    assert.equal(JSON.parse(await readFile(path.join(workspaceDir, '.nexcode', 'evidence.json'), 'utf8')).finishedAt, expectedEvidence.finishedAt);
+
 
     await page.getByRole('button', { name: 'Open source file src/attendance-register.js' }).first().click();
     await page.locator('.lm-TabBar-tabLabel').filter({ hasText: 'attendance-register.js' }).waitFor({ timeout: 30_000 });

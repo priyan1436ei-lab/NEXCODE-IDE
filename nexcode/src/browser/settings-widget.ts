@@ -1,5 +1,6 @@
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget } from '@theia/core/lib/browser';
+import { nexcodeThemes, themeOptions } from './nexcode-themes';
 import { profileFields, parseWorkbenchProfile, workbenchPresets } from './workbench-profile';
 import { PreferenceScope, PreferenceService } from '@theia/core/lib/common';
 
@@ -24,17 +25,46 @@ export class SettingsWidget extends BaseWidget {
         themeLabel.textContent = 'Theme';
         const theme = document.createElement('select');
         theme.setAttribute('aria-label', 'Theme');
-        for (const value of ['theia-dark', 'theia-light', 'hc-theia']) {
+        for (const { id: value, label } of themeOptions) {
             const option = document.createElement('option');
             option.value = value;
-            option.textContent = value === 'theia-dark' ? 'Dark' : value === 'theia-light' ? 'Light' : 'High Contrast';
+            option.textContent = label;
             theme.append(option);
         }
-        theme.value = this.preferences.get('workbench.colorTheme', 'theia-dark');
+        theme.value = this.preferences.get('workbench.colorTheme', 'nexcode-slate');
         this.addEventListener(theme, 'change', () => {
             void this.preferences.set('workbench.colorTheme', theme.value, PreferenceScope.User);
         });
         themeLabel.append(theme);
+        const gallery = document.createElement('section');
+        gallery.className = 'nexcode-theme-gallery';
+        gallery.setAttribute('aria-label', 'NEXCODE theme previews');
+        for (const candidate of nexcodeThemes) {
+            const tile = document.createElement('button');
+            tile.type = 'button';
+            tile.setAttribute('aria-label', 'Use ' + candidate.label);
+            const preview = document.createElement('span');
+            preview.className = 'nexcode-theme-preview';
+            preview.setAttribute('aria-hidden', 'true');
+            const palette = candidate.json.colors;
+            for (const [key, value] of Object.entries({
+                editor: palette['editor.background'], sidebar: palette['sideBar.background'],
+                border: palette['sideBar.border'], accent: palette['textLink.foreground'],
+                muted: palette['descriptionForeground']
+            })) { preview.style.setProperty('--preview-' + key, value); }
+            preview.append(document.createElement('i'), document.createElement('b'));
+            const caption = document.createElement('span');
+            caption.textContent = candidate.label;
+            tile.append(preview, caption);
+            const sync = (): void => tile.setAttribute('aria-pressed',
+                String(this.preferences.get('workbench.colorTheme', 'nexcode-slate') === candidate.id));
+            sync();
+            this.toDispose.push(this.preferences.onPreferenceChanged(sync));
+            this.addEventListener(tile, 'click', () => {
+                void this.preferences.set('workbench.colorTheme', candidate.id, PreferenceScope.User);
+            });
+            gallery.append(tile);
+        }
 
         const fontLabel = document.createElement('label');
         fontLabel.textContent = 'Editor font size';
@@ -64,7 +94,7 @@ export class SettingsWidget extends BaseWidget {
         });
         fontFamilyLabel.append(fontFamily);
         this.toDispose.push(this.preferences.onPreferenceChanged(() => {
-            theme.value = this.preferences.get('workbench.colorTheme', 'theia-dark');
+            theme.value = this.preferences.get('workbench.colorTheme', 'nexcode-slate');
             fontSize.value = String(this.preferences.get('editor.fontSize', 14));
             fontFamily.value = this.preferences.get('editor.fontFamily', 'JetBrains Mono');
         }));
@@ -86,7 +116,7 @@ export class SettingsWidget extends BaseWidget {
         }
         shortcuts.append(shortcutsHeading, list);
 
-        content.append(heading, themeLabel, fontLabel, fontFamilyLabel, this.buildProfiles(), shortcuts);
+        content.append(heading, gallery, themeLabel, fontLabel, fontFamilyLabel, this.buildProfiles(), shortcuts);
         this.node.append(content);
     }
     private buildProfiles(): HTMLElement {

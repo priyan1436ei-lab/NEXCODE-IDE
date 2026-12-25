@@ -1,3 +1,4 @@
+import { WorkspaceTrustService } from '@theia/workspace/lib/browser/workspace-trust-service';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget } from '@theia/core/lib/browser';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
@@ -11,6 +12,7 @@ export class ParallelWidget extends BaseWidget {
     constructor(
         @inject(ParallelService) private readonly parallel: ParallelService,
         @inject(WorkspaceService) private readonly workspaceService: WorkspaceService,
+        @inject(WorkspaceTrustService) private readonly trust: WorkspaceTrustService,
         @inject(PermissionService) private readonly permissions: PermissionService
     ) {
         super();
@@ -99,6 +101,7 @@ export class ParallelWidget extends BaseWidget {
             }
             compare.disabled = true;
             try {
+                if (!await this.trust.getWorkspaceTrust()) { throw new Error('This action requires a trusted workspace.'); }
                 await this.workspaceService.ready;
                 const roots = await this.workspaceService.roots;
                 if (!roots.length) {
@@ -123,6 +126,7 @@ export class ParallelWidget extends BaseWidget {
         status.textContent = 'Creating and comparing realities...';
         results.replaceChildren();
         try {
+            if (!await this.trust.getWorkspaceTrust()) { throw new Error('This action requires a trusted workspace.'); }
             if (this.permissions.get('shell') === 'deny') {
                 throw new Error('Shell access is denied by the Permission Dashboard.');
             }
@@ -196,6 +200,7 @@ export class ParallelWidget extends BaseWidget {
         status.textContent = 'Removing reality worktree...';
         remove.disabled = true;
         try {
+            if (!await this.trust.getWorkspaceTrust()) { throw new Error('This action requires a trusted workspace.'); }
             if (this.permissions.get('shell') === 'deny') {
                 throw new Error('Shell access is denied by the Permission Dashboard.');
             }

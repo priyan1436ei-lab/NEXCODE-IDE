@@ -1,17 +1,28 @@
-import { injectable } from '@theia/core/shared/inversify';
+import { SecurityAuditTrail } from './security-audit';
+import { inject, injectable, optional } from '@theia/core/shared/inversify';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { isAbsolute, join, normalize, relative, resolve } from 'node:path';
 import { SecretFinding, SecurityService } from '../common/security-service';
 
 @injectable()
 export class SecurityServiceImpl implements SecurityService {
+    constructor(@inject(SecurityAuditTrail) @optional() private readonly audit?: SecurityAuditTrail) {}
+
     async scanSecrets(workspacePath: string): Promise<SecretFinding[]> {
         if (!isAbsolute(workspacePath)) {
             throw new Error('Workspace path must be absolute.');
         }
         const root = normalize(resolve(workspacePath));
         const findings: SecretFinding[] = [];
-        await this.walk(root, root, findings);
+        const id = this.audit?.operationId();
+        if (id) await this.audit!.record(id, 'secret-scan', 'started');
+        try {
+            await this.walk(root, root, findings);
+        } catch (error) {
+            if (id) await this.audit!.record(id, 'secret-scan', 'failed').catch(() => console.warn('Could not record scan outcome.'));
+            throw error;
+        }
+        if (id) await this.audit!.record(id, 'secret-scan', 'succeeded').catch(() => console.warn('Could not record scan outcome.'));
         return findings.sort((left, right) => left.file.localeCompare(right.file) || left.line - right.line);
     }
 

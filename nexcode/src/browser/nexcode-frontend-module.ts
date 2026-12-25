@@ -1,3 +1,6 @@
+import { securityAuditPath, SecurityAuditReader } from '../common/security-audit';
+import { NexcodeThemeContribution } from './nexcode-theme-contribution';
+import '../../src/browser/nexcode-workbench.css';
 import { ContainerModule } from '@theia/core/shared/inversify';
 import { FrontendApplicationContribution, bindViewContribution } from '@theia/core/lib/browser';
 import { WidgetFactory } from '@theia/core/lib/browser/widget-manager';
@@ -59,6 +62,11 @@ import '../../src/browser/settings-widget.css';
 import { LanguageAnalysis, languageAnalysisPath } from '../common/language-analysis';
 
 export default new ContainerModule(bind => {
+    bind(SecurityAuditReader).toDynamicValue(ctx =>
+        ctx.container.get<ServiceConnectionProvider>(RemoteConnectionProvider)
+            .createProxy<SecurityAuditReader>(securityAuditPath)).inSingletonScope();
+    bind(NexcodeThemeContribution).toSelf().inSingletonScope();
+    bind(FrontendApplicationContribution).toService(NexcodeThemeContribution);
     bind(LanguageAnalysis).toDynamicValue(ctx =>
         ctx.container.get<ServiceConnectionProvider>(RemoteConnectionProvider)
             .createProxy<LanguageAnalysis>(languageAnalysisPath)

@@ -1,3 +1,4 @@
+import { WorkspaceTrustService } from '@theia/workspace/lib/browser/workspace-trust-service';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget } from '@theia/core/lib/browser';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
@@ -39,6 +40,7 @@ export class AgentWidget extends BaseWidget {
     constructor(
         @inject(TestExecutionService) private readonly testExecution: TestExecutionService,
         @inject(WorkspaceService) private readonly workspaceService: WorkspaceService,
+        @inject(WorkspaceTrustService) private readonly trust: WorkspaceTrustService,
         @inject(PermissionService) private readonly permissions: PermissionService,
         @inject(CheckpointService) private readonly checkpoints: CheckpointService,
         @inject(WorkspaceEditService) private readonly workspaceEdits: WorkspaceEditService
@@ -506,6 +508,7 @@ export class AgentWidget extends BaseWidget {
         let timedOut = false;
         let timeoutSeconds: number | undefined;
         try {
+            if (!await this.trust.getWorkspaceTrust()) { throw new Error('This action requires a trusted workspace.'); }
             timeoutSeconds = parseGenerationTimeoutSeconds(timeoutValue);
             if (this.permissions.get('network') === 'deny') {
                 throw new Error('Network access is denied by the Permission Dashboard.');
@@ -659,6 +662,7 @@ export class AgentWidget extends BaseWidget {
         }
         apply.disabled = true;
         try {
+            if (!await this.trust.getWorkspaceTrust()) { throw new Error('This action requires a trusted workspace.'); }
             await this.workspaceService.ready;
             const roots = await this.workspaceService.roots;
             if (roots.length === 0) {
@@ -682,6 +686,7 @@ export class AgentWidget extends BaseWidget {
 
     private async createCheckpoint(status: HTMLElement): Promise<void> {
         try {
+            if (!await this.trust.getWorkspaceTrust()) { throw new Error('This action requires a trusted workspace.'); }
             if (this.permissions.get('workspace-edit') === 'deny') {
                 status.textContent = 'Blocked: workspace edit permission is denied.';
                 return;
@@ -702,6 +707,7 @@ export class AgentWidget extends BaseWidget {
 
     private async restoreLatest(status: HTMLElement): Promise<void> {
         try {
+            if (!await this.trust.getWorkspaceTrust()) { throw new Error('This action requires a trusted workspace.'); }
             if (this.permissions.get('workspace-edit') === 'deny') {
                 status.textContent = 'Blocked: workspace edit permission is denied.';
                 return;
@@ -747,6 +753,7 @@ export class AgentWidget extends BaseWidget {
             return;
         }
         try {
+            if (!await this.trust.getWorkspaceTrust()) { throw new Error('This action requires a trusted workspace.'); }
             await this.workspaceService.ready;
             const roots = await this.workspaceService.roots;
             if (roots.length === 0) {

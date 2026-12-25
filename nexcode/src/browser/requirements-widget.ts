@@ -1,3 +1,4 @@
+import { WorkspaceTrustService } from '@theia/workspace/lib/browser/workspace-trust-service';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget, open, OpenerService } from '@theia/core/lib/browser';
 import { MessageService } from '@theia/core/lib/common/message-service';
@@ -62,6 +63,7 @@ export class RequirementsWidget extends BaseWidget {
     constructor(
         @inject(TestExecutionService) private readonly testExecution: TestExecutionService,
         @inject(WorkspaceService) private readonly workspaceService: WorkspaceService,
+        @inject(WorkspaceTrustService) private readonly trust: WorkspaceTrustService,
         @inject(FileService) private readonly fileService: FileService,
         @inject(OpenerService) private readonly openerService: OpenerService,
         @inject(MessageService) private readonly messageService: MessageService,
@@ -221,6 +223,10 @@ export class RequirementsWidget extends BaseWidget {
                 }
             });
         };
+        if (!await this.trust.getWorkspaceTrust()) {
+            updateStatus('Blocked: test execution requires a trusted workspace.');
+            return;
+        }
         const selectors = new Set(project.manifest.requirements.flatMap(requirement => requirement.tests));
         if (selectors.size === 0) {
             updateStatus('No declared Node test selectors are available.');

@@ -1,4 +1,5 @@
-import { injectable } from '@theia/core/shared/inversify';
+import { SecurityAuditTrail } from './security-audit';
+import { inject, injectable, optional } from '@theia/core/shared/inversify';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -20,6 +21,7 @@ interface ResolvedEdit {
 export class WorkspaceEditServiceImpl implements WorkspaceEditService {
     private readonly reviews = new Map<string, number>();
     private readonly activePaths = new Set<string>();
+    constructor(@inject(SecurityAuditTrail) @optional() private readonly audit?: SecurityAuditTrail) {}
 
     private async reviewKey(workspacePath: string, previews: WorkspaceFilePreview[]): Promise<string> {
         const root = await realpath(resolve(workspacePath));
@@ -81,7 +83,21 @@ export class WorkspaceEditServiceImpl implements WorkspaceEditService {
     }
 
     async applyFiles(workspacePath: string, previews: WorkspaceFilePreview[], allowApply: boolean): Promise<void> {
-        if (!allowApply) {
+        const id = this.audit?.operationId();
+        if (id) await this.audit!.record(id, 'agent-edit', 'started');
+        try {
+            await this.applyReviewedFiles(workspacePath, previews, allowApply);
+        } catch (error) {
+            if (id) await this.audit!.record(id, 'agent-edit', allowApply === true ? 'failed' : 'rejected')
+                .catch(() => console.warn('Could not record agent-edit outcome.'));
+            throw error;
+        }
+        if (id) await this.audit!.record(id, 'agent-edit', 'succeeded')
+            .catch(() => console.warn('Could not record agent-edit outcome.'));
+    }
+
+    private async applyReviewedFiles(workspacePath: string, previews: WorkspaceFilePreview[], allowApply: boolean): Promise<void> {
+        if (allowApply !== true) {
             throw new Error('Applying an agent file change requires explicit approval.');
         }
         if (!Array.isArray(previews)) {

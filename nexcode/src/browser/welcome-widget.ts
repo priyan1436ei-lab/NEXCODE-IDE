@@ -1,3 +1,4 @@
+import URI from '@theia/core/lib/common/uri';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget, Message } from '@theia/core/lib/browser';
 import { SingleTextInputDialog } from '@theia/core/lib/browser/dialogs';
@@ -27,17 +28,7 @@ export class WelcomeWidget extends BaseWidget {
         const content = document.createElement('main');
         content.className = 'nexcode-welcome-content';
 
-        const eyebrow = document.createElement('p');
-        eyebrow.className = 'nexcode-welcome-eyebrow';
-        eyebrow.textContent = 'NEXCODE IDE';
-
         const heading = document.createElement('h1');
-        heading.textContent = 'Think. Design. Build. Verify. Deploy.';
-
-        const introduction = document.createElement('p');
-        introduction.className = 'nexcode-welcome-introduction';
-        introduction.textContent = 'Your workspace is the starting point. Open a project folder to edit files, use the terminal, and trace requirements to test evidence.';
-
         const actions = document.createElement('div');
         actions.className = 'nexcode-welcome-actions';
 
@@ -59,25 +50,43 @@ export class WelcomeWidget extends BaseWidget {
         status.setAttribute('role', 'status');
         status.setAttribute('aria-live', 'polite');
 
-        const principles = document.createElement('section');
-        principles.className = 'nexcode-welcome-principles';
-        principles.setAttribute('aria-label', 'NEXCODE principles');
-
-        for (const [title, description] of [
-            ['Local-first', 'Keep core editing available offline.'],
-            ['Evidence-led', 'Verify features with executed checks, not AI claims.'],
-            ['Human-controlled', 'Review changes and approve sensitive actions.']
-        ]) {
-            const item = document.createElement('article');
-            const itemHeading = document.createElement('h2');
-            itemHeading.textContent = title;
-            const itemDescription = document.createElement('p');
-            itemDescription.textContent = description;
-            item.append(itemHeading, itemDescription);
-            principles.append(item);
-        }
-
-        content.append(eyebrow, heading, introduction, actions, status, principles);
+        const start = document.createElement('section');
+        start.className = 'nx-start';
+        heading.textContent = 'NEXCODE';
+        start.append(heading, actions, status);
+        const recent = document.createElement('section');
+        recent.className = 'nx-recent';
+        const title = document.createElement('h2');
+        title.textContent = 'Recent projects';
+        const filter = document.createElement('input');
+        filter.type = 'search';
+        filter.placeholder = 'Filter projects';
+        filter.setAttribute('aria-label', 'Filter recent projects');
+        const list = document.createElement('div');
+        recent.append(title, filter, list);
+        content.append(start, recent);
+        void this.workspaceService.recentWorkspaces().then(paths => {
+            if (this.isDisposed) return;
+            const projects = Array.from(new Set(paths)).filter(path => path.startsWith('file:')).map(path => new URI(path));
+            const render = (): void => {
+                list.replaceChildren();
+                const query = filter.value.trim().toLowerCase();
+                for (const uri of projects.filter(item => item.path.fsPath().toLowerCase().includes(query)).slice(0, 12)) {
+                    const button = this.createAction(uri.path.base || uri.path.fsPath(), 'nx-project');
+                    const location = document.createElement('small');
+                    location.textContent = uri.path.dir.fsPath();
+                    button.title = uri.path.fsPath();
+                    button.append(location);
+                    button.onclick = () => {
+                        void this.workspaceService.openWorkspace(uri).catch(() => this.setStatus('Cannot open this project. Check its location.'));
+                    };
+                    list.append(button);
+                }
+                if (!list.childElementCount) list.textContent = query ? 'No matching projects.' : 'Projects you open will appear here.';
+            };
+            filter.oninput = render;
+            render();
+        }).catch(() => { list.textContent = 'Recent projects are unavailable.'; });
         this.node.append(content);
     }
 

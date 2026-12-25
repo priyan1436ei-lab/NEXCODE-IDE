@@ -1,5 +1,7 @@
 import { inject, injectable } from '@theia/core/shared/inversify';
-import { FrontendApplicationContribution } from '@theia/core/lib/browser';
+import { BoxLayout, Widget } from '@lumino/widgets';
+import { CommandRegistry, MessageService } from '@theia/core/lib/common';
+import { FrontendApplication, FrontendApplicationContribution } from '@theia/core/lib/browser';
 import { ThemeService } from '@theia/core/lib/browser/theming';
 import { MonacoThemingService } from '@theia/monaco/lib/browser/monaco-theming-service';
 import { nexcodeThemes } from './nexcode-themes';
@@ -7,6 +9,8 @@ import { nexcodeThemes } from './nexcode-themes';
 @injectable()
 export class NexcodeThemeContribution implements FrontendApplicationContribution {
     constructor(
+        @inject(CommandRegistry) private readonly commands: CommandRegistry,
+        @inject(MessageService) private readonly messages: MessageService,
         @inject(MonacoThemingService) private readonly monaco: MonacoThemingService,
         @inject(ThemeService) private readonly themes: ThemeService
     ) {}
@@ -18,6 +22,45 @@ export class NexcodeThemeContribution implements FrontendApplicationContribution
             document.body.classList.toggle('nexcode-native-style',
                 nexcodeThemes.some(theme => theme.id === this.themes.getCurrentTheme().id));
         };
+        this.themes.onDidColorThemeChange(sync);
+        sync();
+    }
+
+    onStart(app: FrontendApplication): void {
+        const layout = app.shell.layout;
+        if (!(layout instanceof BoxLayout)) return;
+        const bar = new Widget();
+        bar.id = 'nexcode-workspace-bar';
+        bar.node.setAttribute('role', 'group');
+        bar.node.setAttribute('aria-label', 'Workspace shortcuts');
+        const add = (icon: string, label: string, action: () => unknown): HTMLButtonElement => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.title = label;
+            button.setAttribute('aria-label', label);
+            const glyph = document.createElement('span');
+            glyph.className = 'codicon codicon-' + icon;
+            glyph.setAttribute('aria-hidden', 'true');
+            button.append(glyph);
+            button.onclick = async () => {
+                try { await action(); }
+                catch { void this.messages.error('Unable to run ' + label + '.'); }
+            };
+            bar.node.append(button);
+            return button;
+        };
+        add('layout-sidebar-left', 'Toggle workspace sidebar', () =>
+            app.shell.isExpanded('left') ? app.shell.collapsePanel('left') : app.shell.expandPanel('left'));
+        const search = add('search', 'Search commands', () => this.commands.executeCommand('workbench.action.showCommands'));
+        search.className = 'nx-command-search';
+        search.append('Search commands');
+        for (const [icon, label, id] of [
+            ['source-control', 'Toggle Git studio', 'git'], ['copilot', 'Toggle Agent studio', 'agent'],
+            ['checklist', 'Toggle Requirements studio', 'requirements'], ['settings-gear', 'Toggle appearance settings', 'settings']
+        ]) add(icon, label, () => this.commands.executeCommand('nexcode:' + id + ':toggle'));
+        BoxLayout.setStretch(bar, 0);
+        layout.insertWidget(1, bar);
+        const sync = (): void => bar.setHidden(!document.body.classList.contains('nexcode-native-style'));
         this.themes.onDidColorThemeChange(sync);
         sync();
     }

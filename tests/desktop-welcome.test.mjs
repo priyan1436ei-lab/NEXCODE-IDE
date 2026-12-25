@@ -76,6 +76,8 @@ test('creates a project from Welcome and reopens it through Open Recent', { time
     const parentDir = await mkdtemp(path.join(os.tmpdir(), 'nexcode-projects-'));
     t.after(() => cleanupDirectory(parentDir));
     const { page } = await openWorkbench(t, parentDir);
+    await page.getByLabel('Filter recent projects', { exact: true }).fill('nexcode-no-match-987654');
+    await page.getByText('No matching projects.', { exact: true }).waitFor({ timeout: 10_000 });
     const createProject = page.getByRole('button', { name: 'Create Project' });
     await createProject.click();
 
@@ -147,6 +149,9 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
     await page.getByRole('button', { name: 'Use NEXCODE Slate', exact: true }).click();
     await page.waitForFunction(() => ['#1d2027', 'rgb(29, 32, 39)'].includes(
         getComputedStyle(document.body).getPropertyValue('--theia-editor-background').trim().toLowerCase()));
+    await page.getByRole('button', { name: 'Search commands', exact: true }).click();
+    await commandInput.waitFor({ timeout: 10_000 });
+    await commandInput.press('Escape');
     await page.getByLabel('Theme', { exact: true }).selectOption('theia-light');
     await page.getByLabel('Editor font size', { exact: true }).fill('16');
     await page.getByLabel('Editor font size', { exact: true }).press('Enter');

@@ -1,3 +1,5 @@
+import { EditorCheck } from './editor-check';
+import { CommandContribution } from '@theia/core/lib/common';
 import { securityAuditPath, SecurityAuditReader } from '../common/security-audit';
 import { NexcodeThemeContribution } from './nexcode-theme-contribution';
 import '../../src/browser/nexcode-workbench.css';
@@ -62,6 +64,7 @@ import '../../src/browser/settings-widget.css';
 import { LanguageAnalysis, languageAnalysisPath } from '../common/language-analysis';
 
 export default new ContainerModule(bind => {
+    bind(CommandContribution).to(EditorCheck).inSingletonScope();
     bind(SecurityAuditReader).toDynamicValue(ctx =>
         ctx.container.get<ServiceConnectionProvider>(RemoteConnectionProvider)
             .createProxy<SecurityAuditReader>(securityAuditPath)).inSingletonScope();

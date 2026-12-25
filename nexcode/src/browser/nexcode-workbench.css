@@ -154,3 +154,17 @@ body.nexcode-native-style {
 @media(max-width:500px) {
     #nexcode-workspace-bar .nx-command-search { font-size:0; width:32px; gap:0; }
 }
+
+/* Keep the workspace title clear of the menus on compact Windows displays. */
+@media (max-width: 900px) {
+    .nexcode-native-style #theia-custom-title {
+        left: auto;
+        right: 148px;
+        transform: none;
+        max-width: max(0px, calc(100% - 560px));
+    }
+    .nexcode-native-style .nexcode-settings-content label {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 5px;
+    }
+}

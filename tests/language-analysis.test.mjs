@@ -40,3 +40,39 @@ test('outline limits output and reports truncated symbols', async () => {
     assert.equal(result.symbols.length,300);
     assert.equal(result.truncated,true);
 });
+
+import { createRequire } from 'node:module';
+const resolveModule = createRequire(import.meta.url);
+test('Electron workbench ships version-aligned Theia contributions with resolvable entry points', () => {
+    const { dependencies } = resolveModule('../electron-app/package.json');
+    const lock = resolveModule('../package-lock.json');
+    for (const name of ['debug', 'task', 'test', 'console', 'scm', 'output', 'bulk-edit',
+        'file-search', 'outline-view', 'callhierarchy', 'typehierarchy']) {
+        const id = '@theia/' + name;
+        const manifest = resolveModule(id + '/package.json');
+        assert.equal(dependencies[id], dependencies['@theia/core'], id);
+        assert.equal(manifest.version, dependencies[id], id);
+        assert.equal(lock.packages['node_modules/' + id].version, manifest.version, id);
+        assert.ok(manifest.theiaExtensions.some(e => e.frontend), id);
+        for (const entry of manifest.theiaExtensions) {
+            for (const path of [entry.frontend, entry.backend].filter(Boolean)) {
+                resolveModule.resolve(id + '/' + path);
+            }
+        }
+    }
+});
+
+test('incremental checks refresh dependencies, missing imports and equal-length edits', async () => {
+    const session = new LanguageAnalysisImpl();
+    const main = { path: 'use.ts', text: "import { x } from './dep'; export const y: number = x;" };
+    const check = async text => (await session.analyze({
+        entry: main.path, files: text ? [main, { path: 'dep.ts', text }] : [main]
+    })).diagnostics.map(d => d.code);
+    const valid = 'export const x = 123;';
+    const invalid = "export const x = 'a';";
+    assert.ok((await check()).includes(2307));
+    assert.deepEqual(await check(valid), []);
+    assert.ok((await check(invalid)).includes(2322));
+    assert.deepEqual(await check(valid), []);
+    assert.ok((await check()).includes(2307));
+});

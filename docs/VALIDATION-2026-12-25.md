@@ -92,3 +92,25 @@ notices and distribution obligations separately.
 
 Release is **not ready** until these declared gates are reviewed and the
 required evidence exists. The existing user workspace/repository is preserved.
+
+## Follow-up Windows CI and path compatibility
+
+GitHub Actions run 51751941766 installed dependencies and compiled the extension on
+Windows Server 2022 / Node 26. The fixture stage passed 74 of 77 tests and exposed
+three retained-worktree listing/removal/comparison failures. Git returned a
+different path spelling than Node (Windows 8.3 aliases in the runner temp root).
+The desktop and package stages were skipped by CI.
+
+The follow-up implementation canonicalizes existing paths with
+`fs.realpathSync.native` before containment and registration checks, uses
+`git worktree list --porcelain -z` for unambiguous path records,
+and normalizes selected aliases before comparison. The new regression covers
+a junction alias plus a workspace name containing spaces and Unicode.
+Linux verification: all 78 fixture tests passed; attendance evidence 4/4.
+Windows requalification is required on the new commit.
+
+References:
+- https://git-scm.com/docs/git-worktree (porcelain format)
+- https://nodejs.org/download/release/v24.22.1/docs/api/fs.html (native realpath)
+
+CI run: https://github.com/priyan1436ei-lab/NEXCODE-IDE/actions/runs/51751941766

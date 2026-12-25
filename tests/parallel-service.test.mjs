@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { realpathSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,7 +32,7 @@ test('creates isolated Git worktrees and runs the shared test command', async t 
     assert.equal(results.length, 2);
     assert.deepEqual(results.map(result => result.exitCode), [0, 0]);
     assert.deepEqual(results.map(result => result.name), ['implementation-a', 'implementation-b']);
-    assert.ok(results.every(result => result.path.startsWith(path.join(workspace, '.nexcode', 'realities'))));
+    assert.ok(results.every(result => result.path.startsWith(path.join(realpathSync.native(workspace), '.nexcode', 'realities'))));
     assert.ok(results.every(result => result.durationMs >= 0));
     assert.ok(results.every(result => /^[a-f0-9]{40,64}$/.test(result.revision)));
     assert.equal(new Set(results.map(result => result.revision)).size, 1);
@@ -129,4 +130,22 @@ test('recompares edited worktrees and reports different test input hashes', asyn
     assert.notEqual(results[0].testSha256, results[1].testSha256);
     await assert.rejects(service.compareRealities(workspace, [workspace, created[0].path], 'test/reality.test.js'), /registered reality/);
     await assert.rejects(service.createRealities(workspace, ['a'], '--help'), /workspace-relative/);
+});
+
+test('canonicalizes workspace aliases and handles spaces and Unicode worktree roots', async t => {
+    const parent = await mkdtemp(path.join(os.tmpdir(), 'nexcode-reality-alias-'));
+    const workspace = await createGitWorkspace('nexcode realités space-');
+    t.after(() => Promise.all([rm(parent, { recursive: true, force: true }), rm(workspace, { recursive: true, force: true })]));
+    const alias = path.join(parent, 'alias');
+    const { symlink } = await import('node:fs/promises');
+    await symlink(workspace, alias, 'junction');
+    const service = new ParallelServiceImpl();
+    const [a,b] = await service.createRealities(alias, ['first', 'second'], 'test/reality.test.js');
+    const found = await service.listRealities(workspace);
+    assert.deepEqual(new Set(found.map(item => item.path)), new Set([a.path,b.path]));
+    const aAlias = path.join(alias, path.relative(realpathSync.native(workspace), a.path));
+    const compared = await service.compareRealities(alias, [aAlias,b.path], 'test/reality.test.js');
+    assert.deepEqual(compared.map(item => item.exitCode), [0,0]);
+    await service.removeReality(alias, aAlias);
+    assert.equal((await service.listRealities(workspace)).length, 1);
 });

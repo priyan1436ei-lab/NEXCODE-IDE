@@ -4,7 +4,7 @@ import { CommandRegistry, MessageService } from '@theia/core/lib/common';
 import { FrontendApplication, FrontendApplicationContribution } from '@theia/core/lib/browser';
 import { ThemeService } from '@theia/core/lib/browser/theming';
 import { MonacoThemingService } from '@theia/monaco/lib/browser/monaco-theming-service';
-import { nexcodeThemes } from './nexcode-themes';
+import { applyGlass, loadGlass, nexcodeThemes } from './nexcode-themes';
 
 @injectable()
 export class NexcodeThemeContribution implements FrontendApplicationContribution {
@@ -18,9 +18,14 @@ export class NexcodeThemeContribution implements FrontendApplicationContribution
         for (const theme of nexcodeThemes) {
             this.monaco.registerParsedTheme(theme);
         }
+        applyGlass(loadGlass());
         const sync = (): void => {
+            const current = this.themes.getCurrentTheme().id;
+            const glass = nexcodeThemes.find(t => t.id === current && t.id.startsWith('nexcode-glass-'));
+            if (glass) document.body.dataset.nxGlass = glass.uiTheme === 'vs' ? 'dawn' : 'midnight';
+            else delete document.body.dataset.nxGlass;
             document.body.classList.toggle('nexcode-native-style',
-                nexcodeThemes.some(theme => theme.id === this.themes.getCurrentTheme().id));
+                nexcodeThemes.some(theme => theme.id === current));
         };
         this.themes.onDidColorThemeChange(sync);
         sync();

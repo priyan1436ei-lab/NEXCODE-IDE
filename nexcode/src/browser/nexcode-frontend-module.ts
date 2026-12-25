@@ -1,3 +1,9 @@
+import { LabelProviderContribution } from '@theia/core/lib/browser/label-provider';
+import { LanguageIcons } from './language-icons';
+import { ConfirmDialog } from '@theia/core/lib/browser/dialogs';
+import { WebSocketConnectionProvider } from '@theia/core/lib/browser/messaging';
+import { PluginServer, pluginServerJsonRpcPath } from '@theia/plugin-ext/lib/common/plugin-protocol';
+import { approveExtension } from './extension-install';
 import { EditorCheck } from './editor-check';
 import { CommandContribution } from '@theia/core/lib/common';
 import { securityAuditPath, SecurityAuditReader } from '../common/security-audit';
@@ -63,7 +69,22 @@ import '../../src/browser/settings-widget.css';
 
 import { LanguageAnalysis, languageAnalysisPath } from '../common/language-analysis';
 
-export default new ContainerModule(bind => {
+export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
+    bind(LanguageIcons).toSelf().inSingletonScope();
+    bind(LabelProviderContribution).toService(LanguageIcons);
+    // Guard the workbench install path, including VSIX. This is a UI consent check.
+    rebind(PluginServer).toDynamicValue(ctx => {
+        const permissions = ctx.container.get(PermissionService);
+        const server = ctx.container.get(WebSocketConnectionProvider).createProxy<PluginServer>(pluginServerJsonRpcPath);
+        const install: PluginServer['install'] = async (entry, type, options) => {
+            await approveExtension(entry, key => permissions.get(key), msg =>
+                new ConfirmDialog({ title: 'Install extension', msg, ok: 'Install', cancel: 'Cancel' }).open());
+            return server.install(entry, type, options);
+        };
+        return new Proxy(server, {
+            get: (target, property) => property === 'install' ? install : Reflect.get(target, property)
+        });
+    }).inSingletonScope();
     bind(CommandContribution).to(EditorCheck).inSingletonScope();
     bind(SecurityAuditReader).toDynamicValue(ctx =>
         ctx.container.get<ServiceConnectionProvider>(RemoteConnectionProvider)

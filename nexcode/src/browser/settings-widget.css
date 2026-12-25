@@ -45,3 +45,25 @@
 }
 .nexcode-profile-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .nexcode-profile-section input[type="checkbox"] { width: auto; justify-self: start; }
+
+.nexcode-settings-widget { container-type: inline-size; }
+.nexcode-settings-content { box-sizing: border-box; margin-inline: auto; }
+.nexcode-settings-content :is(select, input, button, textarea) { min-width: 0; max-width: 100%; }
+.nexcode-settings-content .nexcode-theme-gallery {
+    grid-template-columns: repeat(auto-fit, minmax(min(148px, 100%), 1fr));
+}
+.nexcode-theme-gallery button { align-content: start; overflow-wrap: anywhere; }
+.nexcode-theme-gallery button[aria-pressed="true"] { background-color: var(--theia-list-activeSelectionBackground); }
+.nx-glass-controls {
+    padding: 16px;
+    margin-block: 18px;
+    border: 1px solid var(--theia-widget-border);
+    border-radius: 16px;
+}
+.nx-glass-controls h3 { margin: 0; }
+.nx-glass-controls p { color: var(--theia-descriptionForeground); line-height: 1.5; }
+.nx-glass-controls [role="status"] { min-height: 1.5em; margin: 6px 0 0; }
+@container (max-width: 540px) {
+    .nexcode-settings-widget main.nexcode-settings-content { padding: 14px; }
+    .nexcode-settings-widget main.nexcode-settings-content label { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+}

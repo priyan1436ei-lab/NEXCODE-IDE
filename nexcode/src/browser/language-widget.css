@@ -30,3 +30,29 @@
 .nx-code-locations button { text-align:left; background:var(--theia-sideBar-background);
     color:var(--theia-foreground); border:0; border-radius:6px; padding:8px; overflow-wrap:anywhere; cursor:pointer; }
 .nx-code-locations button:hover { background:var(--theia-list-hoverBackground); }
+
+.nx-file-badge::before {
+    content: var(--nx-glyph);
+    display: inline-block;
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    background: linear-gradient(155deg, #ffffff24, transparent 60%), var(--nx-tint);
+    color: var(--nx-ink);
+    font: 750 9px/16px system-ui, sans-serif;
+    text-align: center;
+    letter-spacing: -.35px;
+    box-shadow: inset 0 0 0 1px #0001;
+    vertical-align: middle;
+}
+.nx-file-badge { flex-shrink: 0; margin-inline-end: 4px; }
+.nx-icons { margin-block: 12px; padding: 10px; border: 1px solid var(--theia-widget-border); border-radius: 10px; }
+.nx-icons summary { cursor: pointer; font-weight: 600; }
+.nx-icons > div:first-of-type { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; padding-block: 10px; }
+.nx-icons label { display: grid; gap: 4px; font-size: 12px; }
+.nx-icons select, .nx-icons input, .nx-icons button.theia-button {
+    box-sizing: border-box; margin: 0; height: 32px; padding: 4px 8px; border-radius: 6px;
+}
+.nx-icons select { color: var(--theia-dropdown-foreground); background: var(--theia-dropdown-background); }
+.nx-icons .nx-file-badge { align-self: center; transform: scale(1.4); margin-inline: 6px; }
+.nx-icons :focus-visible { outline: 2px solid var(--theia-focusBorder); outline-offset: 2px; }

@@ -1,6 +1,6 @@
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget } from '@theia/core/lib/browser';
-import { nexcodeThemes, themeOptions } from './nexcode-themes';
+import { applyGlass, defaultGlass, glassFields, glassStorageKey, loadGlass, nexcodeThemes, themeOptions } from './nexcode-themes';
 import { profileFields, parseWorkbenchProfile, workbenchPresets } from './workbench-profile';
 import { PreferenceScope, PreferenceService } from '@theia/core/lib/common';
 
@@ -31,7 +31,7 @@ export class SettingsWidget extends BaseWidget {
             option.textContent = label;
             theme.append(option);
         }
-        theme.value = this.preferences.get('workbench.colorTheme', 'nexcode-slate');
+        theme.value = this.preferences.get('workbench.colorTheme', 'nexcode-glass-midnight');
         this.addEventListener(theme, 'change', () => {
             void this.preferences.set('workbench.colorTheme', theme.value, PreferenceScope.User);
         });
@@ -57,7 +57,7 @@ export class SettingsWidget extends BaseWidget {
             caption.textContent = candidate.label;
             tile.append(preview, caption);
             const sync = (): void => tile.setAttribute('aria-pressed',
-                String(this.preferences.get('workbench.colorTheme', 'nexcode-slate') === candidate.id));
+                String(this.preferences.get('workbench.colorTheme', 'nexcode-glass-midnight') === candidate.id));
             sync();
             this.toDispose.push(this.preferences.onPreferenceChanged(sync));
             this.addEventListener(tile, 'click', () => {
@@ -94,7 +94,7 @@ export class SettingsWidget extends BaseWidget {
         });
         fontFamilyLabel.append(fontFamily);
         this.toDispose.push(this.preferences.onPreferenceChanged(() => {
-            theme.value = this.preferences.get('workbench.colorTheme', 'nexcode-slate');
+            theme.value = this.preferences.get('workbench.colorTheme', 'nexcode-glass-midnight');
             fontSize.value = String(this.preferences.get('editor.fontSize', 14));
             fontFamily.value = this.preferences.get('editor.fontFamily', 'JetBrains Mono');
         }));
@@ -116,9 +116,58 @@ export class SettingsWidget extends BaseWidget {
         }
         shortcuts.append(shortcutsHeading, list);
 
-        content.append(heading, gallery, themeLabel, fontLabel, fontFamilyLabel, this.buildProfiles(), shortcuts);
+        content.append(heading, gallery, themeLabel, this.buildGlass(), fontLabel, fontFamilyLabel, this.buildProfiles(), shortcuts);
         this.node.append(content);
     }
+    private buildGlass(): HTMLElement {
+        const section = document.createElement('section');
+        section.className = 'nx-glass-controls';
+        const heading = document.createElement('h3');
+        heading.textContent = 'Liquid Glass';
+        const hint = document.createElement('p');
+        hint.textContent = 'Choose Glass Midnight or Glass Dawn above. These controls are saved locally, separately from editor profiles.';
+        const status = document.createElement('p');
+        status.setAttribute('role', 'status');
+        section.append(heading, hint);
+        const settings = loadGlass();
+        const inputs = new Map<keyof typeof settings, HTMLSelectElement>();
+        const save = (): void => {
+            applyGlass(settings);
+            try {
+                localStorage.setItem(glassStorageKey, JSON.stringify(settings));
+                status.textContent = 'Glass preferences saved.';
+            } catch {
+                status.textContent = 'Local storage unavailable. Changes apply until you reload.';
+            }
+        };
+        for (const { key, label, options } of glassFields) {
+            const row = document.createElement('label');
+            row.textContent = label;
+            const select = document.createElement('select');
+            select.setAttribute('aria-label', label);
+            for (const [value, title] of options) select.append(new Option(title, value));
+            select.value = settings[key];
+            this.addEventListener(select, 'change', () => {
+                settings[key] = select.value;
+                save();
+            });
+            inputs.set(key, select);
+            row.append(select);
+            section.append(row);
+        }
+        const reset = document.createElement('button');
+        reset.type = 'button';
+        reset.className = 'theia-button secondary';
+        reset.textContent = 'Reset glass controls';
+        this.addEventListener(reset, 'click', () => {
+            Object.assign(settings, defaultGlass);
+            for (const [key, select] of inputs) select.value = settings[key];
+            save();
+        });
+        section.append(reset, status);
+        return section;
+    }
+
     private buildProfiles(): HTMLElement {
         const section = document.createElement('section');
         section.className = 'nexcode-profile-section';

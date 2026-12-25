@@ -133,6 +133,10 @@ test('benchmark desktop startup and a 5000-file workspace', { timeout: 240_000 }
         await sample('settled');
         await new Promise(resolve => setTimeout(resolve, 5000));
         await sample('idle5s');
+        await mkdir('release-evidence/desktop', { recursive: true });
+        await page.screenshot({ path: 'release-evidence/desktop/glass-workbench.png' });
+        await page.keyboard.press('Control+Shift+X');
+        await page.locator('#vsx-extensions-view-container').waitFor({ timeout: 15000 });
         report.complete = true;
     } finally {
         await mkdir('release-evidence/desktop', { recursive: true });
@@ -210,6 +214,18 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
     await commandInput.fill('Toggle NEXCODE Settings');
     await commandInput.press('Enter');
     await page.getByRole('heading', { name: 'NEXCODE Settings', exact: true }).waitFor({ timeout: 30_000 });
+    for (const mode of ['Dawn', 'Midnight']) {
+        await page.getByRole('button', { name: 'Use NEXCODE Glass ' + mode, exact: true }).click();
+        await page.waitForFunction(id => document.body.dataset.nxGlass === id, mode.toLowerCase());
+    }
+    await page.getByLabel('Glass accent', { exact: true }).selectOption('mint');
+    await page.getByLabel('Glass material', { exact: true }).selectOption('solid');
+    await page.getByLabel('Interface motion', { exact: true }).selectOption('reduced');
+    await page.locator('body[data-nx-accent="mint"][data-nx-material="solid"][data-nx-motion="reduced"]').waitFor();
+    await page.getByRole('button', { name: 'Reset glass controls' }).click();
+    assert.equal(await page.getByLabel('Glass accent', { exact: true }).inputValue(), 'blue');
+    await mkdir('release-evidence/desktop', { recursive: true });
+    await page.screenshot({ path: 'release-evidence/desktop/glass-settings.png' });
     await page.getByRole('button', { name: 'Use NEXCODE Pearl', exact: true }).click();
     await page.waitForFunction(() => {
         const raw = getComputedStyle(document.body).getPropertyValue('--theia-editor-background').trim().toLowerCase();
@@ -1471,6 +1487,14 @@ test('analyzes saved cross-file TypeScript sources through the Languages view', 
     await trust.click();
     await page.getByText('View', { exact: true }).click();
     await page.getByRole('menuitem', { name: 'Languages', exact: true }).click();
+    await page.locator('.nx-icons summary').click();
+    await page.getByLabel('Icon language').selectOption('ts');
+    await page.getByLabel('Icon label').fill('TX');
+    await page.getByRole('button', { name: 'Save icon', exact: true }).click();
+    await page.getByText('TypeScript icon saved.', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Reset icon', exact: true }).click();
+    await page.getByText('TypeScript icon reset.', { exact: true }).waitFor();
+    await page.locator('.nx-icons summary').click();
     await page.getByRole('textbox', { name: 'Source paths' }).fill('main.ts\nmodel.ts');
     await page.getByLabel('Cursor offset', { exact: true }).fill('47');
     await page.getByRole('button', { name: 'Analyze saved sources' }).click();

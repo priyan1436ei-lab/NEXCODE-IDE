@@ -26,3 +26,7 @@
     border: 1px solid var(--theia-widget-border); padding: 8px; font: inherit;
 }
 .nexcode-language-content pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 350px; overflow: auto; }
+.nx-code-locations { display:grid; gap:3px; max-height:320px; overflow:auto; }
+.nx-code-locations button { text-align:left; background:var(--theia-sideBar-background);
+    color:var(--theia-foreground); border:0; border-radius:6px; padding:8px; overflow-wrap:anywhere; cursor:pointer; }
+.nx-code-locations button:hover { background:var(--theia-list-hoverBackground); }

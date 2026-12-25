@@ -1399,8 +1399,12 @@ test('analyzes saved cross-file TypeScript sources through the Languages view', 
     await page.getByText('View', { exact: true }).click();
     await page.getByRole('menuitem', { name: 'Languages', exact: true }).click();
     await page.getByRole('textbox', { name: 'Source paths' }).fill('main.ts\nmodel.ts');
+    await page.getByLabel('Cursor offset', { exact: true }).fill('47');
     await page.getByRole('button', { name: 'Analyze saved sources' }).click();
     await page.getByText(/main\.ts:1:\d+ TS2345/).waitFor({ timeout: 30_000 });
+    await page.getByLabel('Filter code locations').fill('function total');
+    await page.getByRole('button', { name: /function total — model.ts/ }).click();
+    await page.locator('.lm-TabBar-tabLabel').filter({ hasText: 'model.ts' }).waitFor({ timeout: 30_000 });
 });
 
 test('finds matching text in workspace files', { timeout: 90_000 }, async t => {
@@ -1419,13 +1423,15 @@ test('finds matching text in workspace files', { timeout: 90_000 }, async t => {
     await trustPrompt.waitFor({ timeout: 30_000 });
     await trustPrompt.click();
 
+    await page.getByText(path.basename(workspaceDir) + ' - NEXCODE', { exact: true }).waitFor({ timeout: 30_000 });
     await page.keyboard.press('Control+Shift+F');
     const searchInput = page.locator('#search-input-field');
     await searchInput.waitFor({ timeout: 30_000 });
     // Theia's search-on-type updates its query on a debounced keyup;
     // Enter immediately after typing can submit the previous query.
-    await searchInput.fill('UNIQUE_NEXCODE_SEARCH_MARKER');
-    await searchInput.press('End');
+    await searchInput.fill('');
+    await searchInput.pressSequentially('UNIQUE_NEXCODE_SEARCH_MARKER');
+    assert.equal(await searchInput.inputValue(), 'UNIQUE_NEXCODE_SEARCH_MARKER');
     const fileResult = page.locator('.result-head .file-name').filter({ hasText: /^search-sample\.txt$/ });
     try {
         await fileResult.waitFor({ timeout: 30_000 });

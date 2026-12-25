@@ -25,3 +25,18 @@ test('rejects path traversal, duplicates, excessive bytes and invalid cursor off
         {files:[{path:'a.ts',text:''}],entry:'a.ts',offset:1},
     ]) await assert.rejects(service.analyze(request));
 });
+test('semantic references cross imports but exclude unrelated local names', async () => {
+    const text = "import { total } from './model';\nconst amount = total(2);";
+    const result = await service.analyze({files:[{path:'model.ts',text:model},{path:'main.ts',text},
+        {path:'other.ts',text:'export function total() {}'}],entry:'main.ts',offset:text.lastIndexOf('total')+1});
+    assert.ok(result.references.some(r => r.path === 'model.ts'));
+    assert.ok(result.references.some(r => r.path === 'main.ts' && r.line === 2));
+    assert.ok(!result.references.some(r => r.path === 'other.ts'));
+    assert.ok(result.symbols.some(r => r.kind === 'function' && r.path === 'model.ts' && r.name === 'total'));
+});
+test('outline limits output and reports truncated symbols', async () => {
+    const text = Array.from({length:320}, (_,i) => 'export const x'+i+' = 1;').join('\n');
+    const result = await service.analyze({files:[{path:'large.ts',text}],entry:'large.ts'});
+    assert.equal(result.symbols.length,300);
+    assert.equal(result.truncated,true);
+});

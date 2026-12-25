@@ -1,3 +1,4 @@
+import { LanguageIcons } from './language-icons';
 import { CommandRegistry } from '@theia/core/lib/common';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget, open, OpenerService } from '@theia/core/lib/browser';
@@ -12,6 +13,7 @@ export class LanguageWidget extends BaseWidget {
 
     constructor(
         @inject(CommandRegistry) commands: CommandRegistry,
+        @inject(LanguageIcons) icons: LanguageIcons,
         @inject(WorkspaceService) private readonly workspace: WorkspaceService,
         @inject(FileService) private readonly fileService: FileService,
         @inject(OpenerService) private readonly opener: OpenerService,
@@ -173,7 +175,7 @@ export class LanguageWidget extends BaseWidget {
         const check = document.createElement('button');
         check.textContent = 'Check open JS/TS editors in Problems';
         check.onclick = () => { void commands.executeCommand('nexcode.checkOpenEditors'); };
-        content.append(heading, note, check, analyzer, table);
+        content.append(heading, note, icons.controls(), check, analyzer, table);
         this.node.append(content);
     }
 }

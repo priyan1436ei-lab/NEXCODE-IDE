@@ -168,3 +168,115 @@ body.nexcode-native-style {
         gap: 5px;
     }
 }
+
+/* Keep the code and terminal opaque. Only the welcome panel and command picker
+   need backdrop sampling. Static chrome uses bounded highlights instead. */
+body[data-nx-glass] {
+    --nx-accent: #91c9ff;
+    --nx-ambient: #9a88ff;
+    --nx-weight: 81%;
+    --nx-frost: blur(14px) saturate(135%);
+    --nx-pane: color-mix(in srgb, var(--theia-sideBar-background) var(--nx-weight), transparent);
+    --nx-rim: color-mix(in srgb, var(--theia-foreground) 17%, transparent);
+    --nx-glint: linear-gradient(125deg, #ffffff17, transparent 35%, var(--nx-tint));
+    --nx-tint: color-mix(in srgb, var(--nx-accent) 9%, transparent);
+    --nx-chrome: var(--nx-glint), var(--theia-sideBar-background);
+    --theia-focusBorder: var(--nx-accent);
+    --theia-button-background: var(--nx-accent);
+    --theia-button-hoverBackground: color-mix(in srgb, var(--nx-accent) 88%, var(--theia-foreground));
+    --theia-textLink-foreground: var(--nx-accent);
+    --theia-tab-activeBorderTop: var(--nx-accent);
+    --theia-activityBar-foreground: var(--nx-accent);
+    --theia-activityBar-activeBorder: var(--nx-accent);
+    --theia-list-activeSelectionBackground: color-mix(in srgb, var(--nx-accent) 20%, var(--theia-sideBar-background));
+    accent-color: var(--nx-accent);
+}
+body[data-nx-glass="midnight"] { color-scheme: dark; }
+body[data-nx-glass="dawn"] { color-scheme: light; --nx-accent: #0758b4; --nx-ambient: #c594ff; }
+body[data-nx-glass="midnight"][data-nx-accent="violet"] { --nx-accent: #c9b3ff; }
+body[data-nx-glass="midnight"][data-nx-accent="mint"] { --nx-accent: #75e2c4; }
+body[data-nx-glass="midnight"][data-nx-accent="amber"] { --nx-accent: #ffca81; }
+body[data-nx-glass="dawn"][data-nx-accent="violet"] { --nx-accent: #6535b5; }
+body[data-nx-glass="dawn"][data-nx-accent="mint"] { --nx-accent: #04654d; }
+body[data-nx-glass="dawn"][data-nx-accent="amber"] { --nx-accent: #90450b; }
+body[data-nx-glass][data-nx-material="clear"] { --nx-weight: 65%; --nx-frost: blur(7px); }
+body[data-nx-glass][data-nx-material="solid"] { --nx-weight: 100%; --nx-frost: none; --nx-glint: none; }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+    body[data-nx-glass][data-nx-material] { --nx-weight: 100%; --nx-frost: none; --nx-glint: none; }
+}
+[data-nx-glass] #nexcode-workspace-bar,
+[data-nx-glass] #theia-top-panel,
+[data-nx-glass] #theia-statusBar,
+[data-nx-glass] .theia-app-sidebar-container,
+[data-nx-glass] #theia-main-content-panel .lm-TabBar {
+    background: var(--nx-chrome);
+    box-shadow: inset 0 1px var(--nx-rim);
+}
+[data-nx-glass] #nexcode-workspace-bar .nx-command-search {
+    border-radius: 999px;
+    border-color: var(--nx-rim);
+    background: var(--nx-glint), var(--theia-input-background);
+    box-shadow: inset 0 1px #ffffff21, 0 2px 6px #0000000d;
+    white-space: nowrap;
+}
+[data-nx-glass] #nexcode-workspace-bar button:hover,
+[data-nx-glass] .nx-project:hover {
+    color: var(--nx-accent);
+    border-color: var(--nx-rim);
+    background: var(--nx-tint);
+}
+[data-nx-glass] .nexcode-welcome-widget {
+    background:
+        radial-gradient(ellipse at 12% 15%, color-mix(in srgb, var(--nx-accent) 29%, transparent), transparent 54%),
+        radial-gradient(ellipse at 89% 92%, color-mix(in srgb, var(--nx-ambient) 24%, transparent), transparent 53%),
+        var(--theia-editor-background);
+}
+[data-nx-glass] .nexcode-welcome-widget main.nexcode-welcome-content,
+[data-nx-glass] .quick-input-widget {
+    background: var(--nx-glint), var(--nx-pane);
+    backdrop-filter: var(--nx-frost);
+    border-color: var(--nx-rim);
+    box-shadow: inset 0 1px #ffffff30, 0 18px 46px #0002, 0 3px 12px #0001;
+}
+[data-nx-glass] .nx-start { background: var(--nx-tint); }
+[data-nx-glass] .nx-start h1::before {
+    box-shadow: inset 0 1px 3px #fff9, 0 8px 20px var(--nx-tint);
+}
+[data-nx-glass] :is(.nx-glass-controls, .nexcode-theme-gallery button, .lm-Menu, .dialogBlock) {
+    background-image: var(--nx-glint);
+    background-color: var(--theia-sideBar-background);
+    border-radius: 14px;
+    border-color: var(--nx-rim);
+    box-shadow: inset 0 1px #ffffff1f, 0 3px 10px #0000000c;
+}
+[data-nx-glass] .nexcode-theme-gallery button[aria-pressed="true"] {
+    border-color: var(--nx-accent);
+    background-color: var(--theia-list-activeSelectionBackground);
+}
+[data-nx-glass] main[class^="nexcode-"] :is(button, input, select, textarea) {
+    border-radius: 9px;
+}
+[data-nx-glass] main[class^="nexcode-"] .theia-button { box-shadow: inset 0 1px #ffffff32, 0 2px 4px #0001; }
+[data-nx-glass] :is(button, input, select, textarea):focus-visible {
+    outline: 2px solid var(--nx-accent);
+    outline-offset: 2px;
+}
+@keyframes nx-reveal {
+    from { opacity: .65; transform: translateY(5px) scale(.993); }
+    to { opacity: 1; transform: none; }
+}
+@keyframes nx-pick {
+    from { opacity: .7; }
+    to { opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    [data-nx-glass][data-nx-motion="system"] .nexcode-welcome-content { animation: nx-reveal 220ms ease-out; }
+    [data-nx-glass][data-nx-motion="system"] :is(.quick-input-widget, .lm-Menu) { animation: nx-pick 95ms ease-out; }
+    [data-nx-glass][data-nx-motion="system"] :is(#nexcode-workspace-bar button, .nexcode-theme-gallery button, .nexcode-welcome-actions button) {
+        transition: transform 140ms ease-out;
+    }
+    [data-nx-glass][data-nx-motion="system"] .nexcode-theme-gallery button:hover { transform: translateY(-2px); }
+    [data-nx-glass][data-nx-motion="system"] :is(#nexcode-workspace-bar button, .nexcode-welcome-actions button):active {
+        transform: scale(.96);
+    }
+}

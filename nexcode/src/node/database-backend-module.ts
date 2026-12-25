@@ -20,7 +20,11 @@ import { workspaceEditServicePath } from '../common/workspace-edit-service';
 import { languageAnalysisPath } from '../common/language-analysis';
 import { LanguageAnalysisImpl } from './language-analysis';
 
-export default new ContainerModule(bind => {
+import { SearchInWorkspaceServer } from '@theia/search-in-workspace/lib/common/search-in-workspace-interface';
+import { NexcodeSearchServer } from './rust-search';
+
+export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
+    rebind(SearchInWorkspaceServer).to(NexcodeSearchServer).inTransientScope();
     bind(SecurityAuditTrail).toSelf().inSingletonScope();
     // Expose a read-only facade so a renderer cannot manufacture audit records.
     bind(ConnectionHandler).toDynamicValue(ctx => new RpcConnectionHandler(securityAuditPath, () => ({

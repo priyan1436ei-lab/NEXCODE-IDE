@@ -63,6 +63,18 @@ function makeTheme(id: string, label: string, uiTheme: 'vs' | 'vs-dark', p: Pale
     };
 }
 export const nexcodeThemes = [
+    makeTheme('nexcode-glass-midnight', 'NEXCODE Glass Midnight', 'vs-dark', {
+        ...slate, surface: '#111622', panel: '#1A2233', elevated: '#242F43', foreground: '#EDF3FF',
+        muted: '#B4C3DD', border: '#394764', accent: '#91C9FF', selection: '#30476A',
+        button: '#91C9FF', buttonText: '#0B233D',
+        syntax: ['#C8AEFF', '#90E1CB', '#8BD3FF', '#F7C788', '#95A5BF']
+    }),
+    makeTheme('nexcode-glass-dawn', 'NEXCODE Glass Dawn', 'vs', {
+        ...pearl, surface: '#FBFCFF', panel: '#EDF2FB', elevated: '#FFFFFF', foreground: '#15233D',
+        muted: '#495D7A', border: '#BECFE3', accent: '#0758B4', selection: '#D6E7FF',
+        button: '#0758B4', buttonText: '#FFFFFF',
+        syntax: ['#7934A9', '#146249', '#0757A9', '#944715', '#526481']
+    }),
     makeTheme('nexcode-slate', 'NEXCODE Slate', 'vs-dark', slate),
     makeTheme('nexcode-pearl', 'NEXCODE Pearl', 'vs', pearl)
 ];
@@ -72,3 +84,30 @@ export const themeOptions = [
     { id: 'theia-light', label: 'Light' },
     { id: 'hc-theia', label: 'High Contrast' }
 ];
+
+export const glassStorageKey = 'nexcode.appearance.glass.v1';
+export const glassFields = [
+    { key: 'accent', label: 'Glass accent', options: [
+        ['blue', 'Ocean blue'], ['violet', 'Iris violet'], ['mint', 'Sea mint'], ['amber', 'Sunset amber']
+    ] },
+    { key: 'material', label: 'Glass material', options: [
+        ['frosted', 'Frosted'], ['clear', 'Clear'], ['solid', 'Solid · no blur']
+    ] },
+    { key: 'motion', label: 'Interface motion', options: [
+        ['system', 'Follow system'], ['reduced', 'Reduced']
+    ] }
+] as const;
+export const defaultGlass = { accent: 'blue', material: 'frosted', motion: 'system' };
+export function loadGlass(): typeof defaultGlass {
+    const settings = { ...defaultGlass };
+    try {
+        const saved = JSON.parse(localStorage.getItem(glassStorageKey) || '{}');
+        for (const { key, options } of glassFields) {
+            if (options.some(([value]) => value === saved?.[key])) settings[key] = saved[key];
+        }
+    } catch { /* An invalid or unavailable local store falls back to the defaults. */ }
+    return settings;
+}
+export function applyGlass({ accent, material, motion }: typeof defaultGlass): void {
+    Object.assign(document.body.dataset, { nxAccent: accent, nxMaterial: material, nxMotion: motion });
+}

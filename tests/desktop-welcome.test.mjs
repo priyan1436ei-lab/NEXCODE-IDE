@@ -120,6 +120,8 @@ test('benchmark desktop startup and a 5000-file workspace', { timeout: 240_000 }
         await file.dblclick();
         await page.locator('.monaco-editor .view-lines').filter({ hasText: '42' }).first().waitFor({ timeout: 30000 });
         report.openToRenderedCodeMs = Math.round(performance.now() - editing);
+        await page.locator('[data-mode-id="typescript"]').first().waitFor({ timeout: 10000 });
+        assert.equal(await page.locator('[id="shell-tab-nexcode.settings"]').count(), 0);
         await sample('editor');
         await page.keyboard.press('Control+Shift+F');
         const input = page.locator('#search-input-field');

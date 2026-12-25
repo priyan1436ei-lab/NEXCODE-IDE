@@ -94,6 +94,8 @@ On Windows, run `npm ci`, `npm run test:fixture`, `npm run verify:fixture`, then
 
 ## Glass workbench and language tools
 
+On a fresh layout, open tools from View as needed. The editor bundles 89 Monaco basic syntax IDs (including variants), plus JSON and JSONC token coloring. Syntax highlighting does not provision language servers, runtimes or debuggers.
+
 - New profiles use Glass Midnight. Use **Toggle NEXCODE Settings** in the command palette to choose Glass Dawn, four accent colors, three material levels or reduced motion. Use Solid to remove glass blur. Existing theme preferences take precedence.
 - **View → Languages → File icons** edits a language badge and color. Reset restores the bundled style. The 69 groups cover 144 suffixes. A badge does not indicate a language server is running.
 - **Ctrl+Shift+X** opens Open VSX. Search for a language, check the publisher and compatibility, and review the install dialog. Package installation defaults to Deny. Set it to Ask in Permissions before installing. Network permission is required for this install flow. Catalog queries may contact Open VSX independently. Installed extensions can execute code as your user. UI confirmation is not OS isolation. Some tools require a separate SDK, language server or debugger. No external language packs are silently installed.

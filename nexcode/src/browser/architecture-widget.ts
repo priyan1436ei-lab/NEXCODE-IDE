@@ -5,6 +5,7 @@ import { FileService } from '@theia/filesystem/lib/browser/file-service';
 import { FileStat } from '@theia/filesystem/lib/common/files';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
 import { parseRequirementsManifest, Requirement } from './requirements-manifest';
+import { relativeImports, resolveRelativeImport } from './import-analysis';
 
 interface ArchitectureNode {
     id: string;
@@ -185,7 +186,9 @@ export class ArchitectureWidget extends BaseWidget {
         };
         const omittedModules = new Set<string>();
         const omittedEdges = new Set<string>();
-        for (const [filePath, owners] of fileEntries.slice(0, MAX_ANALYZED_FILES)) {
+        const queued = new Set(fileEntries.map(([path]) => path));
+        for (let index = 0; index < fileEntries.length && index < MAX_ANALYZED_FILES; index++) {
+            const [filePath, owners] = fileEntries[index];
             const fileUri = root.resource.resolve(filePath);
             if (!await this.fileService.exists(fileUri)) {
                 coverage.missingFiles++;
@@ -196,7 +199,7 @@ export class ArchitectureWidget extends BaseWidget {
                 acceptTextOnly: true
             })).value;
             coverage.analyzedFiles++;
-            const imports = relativeImports(source);
+            const imports = relativeImports(source, filePath);
             coverage.relativeImportsFound += imports.length;
             coverage.importLimitOmissions += Math.max(0, imports.length - MAX_IMPORTS_PER_FILE);
             for (const specifier of imports.slice(0, MAX_IMPORTS_PER_FILE)) {
@@ -215,6 +218,10 @@ export class ArchitectureWidget extends BaseWidget {
                     addNode({ id: importedId, label: importedPath, kind: 'source', filePath: importedPath });
                     inferredModules++;
                 }
+                if (!queued.has(importedPath)) {
+                    queued.add(importedPath);
+                    fileEntries.push([importedPath, new Set([importedId])]);
+                }
                 for (const ownerId of owners) {
                     if (ownerId === importedId) {
                         continue;
@@ -232,6 +239,7 @@ export class ArchitectureWidget extends BaseWidget {
                 }
             }
         }
+        coverage.fileLimitOmissions = Math.max(0, fileEntries.length - MAX_ANALYZED_FILES);
         coverage.moduleLimitOmissions = omittedModules.size;
         coverage.edgeLimitOmissions = omittedEdges.size;
         return { root, nodes, edges, coverage };
@@ -265,13 +273,13 @@ export class ArchitectureWidget extends BaseWidget {
         heading.textContent = '2D Requirement, Evidence & Source Topology';
         const note = document.createElement('p');
         note.className = 'nexcode-architecture-note';
-        note.textContent = `Requirements come from the manifest. Best-effort relative imports are inferred from up to ${MAX_ANALYZED_FILES} declared files, reading at most ${Math.round(MAX_SOURCE_BYTES / 1024)} KiB per file; unresolved and non-relative imports are omitted.`;
+        note.textContent = `Requirements come from the manifest. TypeScript/JavaScript syntax is scanned for relative imports in up to ${MAX_ANALYZED_FILES} linked and transitively discovered files, reading at most ${Math.round(MAX_SOURCE_BYTES / 1024)} KiB per file; unresolved and non-relative imports are omitted; require calls are heuristic, not proven runtime dependencies.`;
         this.content.append(heading, note);
 
         for (const project of projects) {
             const coverage = document.createElement('p');
             coverage.className = 'nexcode-architecture-note';
-            coverage.textContent = `Coverage: analyzed ${project.coverage.analyzedFiles}/${project.coverage.declaredFiles} linked files; `
+            coverage.textContent = `Coverage: analyzed ${project.coverage.analyzedFiles} files from ${project.coverage.declaredFiles} declared files; `
                 + `${project.coverage.missingFiles} missing and ${project.coverage.fileLimitOmissions} beyond the file limit. `
                 + `Resolved ${project.coverage.relativeImportsResolved}/${project.coverage.relativeImportsFound} relative imports; `
                 + `${project.coverage.relativeImportsUnresolved} unresolved and ${project.coverage.importLimitOmissions} beyond the per-file import limit. `
@@ -376,50 +384,4 @@ export class ArchitectureWidget extends BaseWidget {
         status.textContent = message;
         this.content.append(status);
     }
-}
-
-function relativeImports(content: string): string[] {
-    const specifiers = new Set<string>();
-    const patterns = [
-        /\bimport\s+(?:[^'"]*?\s+from\s*)?['"]([^'"]+)['"]/g,
-        /\bexport\s+[^'"]*?\s+from\s*['"]([^'"]+)['"]/g,
-        /\b(?:import|require)\s*\(\s*['"]([^'"]+)['"]\s*\)/g
-    ];
-    for (const pattern of patterns) {
-        for (const match of content.matchAll(pattern)) {
-            const specifier = match[1];
-            if (specifier.startsWith('.')) {
-                specifiers.add(specifier);
-            }
-        }
-    }
-    return [...specifiers];
-}
-
-function resolveRelativeImport(fromFile: string, specifier: string): string | undefined {
-    if (specifier.includes('\\')) {
-        return undefined;
-    }
-    const segments = fromFile.split('/');
-    segments.pop();
-    for (const segment of specifier.split('/')) {
-        if (!segment || segment === '.') {
-            continue;
-        }
-        if (segment === '..') {
-            if (segments.length === 0) {
-                return undefined;
-            }
-            segments.pop();
-            continue;
-        }
-        if (segment.includes(':')) {
-            return undefined;
-        }
-        segments.push(segment);
-    }
-    if (segments.length === 0 || segments.some(segment => ['.git', '.nexcode', 'node_modules'].includes(segment))) {
-        return undefined;
-    }
-    return segments.join('/');
 }

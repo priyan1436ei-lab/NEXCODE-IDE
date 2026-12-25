@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -23,6 +23,7 @@ test('runs declared Node selectors and saves hash-linked execution evidence', as
     assert.equal(report.exitCode, 0);
     assert.equal(report.tests.length, 4);
     assert.equal(report.commands.length, 4);
+    assert.equal(report.environment.platform, process.platform);
     assert.ok(report.fileSha256['src/attendance-register.js']);
     assert.ok(report.fileSha256['test/attendance.test.js']);
     assert.ok(report.tests.every(entry => entry.outcome === 'passed' && entry.durationMs > 0));
@@ -88,4 +89,34 @@ test('cancels the active test process without writing success-shaped evidence', 
     await assert.rejects(run, /Declared test run cancelled/);
     await assert.rejects(readFile(path.join(workspace, '.nexcode/evidence.json')), { code: 'ENOENT' });
     assert.equal(await service.cancelRun('cancel-test-run'), false);
+});
+
+test('retiring old evidence blocks stale verification after cancellation and nonzero exit is never a pass', async t => {
+    const parentDir = await mkdtemp(path.join(os.tmpdir(), 'nexcode-run-regress-'));
+    t.after(() => rm(parentDir, { recursive: true, force: true }));
+    const workspace = path.join(parentDir, 'attendance');
+    await cp(path.resolve('tests/fixtures/attendance'), workspace, { recursive: true });
+    const manifestPath = path.join(workspace, '.nexcode/requirements.json');
+    const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+    manifest.requirements = [{
+        id: 'REQ-EXIT', statement: 'Run succeeds only with a zero exit.',
+        acceptanceCriteria: ['Exit must be zero.'], sourceFiles: [],
+        tests: ['test/exit.test.js#selected']
+    }];
+    await writeFile(manifestPath, JSON.stringify(manifest));
+    const file = path.join(workspace, 'test/exit.test.js');
+    await writeFile(file, "import test from 'node:test'; test('selected', () => {}); process.exitCode = 1;");
+    const service = new TestExecutionServiceImpl();
+    const failed = await service.runDeclaredTests(workspace);
+    assert.equal(failed.exitCode, 1);
+    assert.equal(failed.passed, 0);
+    await writeFile(file, "import test from 'node:test'; test('selected', async () => new Promise(r => setTimeout(r, 30000)));");
+    const run = service.runDeclaredTests(workspace, 'retire-old');
+    await new Promise(resolve => setTimeout(resolve, 200));
+    await assert.rejects(service.runDeclaredTests(workspace, 'another'), /already active/);
+    assert.equal(await service.cancelRun('retire-old'), true);
+    await assert.rejects(run, /cancelled/);
+    await assert.rejects(readFile(path.join(workspace, '.nexcode/evidence.json')), { code: 'ENOENT' });
+    const archived = await readdir(path.join(workspace, '.nexcode/evidence-history'));
+    assert.ok(archived.length >= 1);
 });

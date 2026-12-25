@@ -13,6 +13,7 @@ export interface RealityResult {
     };
     exitCode: number;
     durationMs: number;
+    testSha256?: string;
     stdout: string;
     stderr: string;
 }
@@ -24,6 +25,7 @@ export interface RealityWorktree {
 
 export interface ParallelService {
     createRealities(workspacePath: string, names: string[], testFile: string): Promise<RealityResult[]>;
+    compareRealities(workspacePath: string, realityPaths: string[], testFile: string): Promise<RealityResult[]>;
     listRealities(workspacePath: string): Promise<RealityWorktree[]>;
     removeReality(workspacePath: string, realityPath: string): Promise<void>;
 }

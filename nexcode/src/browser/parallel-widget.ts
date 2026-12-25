@@ -53,7 +53,9 @@ export class ParallelWidget extends BaseWidget {
         const manageHeading = document.createElement('h3');
         manageHeading.textContent = 'Retained realities';
         const realitySelect = document.createElement('select');
-        realitySelect.setAttribute('aria-label', 'Reality worktree to remove');
+        realitySelect.setAttribute('aria-label', 'Retained reality worktrees');
+        realitySelect.multiple = true;
+        realitySelect.size = 5;
         const manageActions = document.createElement('div');
         manageActions.className = 'nexcode-parallel-actions';
         const refresh = document.createElement('button');
@@ -65,7 +67,11 @@ export class ParallelWidget extends BaseWidget {
         remove.type = 'button';
         remove.textContent = 'Remove Selected';
         remove.disabled = true;
-        manageActions.append(refresh, remove);
+        const compare = document.createElement('button');
+        compare.className = 'theia-button';
+        compare.type = 'button';
+        compare.textContent = 'Compare Selected';
+        manageActions.append(refresh, compare, remove);
         const manageStatus = document.createElement('p');
         manageStatus.className = 'nexcode-parallel-status';
         manageStatus.setAttribute('role', 'status');
@@ -80,6 +86,33 @@ export class ParallelWidget extends BaseWidget {
         });
         this.addEventListener(refresh, 'click', () => {
             void this.refreshRealities(realitySelect, remove, manageStatus);
+        });
+        this.addEventListener(compare, 'click', async () => {
+            const paths = Array.from(realitySelect.selectedOptions, option => option.value);
+            if (paths.length < 2 || paths.length > 5) {
+                manageStatus.textContent = 'Select two to five worktrees to compare.';
+                return;
+            }
+            if (this.permissions.get('shell') === 'deny' || !window.confirm('Run the shared test against these trusted, edited alternatives? Worktrees are not security sandboxes.')) {
+                manageStatus.textContent = 'Comparison blocked or cancelled.';
+                return;
+            }
+            compare.disabled = true;
+            try {
+                await this.workspaceService.ready;
+                const roots = await this.workspaceService.roots;
+                if (!roots.length) {
+                    throw new Error('Open a Git workspace first.');
+                }
+                const comparisons = await this.parallel.compareRealities(roots[0].resource.path.fsPath(), paths, testFile.value);
+                this.renderResults(comparisons, results);
+                const comparable = comparisons.every(result => result.testSha256 && result.testSha256 === comparisons[0].testSha256);
+                manageStatus.textContent = comparable ? 'Compared retained alternatives using matching test-file hashes.' : 'Results are not directly comparable: test inputs differ or could not be hashed.';
+            } catch (error) {
+                manageStatus.textContent = 'Comparison failed: ' + String(error);
+            } finally {
+                compare.disabled = false;
+            }
         });
         this.addEventListener(remove, 'click', () => {
             void this.removeReality(realitySelect, remove, manageStatus);
@@ -148,8 +181,12 @@ export class ParallelWidget extends BaseWidget {
 
     private async removeReality(select: HTMLSelectElement, remove: HTMLButtonElement, status: HTMLElement): Promise<void> {
         const realityPath = select.value;
-        if (!realityPath) {
+        if (!realityPath || select.selectedOptions.length !== 1) {
             status.textContent = 'Select a reality worktree first.';
+            return;
+        }
+        if (this.permissions.get('delete') === 'deny') {
+            status.textContent = 'Deletion is denied by the Permission Dashboard.';
             return;
         }
         if (!window.confirm(`Remove this worktree and its files?\n${realityPath}\nGit will refuse if it contains uncommitted changes.`)) {
@@ -193,7 +230,9 @@ export class ParallelWidget extends BaseWidget {
             provenance.textContent = `Commit ${result.revision.slice(0, 12)} • ${result.command.join(' ')}`;
             const output = document.createElement('pre');
             output.textContent = result.stdout || result.stderr || 'No process output.';
-            card.append(title, details, provenance, output);
+            const hash = document.createElement('p');
+            hash.textContent = 'Test SHA-256: ' + (result.testSha256 ?? 'Unavailable');
+            card.append(title, details, provenance, hash, output);
             container.append(card);
         }
     }

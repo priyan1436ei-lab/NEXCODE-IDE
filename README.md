@@ -53,3 +53,7 @@ npm run test:desktop
 npm run build:electron
 npm run start:electron
 ```
+
+## Latest engineering milestone
+
+See [2026-12-25 validation](docs/VALIDATION-2026-12-25.md) for the latest source changes, 77 passing fixture/service tests, environment limitations and release blockers. Windows v1.0 is not qualified.

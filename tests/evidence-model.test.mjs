@@ -99,3 +99,9 @@ test('rejects malformed evidence hashes', () => {
         /required run metadata/
     );
 });
+
+test('rejects duplicate test selectors and reversed timestamps', () => {
+    const evidence = createEvidence();
+    assert.throws(() => parseEvidenceReport(JSON.stringify({ ...evidence, tests: [...evidence.tests, ...evidence.tests] })), /duplicate test selectors/);
+    assert.throws(() => parseEvidenceReport(JSON.stringify({ ...evidence, finishedAt: '2020-01-01T00:00:00Z' })), /timestamps/);
+});

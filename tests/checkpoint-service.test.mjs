@@ -33,3 +33,38 @@ test('does not copy symbolic links into checkpoints', async t => {
     assert.equal(entries.includes('linked-dir'), false);
     assert.equal(await readFile(path.join(workspace, 'outside-dir/outside.txt'), 'utf8'), 'outside');
 });
+
+test('skips nested links and refuses overwritten or symlink-backed checkpoints', async t => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'nexcode-checkpoint-nested-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const workspace = path.join(root, 'workspace');
+    const outside = path.join(root, 'outside');
+    await mkdir(path.join(workspace, 'src'), { recursive: true });
+    await mkdir(outside);
+    await writeFile(path.join(outside, 'secret.txt'), 'must stay outside');
+    await symlink(outside, path.join(workspace, 'src/linked'), 'junction');
+    const service = new CheckpointServiceImpl();
+    const checkpoint = await service.createCheckpoint(workspace, 'first');
+    assert.deepEqual(await readdir(path.join(checkpoint.path, 'src')), []);
+    await assert.rejects(service.createCheckpoint(workspace, 'first'), /already exists/);
+    await symlink(outside, path.join(checkpoint.path, 'src/forged'), 'junction');
+    await assert.rejects(service.restoreCheckpoint(workspace, 'first'), /Unsafe symbolic link/);
+    assert.equal(await readFile(path.join(outside, 'secret.txt'), 'utf8'), 'must stay outside');
+});
+
+test('preflight refuses restoring through an existing junction', async t => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'nexcode-checkpoint-destination-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const workspace = path.join(root, 'workspace');
+    const outside = path.join(root, 'outside');
+    await mkdir(path.join(workspace, 'src'), { recursive: true });
+    await mkdir(outside);
+    await writeFile(path.join(workspace, 'src/app.txt'), 'original');
+    await writeFile(path.join(outside, 'app.txt'), 'outside');
+    const service = new CheckpointServiceImpl();
+    await service.createCheckpoint(workspace, 'before');
+    await rm(path.join(workspace, 'src'), { recursive: true });
+    await symlink(outside, path.join(workspace, 'src'), 'junction');
+    await assert.rejects(service.restoreCheckpoint(workspace, 'before'), /Unsafe checkpoint restore destination/);
+    assert.equal(await readFile(path.join(outside, 'app.txt'), 'utf8'), 'outside');
+});

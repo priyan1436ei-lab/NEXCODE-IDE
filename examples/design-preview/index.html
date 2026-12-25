@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NEXCODE component preview sample</title>
+<style>
+body{background:#f4f6fa;color:#192b42;font:16px system-ui;margin:0;padding:32px}
+main{max-width:520px;margin:0 auto;background:white;padding:28px;border:1px solid #dbe2ec;border-radius:12px}
+button{background:#185ed1;color:white;border:0;padding:12px 18px;border-radius:6px;font:inherit}
+button:focus-visible{outline:3px solid #113d7d;outline-offset:4px}
+</style>
+<main data-nexcode-source="examples/design-preview/index.html">
+  <h1 data-nexcode-source="examples/design-preview/index.html">Project overview</h1>
+  <p>Select the button or heading in the Design Studio preview.</p>
+  <button data-nexcode-source="examples/design-preview/index.html">Create project</button>
+</main>
+<script>
+// Opt-in demo. Sends bounded display metadata, never credentials or app state.
+document.addEventListener('click', event => {
+  const element = event.target.closest('[data-nexcode-source]');
+  if (element && parent !== window) {
+    parent.postMessage({
+      type: 'nexcode:component-selected',
+      tag: element.tagName.toLowerCase(),
+      label: (element.getAttribute('aria-label') || element.textContent || '').trim().slice(0,240),
+      sourceHint: element.dataset.nexcodeSource
+    }, '*');
+  }
+});
+</script>
+</html>

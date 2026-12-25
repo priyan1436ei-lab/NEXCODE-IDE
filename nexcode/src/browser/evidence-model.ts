@@ -12,6 +12,8 @@ export interface EvidenceReport {
     command: string[];
     commands?: string[][];
     nodeVersion: string;
+    environment?: { platform: string; architecture: string };
+    revision?: string;
     startedAt: string;
     finishedAt: string;
     exitCode: number;
@@ -60,7 +62,7 @@ export function parseEvidenceReport(content: string): EvidenceReport {
         || !Array.isArray(value.tests)) {
         throw new Error('Evidence report is missing required run metadata.');
     }
-    const fileSha256: Record<string, string> = {};
+    const fileSha256: Record<string, string> = Object.create(null);
     for (const [file, hash] of Object.entries(value.fileSha256)) {
         if (!isSha256(hash)) {
             throw new Error(`Evidence report contains an invalid file hash for ${file}.`);
@@ -68,6 +70,18 @@ export function parseEvidenceReport(content: string): EvidenceReport {
         fileSha256[file] = hash;
     }
 
+    if (!Number.isFinite(Date.parse(value.startedAt)) || !Number.isFinite(Date.parse(value.finishedAt))
+        || Date.parse(value.finishedAt) < Date.parse(value.startedAt)) {
+        throw new Error('Evidence report timestamps are invalid.');
+    }
+    if (value.revision !== undefined && (typeof value.revision !== 'string' || !/^[a-f0-9]{40,64}$/.test(value.revision))) {
+        throw new Error('Evidence report revision is invalid.');
+    }
+    if (value.environment !== undefined && (!isRecord(value.environment)
+        || typeof value.environment.platform !== 'string' || typeof value.environment.architecture !== 'string')) {
+        throw new Error('Evidence report environment is invalid.');
+    }
+    const seen = new Set<string>();
     const tests = value.tests.map((entry, index): EvidenceTestResult => {
         if (!isRecord(entry)
             || typeof entry.selector !== 'string'
@@ -77,6 +91,10 @@ export function parseEvidenceReport(content: string): EvidenceReport {
             || entry.durationMs < 0) {
             throw new Error(`Evidence report tests[${index}] is invalid.`);
         }
+        if (seen.has(entry.selector)) {
+            throw new Error('Evidence report contains duplicate test selectors.');
+        }
+        seen.add(entry.selector);
         return {
             selector: entry.selector,
             outcome: entry.outcome,
@@ -90,6 +108,8 @@ export function parseEvidenceReport(content: string): EvidenceReport {
         command: value.command,
         ...(value.commands === undefined ? {} : { commands: value.commands }),
         nodeVersion: value.nodeVersion,
+        ...(value.revision === undefined ? {} : { revision: value.revision as string }),
+        ...(value.environment === undefined ? {} : { environment: value.environment as EvidenceReport['environment'] }),
         startedAt: value.startedAt,
         finishedAt: value.finishedAt,
         exitCode: value.exitCode,

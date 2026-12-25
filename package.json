@@ -13,7 +13,7 @@
     "postinstall": "theia check:theia-version",
     "start:electron": "npm --prefix electron-app start",
     "test:desktop": "npm run prepare --workspace=nexcode && npm run build:electron && node --test tests/desktop-welcome.test.mjs",
-    "test:fixture": "node --test tests/fixtures/attendance/test/attendance.test.js tests/requirements-manifest.test.mjs tests/evidence-model.test.mjs tests/test-execution-service.test.mjs tests/project-name.test.mjs tests/database-service.test.mjs tests/parallel-service.test.mjs tests/ai-provider-client.test.mjs tests/release-config.test.mjs tests/language-provider.test.mjs tests/checkpoint-service.test.mjs tests/security-service.test.mjs tests/deployment-policy.test.mjs tests/release-gates.test.mjs tests/git-service.test.mjs tests/workspace-edit-service.test.mjs",
+    "test:fixture": "node --test tests/fixtures/attendance/test/attendance.test.js tests/requirements-manifest.test.mjs tests/evidence-model.test.mjs tests/test-execution-service.test.mjs tests/project-name.test.mjs tests/database-service.test.mjs tests/parallel-service.test.mjs tests/ai-provider-client.test.mjs tests/release-config.test.mjs tests/language-provider.test.mjs tests/checkpoint-service.test.mjs tests/security-service.test.mjs tests/deployment-policy.test.mjs tests/release-gates.test.mjs tests/git-service.test.mjs tests/workspace-edit-service.test.mjs tests/import-analysis.test.mjs tests/design-inspection.test.mjs tests/api-policy.test.mjs",
     "verify:fixture": "npm --prefix tests/fixtures/attendance run verify",
     "watch:electron": "npm run watch --workspaces --if-present"
   },

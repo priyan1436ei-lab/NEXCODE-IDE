@@ -38,3 +38,24 @@ test('electron-builder and node-gyp resolve a compatible tar create/extract API'
     await gypTar.extract({ cwd: path.join(dir, 'extract'), file: archive, strip: 1, filter: name => name.endsWith('fixture.txt') });
     assert.equal(await readFile(path.join(dir, 'extract', 'fixture.txt'), 'utf8'), 'synthetic tar payload');
 });
+
+test('node-gyp streamed archive input matches the native download extraction path', async t => {
+    const { createReadStream } = await import('node:fs');
+    const { Readable } = await import('node:stream');
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'nexcode-stream-tar-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const gypRequire = createRequire(require.resolve('node-gyp/package.json'));
+    const tar = gypRequire('tar');
+    assert.equal(typeof require('node-gyp')().commands.rebuild, 'function');
+    await mkdir(path.join(dir, 'package'));
+    await mkdir(path.join(dir, 'extract'));
+    await writeFile(path.join(dir, 'package', 'fixture.txt'), 'streamed payload');
+    const archive = path.join(dir, 'fixture.tar.gz');
+    await tar.create({ cwd: dir, file: archive, gzip: true }, ['package']);
+    await pipeline(createReadStream(archive), async source => {
+        // Same async iterator contract used by node-gyp 13's HTTP header extraction.
+        await tar.extract({ input: Readable.from(source).iterator({ destroyOnReturn: false }),
+            cwd: path.join(dir, 'extract'), strip: 1, filter: name => name.endsWith('fixture.txt') });
+    });
+    assert.equal(await readFile(path.join(dir, 'extract', 'fixture.txt'), 'utf8'), 'streamed payload');
+});

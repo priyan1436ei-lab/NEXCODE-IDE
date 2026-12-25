@@ -40,7 +40,7 @@ observed platform/build results and the remaining Phase 1 release gates.
 
 ## Development
 
-The Windows desktop build requires Node.js 24 or newer, Python 3, Visual Studio
+The Windows desktop build requires Node.js 24.15+ within the 24.x line, or 26+, Python 3, Visual Studio
 Build Tools with the C++ workload, and a Windows SDK. Run install/build
 commands from a Visual Studio Developer Command Prompt so native dependencies
 can find the compiler and SDK.
@@ -56,4 +56,19 @@ npm run start:electron
 
 ## Latest engineering milestone
 
-See [2026-12-25 validation](docs/VALIDATION-2026-12-25.md) for the latest source changes, 77 passing fixture/service tests, environment limitations and release blockers. Windows v1.0 is not qualified.
+See [2026-12-25 validation](docs/VALIDATION-2026-12-25.md) for the latest source changes, historical fixture/service tests, environment limitations and release blockers. Windows v1.0 is not qualified.
+
+## Workbench customization and research
+
+Open **NEXCODE Settings → Workbench profiles** to select a preset, edit
+appearance preferences, capture a portable JSON profile and explicitly apply
+it. Profiles never import commands, credentials, plugins or permissions.
+The Requirements Studio now checks the current Git revision and selected
+configuration/lockfile hashes as well as linked files and selectors. Rerun legacy
+evidence to qualify the current inputs.
+
+For the comparative IDE research, source analysis, current milestone and
+benchmark/acceptance roadmap, see [IDE research and engineering](docs/IDE-RESEARCH-AND-ENGINEERING.md).
+The production candidate build uses `npm run test:desktop:production` and
+`npm run dist:win`. An installer is not a qualified release until tested
+on clean Windows machines.

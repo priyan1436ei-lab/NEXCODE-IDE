@@ -4,10 +4,10 @@ import { MessageService } from '@theia/core/lib/common/message-service';
 import { FileService } from '@theia/filesystem/lib/browser/file-service';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
 import { FileStat } from '@theia/filesystem/lib/common/files';
-import { EvidenceReport, evaluateRequirementStatus, parseEvidenceReport, RequirementStatus } from './evidence-model';
+import { EvidenceReport, evidenceContextReason, evaluateCurrentRequirement, parseEvidenceReport, RequirementStatus } from './evidence-model';
 import { Requirement, RequirementsManifest, parseRequirementsManifest } from './requirements-manifest';
 import { PermissionService } from './permission-service';
-import { TestExecutionService, EvidenceHistory } from '../common/test-execution-service';
+import { TestExecutionService, EvidenceHistory, EvidenceContext } from '../common/test-execution-service';
 
 interface RootRequirements {
     root: FileStat;
@@ -15,6 +15,7 @@ interface RootRequirements {
     manifestSha256: string;
     fileSha256: Record<string, string>;
     evidence?: EvidenceReport;
+    context?: EvidenceContext;
     history?: EvidenceHistory;
     historyError?: string;
 }
@@ -111,6 +112,14 @@ export class RequirementsWidget extends BaseWidget {
                 }
             }
         });
+        // Git metadata may be ignored by file watchers. While the studio is
+        // visible, re-evaluate revision/configuration without disturbing forms.
+        const revisionTimer = setInterval(() => {
+            if (this.isVisible && !this.hasOpenRequirementForm() && !this.runningTestRoots.size) {
+                void this.refresh();
+            }
+        }, 10_000);
+        this.toDispose.push({ dispose: () => clearInterval(revisionTimer) });
         void this.refresh();
     }
 
@@ -154,6 +163,10 @@ export class RequirementsWidget extends BaseWidget {
                 const evidence = await this.fileService.exists(root.resource.resolve(evidencePath))
                     ? parseEvidenceReport(await readWorkspaceFile(this.fileService, root, evidencePath))
                     : undefined;
+                let context: EvidenceContext | undefined;
+                try {
+                    context = await this.testExecution.getEvidenceContext(root.resource.path.fsPath());
+                } catch { /* fail closed: no current verification */ }
                 let history: EvidenceHistory | undefined;
                 let historyError: string | undefined;
                 try {
@@ -166,7 +179,7 @@ export class RequirementsWidget extends BaseWidget {
                     manifest,
                     manifestSha256: await sha256(manifestContent),
                     fileSha256,
-                    evidence, history, historyError
+                    evidence, context, history, historyError
                 });
             }
 
@@ -260,7 +273,9 @@ export class RequirementsWidget extends BaseWidget {
         const requirements = projects.flatMap(project => project.manifest.requirements.map(requirement => ({
             project,
             requirement,
-            status: this.runningTestRoots.has(project.root.resource.path.fsPath()) ? 'testing' as RequirementStatus : evaluateRequirementStatus(requirement, project.evidence, project.manifestSha256, project.fileSha256)
+            ...(this.runningTestRoots.has(project.root.resource.path.fsPath())
+                ? { status: 'testing' as RequirementStatus, reason: 'Declared tests are running.' }
+                : evaluateCurrentRequirement(requirement, project.evidence, project.manifestSha256, project.fileSha256, project.context))
         })));
         const total = requirements.length;
         const verified = requirements.filter(item => item.status === 'verified').length;
@@ -271,7 +286,7 @@ export class RequirementsWidget extends BaseWidget {
 
         const note = document.createElement('p');
         note.className = 'nexcode-requirements-note';
-        note.textContent = 'Verification requires passing linked tests and unchanged manifest/source hashes. Local reports are not signed attestations.';
+        note.textContent = 'Verification requires matching Git revision, configuration, manifest and linked source/test hashes. Local reports are not signed attestations.';
         this.content.append(summary, note);
 
         for (const project of projects) {
@@ -328,6 +343,11 @@ export class RequirementsWidget extends BaseWidget {
             });
             projectHeader.append(title, runTests, cancel, addRequirement, testRunStatus);
             section.append(projectHeader);
+            const staleReason = evidenceContextReason(project.evidence, project.context);
+            const qualification = document.createElement('p');
+            qualification.textContent = staleReason ?? (project.context?.revisionState === 'local'
+                ? 'Local evidence (non-Git folder).' : 'Evidence revision: ' + project.context?.revision?.slice(0, 12));
+            section.append(qualification);
 
             if (project.evidence) {
                 const evidence = document.createElement('div');
@@ -392,6 +412,7 @@ export class RequirementsWidget extends BaseWidget {
                 const status = document.createElement('span');
                 status.className = `nexcode-requirement-status nexcode-requirement-status-${requirementStatus}`;
                 status.textContent = this.statusLabel(requirementStatus);
+                status.title = item.reason;
                 const actions = document.createElement('div');
                 actions.className = 'nexcode-requirement-actions';
                 const edit = document.createElement('button');
@@ -413,6 +434,10 @@ export class RequirementsWidget extends BaseWidget {
                 actions.append(edit, remove);
                 cardHeader.append(identifier, status, actions);
                 card.append(cardHeader);
+                const statusReason = document.createElement('p');
+                statusReason.className = 'nexcode-requirements-note';
+                statusReason.textContent = item.reason;
+                card.append(statusReason);
 
                 const statement = document.createElement('p');
                 statement.className = 'nexcode-requirement-statement';

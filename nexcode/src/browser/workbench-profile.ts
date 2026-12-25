@@ -1,0 +1,53 @@
+// Portable, allowlisted presentation settings only. No commands, extensions,
+// permissions, providers, credentials or executable workspace configuration.
+type PreferenceValue = string | number | boolean;
+type Field = { label: string; fallback: PreferenceValue; min?: number; max?: number; choices?: readonly string[] };
+export const profileFields: Record<string, Field> = {
+    'workbench.colorTheme': { label: 'Theme', fallback: 'theia-dark', choices: ['theia-dark', 'theia-light', 'hc-theia'] },
+    'editor.fontSize': { label: 'Font size', fallback: 14, min: 10, max: 32 },
+    'editor.fontFamily': { label: 'Font family', fallback: 'JetBrains Mono' },
+    'editor.tabSize': { label: 'Tab width', fallback: 4, min: 1, max: 8 },
+    'editor.insertSpaces': { label: 'Insert spaces', fallback: true },
+    'editor.wordWrap': { label: 'Word wrap', fallback: 'off', choices: ['off', 'on', 'wordWrapColumn', 'bounded'] },
+    'editor.lineNumbers': { label: 'Line numbers', fallback: 'on', choices: ['off', 'on', 'relative', 'interval'] },
+    'editor.minimap.enabled': { label: 'Minimap', fallback: true },
+    'editor.fontLigatures': { label: 'Font ligatures', fallback: false },
+    'editor.renderWhitespace': { label: 'Whitespace markers', fallback: 'selection', choices: ['none', 'boundary', 'selection', 'trailing', 'all'] },
+    'editor.cursorStyle': { label: 'Cursor style', fallback: 'line', choices: ['line', 'block', 'underline', 'line-thin', 'block-outline', 'underline-thin'] }
+};
+export interface WorkbenchProfile {
+    schemaVersion: 1;
+    name: string;
+    preferences: Record<string, PreferenceValue>;
+}
+export function parseWorkbenchProfile(text: string): WorkbenchProfile {
+    if (text.length > 24_000) { throw new Error('Profile is too large.'); }
+    const value = JSON.parse(text);
+    if (!value || typeof value !== 'object' || Array.isArray(value)
+        || value.schemaVersion !== 1 || typeof value.name !== 'string'
+        || !value.name.trim() || value.name.length > 80
+        || Object.keys(value).some(key => !['schemaVersion', 'name', 'preferences'].includes(key))
+        || !value.preferences || typeof value.preferences !== 'object' || Array.isArray(value.preferences)) {
+        throw new Error('Invalid version 1 workbench profile.');
+    }
+    const preferences: Record<string, PreferenceValue> = {};
+    for (const [key, entry] of Object.entries(value.preferences)) {
+        const field = Object.prototype.hasOwnProperty.call(profileFields, key) ? profileFields[key] : undefined;
+        if (!field || typeof entry !== typeof field.fallback
+            || (typeof entry === 'number' && (!Number.isInteger(entry) || entry < field.min! || entry > field.max!))
+            || (typeof entry === 'string' && (!entry.trim() || entry.length > 120 || /[\u0000-\u001f]/.test(entry)
+                || (field.choices && !field.choices.includes(entry))))) {
+            throw new Error('Unsupported or invalid preference: ' + key);
+        }
+        preferences[key] = entry as PreferenceValue;
+    }
+    if (!Object.keys(preferences).length) { throw new Error('Profile contains no preferences.'); }
+    return { schemaVersion: 1, name: value.name.trim(), preferences };
+}
+const defaults = Object.fromEntries(Object.entries(profileFields).map(([key, field]) => [key, field.fallback]));
+export const workbenchPresets: WorkbenchProfile[] = [
+    { schemaVersion: 1, name: 'Balanced', preferences: { ...defaults } },
+    { schemaVersion: 1, name: 'Focus', preferences: { ...defaults, 'editor.minimap.enabled': false, 'editor.wordWrap': 'on', 'editor.fontSize': 16 } },
+    { schemaVersion: 1, name: 'Large text / contrast', preferences: { ...defaults, 'workbench.colorTheme': 'hc-theia', 'editor.fontSize': 21, 'editor.minimap.enabled': false } },
+    { schemaVersion: 1, name: 'Compact review', preferences: { ...defaults, 'editor.fontSize': 12, 'editor.lineNumbers': 'relative', 'editor.renderWhitespace': 'all' } }
+];

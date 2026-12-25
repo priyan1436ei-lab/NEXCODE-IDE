@@ -200,3 +200,15 @@ not a verified installed application.
 
 Requalification of the updated evidence journeys:
 https://github.com/priyan1436ei-lab/NEXCODE-IDE/actions/runs/51753641662
+
+
+## Advanced IDE research milestone
+
+See [IDE research and engineering](IDE-RESEARCH-AND-ENGINEERING.md) for the
+source-backed comparison, new workbench profiles, revision and configuration
+evidence, filtered child environment and candidate pipeline. Historical
+run 51753641662 completed packaging, but newer run 51754351007 failed during
+native installation because node-gyp 12's tar stream API was incompatible with
+tar 8. Node-gyp 13.2.0 now uses the correct input API; 89/89 Linux tests and
+fresh 0 high / 0 critical audit pass. Native Windows and production-app
+qualification remain pending; the old installer is not the current build.

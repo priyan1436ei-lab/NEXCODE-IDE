@@ -2,14 +2,19 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
-test('release scripts and evidence gates are declared explicitly', async () => {
-    const packageJson = JSON.parse(await readFile('package.json', 'utf8'));
-    assert.equal(typeof packageJson.scripts['test:fixture'], 'string');
-    assert.equal(typeof packageJson.scripts['test:desktop'], 'string');
-    assert.equal(typeof packageJson.scripts['dist:win'], 'string');
-
-    const validation = await readFile('docs/FOUNDATION_VALIDATION.md', 'utf8');
-    assert.match(validation, /Windows 10 compatibility \| Not tested/);
-    assert.match(validation, /Installer \/ update \/ uninstall \| Not implemented or tested/);
-    assert.match(validation, /Electron packaged-runtime security \| Not yet inspected and verified/);
+test('release gate runs production desktop smoke and checks installer artifacts', async () => {
+    const root = JSON.parse(await readFile('package.json', 'utf8'));
+    const app = JSON.parse(await readFile('electron-app/package.json', 'utf8'));
+    const workflow = await readFile('.github/workflows/windows-build.yml', 'utf8');
+    assert.match(app.version, /^\d+\.\d+\.\d+/);
+    assert.notEqual(app.version, '0.0.0');
+    assert.match(app.scripts.bundle, /--mode development/);
+    assert.match(app.scripts['bundle:production'], /--mode production/);
+    assert.match(root.scripts['dist:win'], /build:electron:production/);
+    assert.match(root.scripts['test:desktop:production'], /build:electron:production/);
+    const stages = ['npm ci', 'npm run test:fixture', 'npm run verify:fixture',
+        'npm run qualify:dependencies', 'npm run test:desktop:production', 'npm run dist:win'];
+    const positions = stages.map(stage => workflow.indexOf('run: ' + stage));
+    assert.ok(positions.every((position, index) => position >= 0 && (index === 0 || position > positions[index - 1])));
+    assert.match(workflow, /if-no-files-found: error/);
 });

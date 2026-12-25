@@ -1,3 +1,4 @@
+import { EvidenceContext } from '../common/test-execution-service';
 import { Requirement } from './requirements-manifest';
 
 export interface EvidenceTestResult {
@@ -14,6 +15,7 @@ export interface EvidenceReport {
     nodeVersion: string;
     environment?: { platform: string; architecture: string };
     revision?: string;
+    configurationSha256?: Record<string, string>;
     startedAt: string;
     finishedAt: string;
     exitCode: number;
@@ -81,6 +83,11 @@ export function parseEvidenceReport(content: string): EvidenceReport {
         || typeof value.environment.platform !== 'string' || typeof value.environment.architecture !== 'string')) {
         throw new Error('Evidence report environment is invalid.');
     }
+    const configuration = value.configurationSha256;
+    if (configuration !== undefined && (!isRecord(configuration)
+        || !Object.values(configuration).every(isSha256))) {
+        throw new Error('Evidence configuration hashes are invalid.');
+    }
     const seen = new Set<string>();
     const tests = value.tests.map((entry, index): EvidenceTestResult => {
         if (!isRecord(entry)
@@ -109,6 +116,7 @@ export function parseEvidenceReport(content: string): EvidenceReport {
         ...(value.commands === undefined ? {} : { commands: value.commands }),
         nodeVersion: value.nodeVersion,
         ...(value.revision === undefined ? {} : { revision: value.revision as string }),
+        ...(configuration === undefined ? {} : { configurationSha256: configuration as Record<string, string> }),
         ...(value.environment === undefined ? {} : { environment: value.environment as EvidenceReport['environment'] }),
         startedAt: value.startedAt,
         finishedAt: value.finishedAt,
@@ -150,4 +158,42 @@ export function evaluateRequirementStatus(
         return 'testing';
     }
     return 'unverified';
+}
+
+// Keep legacy file-only evaluation available for historical reports, while
+// current UI must establish the workspace revision and configuration.
+export function evidenceContextReason(evidence: EvidenceReport | undefined, context: EvidenceContext | undefined): string | undefined {
+    if (!evidence) { return 'No current evidence.'; }
+    if (!context || context.revisionState === 'unavailable') { return 'Current Git revision could not be established.'; }
+    if (context.revisionState === 'git' && evidence.revision !== context.revision) {
+        return 'Evidence belongs to another Git revision or has no recorded revision.';
+    }
+    if (context.revisionState === 'local' && evidence.revision !== undefined) {
+        return 'A Git report cannot verify a non-Git workspace.';
+    }
+    const recorded = evidence.configurationSha256;
+    if (!recorded) { return 'Legacy evidence has no configuration fingerprint. Rerun tests.'; }
+    const current = context.configurationSha256;
+    if (Object.keys(recorded).length !== Object.keys(current).length
+        || Object.keys(current).some(key => recorded[key] !== current[key])) {
+        return 'Project configuration or dependency lock changed.';
+    }
+    return undefined;
+}
+
+export function evaluateCurrentRequirement(
+    requirement: Requirement, evidence: EvidenceReport | undefined,
+    manifestSha256: string, fileSha256: Record<string, string>, context: EvidenceContext | undefined
+): { status: RequirementStatus; reason: string } {
+    const contextReason = evidenceContextReason(evidence, context);
+    if (contextReason || !evidence) { return { status: 'unverified', reason: contextReason ?? 'No current evidence.' }; }
+    if (evidence.manifestSha256 !== manifestSha256) { return { status: 'unverified', reason: 'Requirements manifest changed.' }; }
+    if (!requirement.tests.length) { return { status: 'unverified', reason: 'No declared tests.' }; }
+    const files = [...requirement.sourceFiles, ...requirement.tests.map(selector => selector.slice(0, selector.lastIndexOf('#')))];
+    const changed = files.find(file => !evidence.fileSha256[file] || evidence.fileSha256[file] !== fileSha256[file]);
+    if (changed) { return { status: 'unverified', reason: 'Linked input changed or is missing: ' + changed }; }
+    const status = evaluateRequirementStatus(requirement, evidence, manifestSha256, fileSha256);
+    return { status, reason: status === 'verified' ? 'All declared selectors passed with matching recorded inputs.'
+        : status === 'failed' ? 'A declared selector failed.'
+        : 'Run failed or did not cover every declared selector.' };
 }

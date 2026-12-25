@@ -34,7 +34,7 @@ function textList(value: unknown, label: string, allowEmpty = false): string[] {
 function workspacePath(value: string, label: string): string {
     const segments = value.split('/');
     if (value.startsWith('/') || value.includes('\\') || /^[A-Za-z]:/.test(value)
-        || segments.some(segment => segment === '' || segment === '.' || segment === '..')) {
+        || segments.some(segment => segment === '' || segment === '.' || segment === '..' || /[:<>"|?*\x00-\x1f]/.test(segment) || /[. ]$/.test(segment) || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(segment))) {
         throw new Error(`${label} must be a safe workspace-relative path using forward slashes.`);
     }
     return value;

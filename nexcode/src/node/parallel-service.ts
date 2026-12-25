@@ -36,7 +36,7 @@ export class ParallelServiceImpl implements ParallelService {
             const realityPath = join(realitiesRoot, safeName);
             await execFileAsync('git', ['worktree', 'add', '--detach', realityPath, revision], { cwd: root, windowsHide: true });
 
-            results.push(await this.runReality(safeName, realityPath, revision, testRelative));
+            results.push(await this.runReality(safeName, realpathSync.native(realityPath), revision, testRelative));
         }
         return results;
     }
@@ -51,7 +51,8 @@ export class ParallelServiceImpl implements ParallelService {
         }
         const registered = await this.listRealities(root);
         const selected = realityPaths.map(path => {
-            const reality = registered.find(item => this.samePath(item.path, path));
+            const canonical = this.canonicalRegisteredPath(path);
+            const reality = registered.find(item => this.samePath(item.path, canonical));
             if (!reality) {
                 throw new Error('Only registered reality worktrees can be compared.');
             }
@@ -85,7 +86,7 @@ export class ParallelServiceImpl implements ParallelService {
                 }
             }
             const info = lstatSync(file);
-            if (!info.isFile() || info.size > 1024 * 1024 || !this.isWithin(path, realpathSync(file))) {
+            if (!info.isFile() || info.size > 1024 * 1024 || !this.isWithin(path, realpathSync.native(file))) {
                 throw new Error('Shared test must be a regular workspace file no larger than 1 MiB.');
             }
             testSha256 = createHash('sha256').update(readFileSync(file)).digest('hex');
@@ -119,19 +120,20 @@ export class ParallelServiceImpl implements ParallelService {
         if (!realitiesRoot) {
             return [];
         }
-        const output = await execFileAsync('git', ['worktree', 'list', '--porcelain'], { cwd: root, windowsHide: true });
-        const paths = output.stdout.split(/\r?\n/).filter(line => line.startsWith('worktree ')).map(line => line.slice('worktree '.length));
+        const output = await execFileAsync('git', ['worktree', 'list', '--porcelain', '-z'], { cwd: root, windowsHide: true });
+        const paths = output.stdout.split('\0').filter(line => line.startsWith('worktree ')).map(line => line.slice('worktree '.length));
         const realities: RealityWorktree[] = [];
         for (const worktreePath of paths) {
-            const resolvedPath = resolve(worktreePath);
-            if (!this.isWithin(realitiesRoot, resolvedPath)) {
+            // Git for Windows may report a long path while Node originally
+            // received an 8.3 alias (RUNNER~1). Compare canonical filesystem
+            // paths, not lexical spellings, and check containment afterwards.
+            // NUL-separated porcelain preserves whitespace and Unicode paths.
+            if (!isAbsolute(worktreePath) || !existsSync(worktreePath)) {
                 continue;
             }
-            if (existsSync(resolvedPath)) {
-                const actualPath = realpathSync(resolvedPath);
-                if (this.isWithin(realitiesRoot, actualPath)) {
-                    realities.push({ name: basename(actualPath), path: actualPath });
-                }
+            const actualPath = realpathSync.native(worktreePath);
+            if (this.isWithin(realitiesRoot, actualPath) && !realities.some(item => this.samePath(item.path, actualPath))) {
+                realities.push({ name: basename(actualPath), path: actualPath });
             }
         }
         return realities;
@@ -143,7 +145,7 @@ export class ParallelServiceImpl implements ParallelService {
         if (!realitiesRoot || !isAbsolute(realityPath)) {
             throw new Error('Select a NEXCODE reality worktree to remove.');
         }
-        const selectedPath = realpathSync(resolve(realityPath));
+        const selectedPath = this.canonicalRegisteredPath(realityPath);
         if (!this.isWithin(realitiesRoot, selectedPath)) {
             throw new Error('Only worktrees under .nexcode/realities can be removed here.');
         }
@@ -158,7 +160,7 @@ export class ParallelServiceImpl implements ParallelService {
         if (!isAbsolute(workspacePath)) {
             throw new Error('Workspace path must be absolute.');
         }
-        return normalize(realpathSync(resolve(workspacePath)));
+        return normalize(realpathSync.native(resolve(workspacePath)));
     }
 
     private realitiesRoot(workspaceRoot: string, create: boolean): string | undefined {
@@ -175,7 +177,7 @@ export class ParallelServiceImpl implements ParallelService {
             if (!stats.isDirectory() || stats.isSymbolicLink()) {
                 throw new Error('The NEXCODE realities directory must not contain symbolic links.');
             }
-            current = realpathSync(current);
+            current = realpathSync.native(current);
             if (!this.isWithin(workspaceRoot, current)) {
                 throw new Error('The NEXCODE realities directory must stay inside the workspace.');
             }
@@ -187,6 +189,13 @@ export class ParallelServiceImpl implements ParallelService {
         const pathFromParent = relative(parent, candidate);
         return pathFromParent !== '' && pathFromParent !== '..'
             && !pathFromParent.startsWith(`..${sep}`) && !isAbsolute(pathFromParent);
+    }
+
+    private canonicalRegisteredPath(path: string): string {
+        if (typeof path !== 'string' || !isAbsolute(path)) {
+            throw new Error('Select an absolute registered reality worktree path.');
+        }
+        return realpathSync.native(path);
     }
 
     private samePath(left: string, right: string): boolean {

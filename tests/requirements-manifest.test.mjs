@@ -80,3 +80,13 @@ test('accepts legacy manifests without source file references', () => {
 
     assert.deepEqual(parseRequirementsManifest(JSON.stringify(legacy)).requirements[0].sourceFiles, []);
 });
+
+test('rejects Windows alternate streams and device names in declared file paths', () => {
+    const base = { schemaVersion: 1, project: 'Safe paths', requirements: [
+        { id: 'R1', statement: 'safe', acceptanceCriteria: ['safe'], sourceFiles: ['src/a.js'], tests: [] }
+    ] };
+    for (const file of ['src/a.js:secret', 'src/CON.txt', 'src/file.', 'src/a?b.js']) {
+        base.requirements[0].sourceFiles = [file];
+        assert.throws(() => parseRequirementsManifest(JSON.stringify(base)), /safe workspace-relative path/);
+    }
+});

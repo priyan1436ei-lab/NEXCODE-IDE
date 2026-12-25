@@ -9,3 +9,5 @@ tests/fixtures/attendance/.nexcode/evidence.json
 
 tests/fixtures/attendance/.nexcode/evidence-history/
 dist/
+
+release-evidence/

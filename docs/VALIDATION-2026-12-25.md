@@ -92,3 +92,111 @@ notices and distribution obligations separately.
 
 Release is **not ready** until these declared gates are reviewed and the
 required evidence exists. The existing user workspace/repository is preserved.
+
+## Follow-up Windows CI and path compatibility
+
+GitHub Actions run 51751941766 installed dependencies and compiled the extension on
+Windows Server 2022 / Node 26. The fixture stage passed 74 of 77 tests and exposed
+three retained-worktree listing/removal/comparison failures. Git returned a
+different path spelling than Node (Windows 8.3 aliases in the runner temp root).
+The desktop and package stages were skipped by CI.
+
+The follow-up implementation canonicalizes existing paths with
+`fs.realpathSync.native` before containment and registration checks, uses
+`git worktree list --porcelain -z` for unambiguous path records,
+and normalizes selected aliases before comparison. The new regression covers
+a junction alias plus a workspace name containing spaces and Unicode.
+Linux verification: all 78 fixture tests passed; attendance evidence 4/4.
+Windows requalification is required on the new commit.
+
+References:
+- https://git-scm.com/docs/git-worktree (porcelain format)
+- https://nodejs.org/download/release/v24.22.1/docs/api/fs.html (native realpath)
+
+CI run: https://github.com/priyan1436ei-lab/NEXCODE-IDE/actions/runs/51751941766
+
+## Requirements Studio and dependency qualification follow-up
+
+Windows CI run 51752987908 for commit `465e1995cb96be43692bb907fb29a0d69a868c33`
+passed dependency installation, all fixture tests and fixture evidence generation.
+Desktop smoke was running at the observation time; no installer was yet available.
+This validates the Windows retained-worktree path fix, not the entire Windows release.
+
+The next source update corrects per-root Requirements Studio test execution,
+adds a Cancel Tests control and bounded archived evidence summaries, prevents
+immediate cancellation from missing a run before asynchronous root resolution,
+and rejects Windows alternate-stream/device paths in manifests. Historical
+evidence is never used to verify current input hashes. Desktop smoke assertions
+now derive expected timestamps from actual generated evidence, wait through the
+temporary absence of current evidence during a run, and require cancellation
+to leave no current report. The Design preview smoke additionally exercises
+the opt-in component selection bridge. These updated desktop journeys await
+Windows CI; the TypeScript build, 81 fixture tests, and 4 attendance tests passed
+locally on Linux.
+
+Run the repeatable dependency qualification check from the repository root:
+```powershell
+npm run qualify:dependencies
+```
+It records full and production JSON audits, SPDX inventory, declared lockfile
+licenses, environment, Git revision and lockfile hash under `release-evidence/`.
+It exits nonzero on unavailable audit/SBOM or high/critical findings; it does not
+claim to be a legal license review or installer qualification.
+
+Observed results: full tree 5 high / 29 moderate / 0 critical; production-only
+0 high / 20 moderate / 0 critical. SPDX inventory generated successfully.
+The lockfile lists 1,032 non-link package entries, including platform-optional
+entries, with 5 missing declared licenses. Non-forced npm audit fix dry-run
+proposed no changes. Registry inspection showed Theia FFmpeg 1.78.1 still
+requires unzipper ^0.9.15; merely upgrading to that patch does not resolve
+this high-severity chain. Do not force incompatible downgrades or overrides
+before native-build qualification. The dependency security gate remains blocked.
+
+Build/CI links:
+- https://github.com/priyan1436ei-lab/NEXCODE-IDE/actions/runs/51752987908
+- https://github.com/priyan1436ei-lab/NEXCODE-IDE/pull/2
+
+## Archive dependency remediation and Windows desktop diagnosis
+
+Run 51752987908 completed: clean dependency installation, 78/78 fixture tests,
+4/4 attendance tests, native Electron rebuild, FFmpeg replacement, and browser,
+Node and Electron bundles all passed on Windows Server 2022. Desktop execution
+passed 22/26 tests. The four failures were Agent/Requirements evidence reads
+during archive replacement, a stale hard-coded evidence timestamp, and a
+workspace search result timeout. The previous follow-up addresses the
+evidence timing/timestamp assertions; this update explicitly submits the
+workspace search, targets the actual Theia result-line match rather than a
+virtual-list wrapper, and retains the assertion that the file changes on disk.
+The desktop fix is a hypothesis until Windows reruns it. CI skipped installer
+packaging because the desktop smoke stage failed.
+
+Targeted, pinned npm overrides update the deprecated Theia FFmpeg archive
+dependency to unzipper 0.12.5 and the build-tool tar dependency to 8.2.1.
+These are cross-major dependency overrides; their upstream consumers have
+not declared those major versions. Synthetic archive tests exercise Theia's
+Open.file/stream API and electron-builder/node-gyp's tar create/extract
+(strip/filter) APIs, but are not substitutes for native Windows downloads,
+rebuild, packaging, or license qualification. The initial nested-only override
+did not resolve cleanly, so it was replaced by a validated top-level override.
+No forced audit downgrade or Theia version change was used.
+
+Fresh Linux results on the overridden lockfile:
+- Clean npm ci --ignore-scripts: 894 installed packages; npm ls tar unzipper
+  reports the intended versions without invalid dependencies.
+- TypeScript prepare: passed; fixture suite: 83/83, including two archive tests;
+  attendance verification: 4/4.
+- Full audit: 0 high, 0 critical, 30 moderate (previously 5 high, 29 moderate).
+  Production audit: 0 high, 0 critical, 20 moderate.
+- SPDX inventory: generated; 945 non-link lock entries, 4 lack a declared
+  license. The automated dependency scan gate passes; manual license review,
+  evaluation of remaining moderate findings, and Windows native integration
+  remain open.
+- Lockfile SHA-256: a0c3f6d4deb6a7e429702dee2480a3fc35f7bc044a5b9cba43bd78b009a22224.
+
+The Windows workflow now runs dependency qualification before desktop testing,
+uploads evidence even on failure, and fails the installer artifact upload if
+the expected files are absent. A successful development Electron bundle is
+not a verified installed application.
+
+Requalification of the updated evidence journeys:
+https://github.com/priyan1436ei-lab/NEXCODE-IDE/actions/runs/51753641662

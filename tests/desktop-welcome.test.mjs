@@ -20,7 +20,8 @@ async function openWorkbench(t, location) {
             path.resolve('electron-app/lib/backend/electron-main.js')
         ],
         cwd: process.cwd(),
-        env: process.env,
+        // Electron user data and Theia user preferences have separate locations.
+        env: { ...process.env, THEIA_CONFIG_DIR: path.join(userDataDir, 'theia-config') },
         timeout: 60_000
     });
     t.after(async () => {
@@ -33,6 +34,8 @@ async function openWorkbench(t, location) {
     }, location);
 
     const page = await app.firstWindow();
+    const window = await app.browserWindow(page);
+    await window.evaluate(win => win.setSize(1280, 850));
     await page.getByRole('button', { name: 'Create Project' }).waitFor({ timeout: 60_000 });
     return { app, page };
 }
@@ -652,7 +655,11 @@ test('generates and approves an agent plan before test execution', { timeout: 90
         void dialog.accept();
     });
     await page.getByRole('button', { name: 'Apply Approved Changes', exact: true }).click();
-    await page.getByText(/Approved file changes applied\. Checkpoint created:/).waitFor({ timeout: 30_000 });
+    const outcome = page.locator('.nexcode-agent-status').filter({
+        hasText: /Approved file changes applied|Could not apply file change|application cancelled|Blocked:|Generate and review/
+    });
+    await outcome.waitFor({ timeout: 30_000 });
+    assert.match(await outcome.innerText(), /^Approved file changes applied\. Checkpoint created:/);
     assert.equal(await readFile(path.join(workspaceDir, 'src/agent-note.txt'), 'utf8'), 'Approved agent change\n');
     assert.equal(await readFile(path.join(workspaceDir, 'src/agent-note-extra.txt'), 'utf8'), 'Second approved change\n');
 
@@ -1423,12 +1430,15 @@ test('finds matching text in workspace files', { timeout: 90_000 }, async t => {
     await trustPrompt.waitFor({ timeout: 30_000 });
     await trustPrompt.click();
 
-    await page.getByText(path.basename(workspaceDir) + ' - NEXCODE', { exact: true }).waitFor({ timeout: 30_000 });
+    // Active editor names can prefix the title. Require the actual fixture in the Explorer.
+    await page.keyboard.press('Control+Shift+E');
+    await page.getByText('search-sample.txt', { exact: true }).first().waitFor({ timeout: 30_000 });
     await page.keyboard.press('Control+Shift+F');
     const searchInput = page.locator('#search-input-field');
     await searchInput.waitFor({ timeout: 30_000 });
     // Theia's search-on-type updates its query on a debounced keyup;
     // Enter immediately after typing can submit the previous query.
+    await searchInput.click();
     await searchInput.fill('');
     await searchInput.pressSequentially('UNIQUE_NEXCODE_SEARCH_MARKER');
     assert.equal(await searchInput.inputValue(), 'UNIQUE_NEXCODE_SEARCH_MARKER');

@@ -20,6 +20,8 @@ export interface LanguageLocation {
 export interface LanguageResult {
     diagnostics: (LanguageLocation & { code: number; message: string; category: string })[];
     definitions: LanguageLocation[];
+    references: LanguageLocation[];
+    symbols: (LanguageLocation & { name: string; kind: string })[];
     hover?: string;
     completions: string[];
     truncated: boolean;

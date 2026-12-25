@@ -1,8 +1,8 @@
 import { inject, injectable } from '@theia/core/shared/inversify';
-import { BaseWidget } from '@theia/core/lib/browser';
+import { BaseWidget, open, OpenerService } from '@theia/core/lib/browser';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
 import { FileService } from '@theia/filesystem/lib/browser/file-service';
-import { LanguageAnalysis, MAX_LANGUAGE_BYTES, MAX_LANGUAGE_FILES, safeSourcePath, SourceSnapshot } from '../common/language-analysis';
+import { LanguageLocation, LanguageAnalysis, MAX_LANGUAGE_BYTES, MAX_LANGUAGE_FILES, safeSourcePath, SourceSnapshot } from '../common/language-analysis';
 import { initialLanguageSupport } from './language-support';
 
 @injectable()
@@ -12,6 +12,7 @@ export class LanguageWidget extends BaseWidget {
     constructor(
         @inject(WorkspaceService) private readonly workspace: WorkspaceService,
         @inject(FileService) private readonly fileService: FileService,
+        @inject(OpenerService) private readonly opener: OpenerService,
         @inject(LanguageAnalysis) private readonly analysis: LanguageAnalysis
     ) {
         super();
@@ -68,7 +69,24 @@ export class LanguageWidget extends BaseWidget {
         run.textContent = 'Analyze saved sources';
         const output = document.createElement('pre');
         output.setAttribute('role', 'status');
+        const filter = document.createElement('input');
+        filter.type = 'search';
+        filter.placeholder = 'Filter by symbol, file or error';
+        filter.setAttribute('aria-label', 'Filter code locations');
+        const links = document.createElement('div');
+        links.className = 'nx-code-locations';
+        let version = 0;
+        const reset = (): void => {
+            version++;
+            links.replaceChildren();
+            filter.oninput = null;
+            output.textContent = '';
+        };
+        paths.oninput = cursor.oninput = reset;
+        this.toDispose.push(this.workspace.onWorkspaceChanged(reset));
         run.onclick = async () => {
+            reset();
+            const request = version;
             run.disabled = true;
             output.textContent = 'Analyzing…';
             try {
@@ -100,6 +118,45 @@ export class LanguageWidget extends BaseWidget {
                 }
                 const result = await this.analysis.analyze({ files, entry: names[0],
                     offset: cursor.value === '' ? undefined : Number(cursor.value) });
+                if (request !== version || this.isDisposed) return;
+                const rows: { title: string; point: LanguageLocation }[] = [
+                    ...result.diagnostics.map(point => ({ title: 'TS' + point.code + ' ' + point.message, point })),
+                    ...result.definitions.map(point => ({ title: 'Definition', point })),
+                    ...result.references.map(point => ({ title: 'Reference', point })),
+                    ...result.symbols.map(point => ({ title: point.kind + ' ' + point.name, point }))
+                ];
+                const render = (): void => {
+                    links.replaceChildren();
+                    const query = filter.value.toLowerCase().trim();
+                    for (const { title, point } of rows) {
+                        const text = title + ' — ' + point.path + ':' + point.line + ':' + point.column;
+                        if (!text.toLowerCase().includes(query)) continue;
+                        const button = document.createElement('button');
+                        button.type = 'button';
+                        button.textContent = text;
+                        button.onclick = async () => {
+                            try {
+                                const file = files.find(item => item.path === point.path);
+                                if (!file || request !== version) return;
+                                let uri = roots[0].resource;
+                                for (const part of file.path.split('/')) {
+                                    uri = uri.resolve(part);
+                                    const stat = await this.fileService.resolve(uri);
+                                    if (stat.isSymbolicLink) throw new Error('Linked source blocked.');
+                                }
+                                if ((await this.fileService.read(uri)).value !== file.text) {
+                                    throw new Error('Source changed. Analyze saved sources again.');
+                                }
+                                if (request !== version || this.isDisposed) return;
+                                await open(this.opener, uri.withFragment('L' + point.line + ',' + point.column));
+                            } catch (e) { if (request === version) output.textContent = String(e); }
+                        };
+                        links.append(button);
+                    }
+                    if (!links.childElementCount) links.textContent = 'No matching code locations.';
+                };
+                filter.oninput = render;
+                render();
                 output.textContent = [
                     result.diagnostics.length + ' diagnostics' + (result.truncated ? ' (truncated)' : ''),
                     ...result.diagnostics.map(item => item.path + ':' + item.line + ':' + item.column + ' TS' + item.code + ' ' + item.message),
@@ -107,10 +164,10 @@ export class LanguageWidget extends BaseWidget {
                     ...result.definitions.map(item => 'Definition: ' + item.path + ':' + item.line + ':' + item.column),
                     ...(result.completions.length ? ['Completions: ' + result.completions.join(', ')] : [])
                 ].join('\n');
-            } catch (error) { output.textContent = error instanceof Error ? error.message : String(error); }
+            } catch (error) { if (request === version) output.textContent = error instanceof Error ? error.message : String(error); }
             finally { run.disabled = false; }
         };
-        analyzer.append(label, instructions, paths, cursor, run, output);
+        analyzer.append(label, instructions, paths, cursor, run, output, filter, links);
         content.append(heading, note, analyzer, table);
         this.node.append(content);
     }

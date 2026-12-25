@@ -82,8 +82,29 @@ export class LanguageAnalysisImpl implements LanguageAnalysis {
                     } else { truncated = true; }
                 }
             }
-            const result: LanguageResult = { diagnostics, definitions: [], completions: [], truncated };
+            const result: LanguageResult = { diagnostics, definitions: [], references: [], symbols: [], completions: [], truncated };
+            for (const file of files.keys()) {
+                const stack = [...(service.getNavigationTree(file).childItems ?? [])].reverse();
+                while (stack.length) {
+                    if (result.symbols.length >= 300) { result.truncated = true; break; }
+                    const item = stack.pop()!;
+                    const span = item.nameSpan ?? item.spans[0];
+                    const point = span && location(file, span.start);
+                    if (point) result.symbols.push({ ...point, name: item.text.slice(0, 120), kind: item.kind });
+                    if (item.childItems) stack.push(...item.childItems.slice().reverse());
+                }
+                if (result.symbols.length >= 300) { result.truncated = true; break; }
+            }
             if (request.offset !== undefined) {
+                const seen = new Set<string>();
+                for (const group of service.findReferences(entry, request.offset) ?? []) {
+                    for (const ref of group.references) {
+                        if (result.references.length >= 500) { result.truncated = true; break; }
+                        const point = location(ref.fileName, ref.textSpan.start);
+                        const key = ref.fileName + ':' + ref.textSpan.start;
+                        if (point && !seen.has(key)) { result.references.push(point); seen.add(key); }
+                    }
+                }
                 for (const definition of service.getDefinitionAtPosition(entry, request.offset) ?? []) {
                     const point = location(definition.fileName, definition.textSpan.start);
                     if (point) { result.definitions.push(point); }

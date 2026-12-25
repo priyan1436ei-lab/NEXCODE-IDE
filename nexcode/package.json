@@ -10,10 +10,12 @@
   ],
   "dependencies": {
     "@theia/core": "1.78.0",
+    "@theia/editor": "1.78.0",
+    "@theia/markers": "1.78.0",
+    "@theia/monaco": "1.78.0",
     "@theia/terminal": "1.78.0",
     "@theia/workspace": "1.78.0",
-    "typescript": "~5.4.5",
-    "@theia/monaco": "1.78.0"
+    "typescript": "~5.4.5"
   },
   "devDependencies": {
     "rimraf": "6.1.6"

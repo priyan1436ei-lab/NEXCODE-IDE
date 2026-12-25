@@ -81,3 +81,13 @@ themes, or choose the built-in classic and high-contrast themes. Open
 agent edit and secret scan events. Risky custom project execution requires a
 trusted workspace. See [native-style and security follow-up](docs/NATIVE-STYLE-AND-SECURITY.md)
 for qualification evidence and remaining release gates.
+
+## Theia desktop workbench
+
+NEXCODE uses the [Theia Electron example](https://github.com/eclipse-theia/theia/blob/master/examples/electron/package.json) as its composition reference. The app pins Theia contributions to 1.78.0 in electron-app/package.json. Product commands and views live in the nexcode workspace. The Theia CLI generates the Electron frontend and backend, then esbuild bundles them. Keep generated files out of source control.
+
+- Open one project, then open related JS/TS files. Choose **View → Languages → Check open JS/TS editors in Problems** or run **NEXCODE: Check Open JS/TS Editors** from the command palette. The local compiler checks eligible open buffers including unsaved edits (64 files, 1 MiB total). Closed imports can produce missing-module errors. Editing or closing a checked document clears this snapshot. Run the command again to refresh.
+- File Search, Output, Console, Tasks and Debug use official Theia modules. Inspect task commands before running them. They can execute local programs with your account permissions.
+- Outline, call/type hierarchies and bulk edits require language providers. The SCM, testing and debug frameworks need corresponding providers or adapters. This build does not automatically install marketplace extensions or provide a sandbox for external tools.
+
+On Windows, run `npm ci`, `npm run test:fixture`, `npm run verify:fixture`, then `npm run test:desktop:production`. Use `npm run dist:win` for packaging. Check signing, installation and uninstall separately before distribution.

@@ -93,3 +93,33 @@ test('rejects traversal, protected metadata, symlinks, and oversized edits', asy
     }], true), /snapshot is invalid/);
     assert.equal(await readFile(outsidePath, 'utf8'), 'outside\n');
 });
+
+test('server-issued reviews bind exact content and workspace and cannot be replayed', async t => {
+    const a = await mkdtemp(path.join(os.tmpdir(), 'nexcode-review-a-'));
+    const b = await mkdtemp(path.join(os.tmpdir(), 'nexcode-review-b-'));
+    t.after(async () => { await rm(a, { recursive: true, force: true }); await rm(b, { recursive: true, force: true }); });
+    const service = new WorkspaceEditServiceImpl();
+    const preview = await service.previewFile(a, 'new.txt', 'reviewed');
+    await assert.rejects(service.applyFile(b, preview, true), /server-issued review/);
+    await assert.rejects(service.applyFile(a, { ...preview, proposedContent: 'tampered' }, true), /server-issued review/);
+    await assert.rejects(service.previewFile(a, '.env.local', 'secret'), /protected/);
+    await assert.rejects(service.previewFile(a, 'private.pem', 'secret'), /protected/);
+    await service.applyFile(a, preview, true);
+    assert.equal(await readFile(path.join(a, 'new.txt'), 'utf8'), 'reviewed');
+    await rm(path.join(a, 'new.txt'));
+    await assert.rejects(service.applyFile(a, preview, true), /server-issued review/);
+});
+
+test('competing agent edits cannot both overwrite the same snapshot', async t => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'nexcode-edit-lock-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    await writeFile(path.join(root, 'file.txt'), 'initial');
+    const service = new WorkspaceEditServiceImpl();
+    const first = await service.previewFile(root, 'file.txt', 'first');
+    const second = await service.previewFile(root, 'file.txt', 'second');
+    const results = await Promise.allSettled([
+        service.applyFile(root, first, true), service.applyFile(root, second, true)
+    ]);
+    assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
+    assert.ok(['first', 'second'].includes(await readFile(path.join(root, 'file.txt'), 'utf8')));
+});

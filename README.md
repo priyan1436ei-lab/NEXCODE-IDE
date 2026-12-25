@@ -72,3 +72,12 @@ benchmark/acceptance roadmap, see [IDE research and engineering](docs/IDE-RESEAR
 The production candidate build uses `npm run test:desktop:production` and
 `npm run dist:win`. An installer is not a qualified release until tested
 on clean Windows machines.
+
+## Native-inspired appearance and security activity
+
+Open **NEXCODE Settings** to switch between the original Slate and Pearl
+themes, or choose the built-in classic and high-contrast themes. Open
+**Security Studio → Refresh audit history** to inspect bounded, locally stored
+agent edit and secret scan events. Risky custom project execution requires a
+trusted workspace. See [native-style and security follow-up](docs/NATIVE-STYLE-AND-SECURITY.md)
+for qualification evidence and remaining release gates.

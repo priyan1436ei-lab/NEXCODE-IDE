@@ -139,6 +139,14 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
     await commandInput.fill('Toggle NEXCODE Settings');
     await commandInput.press('Enter');
     await page.getByRole('heading', { name: 'NEXCODE Settings', exact: true }).waitFor({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Use NEXCODE Pearl', exact: true }).click();
+    await page.waitForFunction(() => {
+        const raw = getComputedStyle(document.body).getPropertyValue('--theia-editor-background').trim().toLowerCase();
+        return document.body.classList.contains('nexcode-native-style') && ['#f9fafc', 'rgb(249, 250, 252)'].includes(raw);
+    });
+    await page.getByRole('button', { name: 'Use NEXCODE Slate', exact: true }).click();
+    await page.waitForFunction(() => ['#1d2027', 'rgb(29, 32, 39)'].includes(
+        getComputedStyle(document.body).getPropertyValue('--theia-editor-background').trim().toLowerCase()));
     await page.getByLabel('Theme', { exact: true }).selectOption('theia-light');
     await page.getByLabel('Editor font size', { exact: true }).fill('16');
     await page.getByLabel('Editor font size', { exact: true }).press('Enter');
@@ -203,6 +211,9 @@ test('shows and updates action permissions', { timeout: 90_000 }, async t => {
     const securityContent = await page.locator('.nexcode-security-content').innerText();
     assert.match(securityContent, /local-config\.txt:1 — api-key/);
     assert.doesNotMatch(securityContent, /NEXCODE_TEST_SECRET_VALUE_123456/);
+    await page.getByRole('button', { name: 'Refresh audit history', exact: true }).click();
+    await page.getByLabel('Recent security events').getByText(/secret-scan: succeeded/).first().waitFor({ timeout: 30_000 });
+    assert.doesNotMatch(await page.getByLabel('Recent security events').innerText(), /NEXCODE_TEST_SECRET_VALUE_123456|local-config/);
 });
 
 test('loads a bounded loopback Design preview', { timeout: 90_000 }, async t => {
@@ -1004,6 +1015,10 @@ test('shows requirement status from matching workspace evidence', { timeout: 90_
         .waitFor({ timeout: 30_000 });
     await page.getByText(/Passed • test\/attendance.test.js#registers-a-student/)
         .waitFor({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Run declared tests for Attendance fixture' }).click();
+    await page.getByText('Blocked: test execution requires a trusted workspace.', { exact: true }).waitFor({ timeout: 30_000 });
+    assert.equal(JSON.parse(await readFile(path.join(workspaceDir, '.nexcode', 'evidence.json'), 'utf8')).finishedAt, expectedEvidence.finishedAt);
+
 
     await page.getByRole('button', { name: 'Open source file src/attendance-register.js' }).first().click();
     await page.locator('.lm-TabBar-tabLabel').filter({ hasText: 'attendance-register.js' }).waitFor({ timeout: 30_000 });
@@ -1366,10 +1381,32 @@ test('shows retained Parallel Reality worktree management', { timeout: 90_000 },
     assert.equal(await page.getByRole('button', { name: 'Remove Selected', exact: true }).isDisabled(), true);
 });
 
+test('analyzes saved cross-file TypeScript sources through the Languages view', { timeout: 90_000 }, async t => {
+    const workspaceDir = await mkdtemp(path.join(os.tmpdir(), 'nexcode-language-'));
+    t.after(() => cleanupDirectory(workspaceDir));
+    await writeFile(path.join(workspaceDir, 'model.ts'), 'export function total(value: number) { return value + 1; }');
+    await writeFile(path.join(workspaceDir, 'main.ts'), "import { total } from './model'; const value = total('wrong');");
+    const { page } = await openWorkbench(t, workspaceDir);
+    await page.getByRole('button', { name: 'Open Folder' }).click();
+    const trust = page.getByRole('button', { name: "No, I don't trust the authors" });
+    await trust.waitFor({ timeout: 30_000 });
+    await trust.click();
+    await page.getByText('View', { exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Languages', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Source paths' }).fill('main.ts\nmodel.ts');
+    await page.getByRole('button', { name: 'Analyze saved sources' }).click();
+    await page.getByText(/main\.ts:1:\d+ TS2345/).waitFor({ timeout: 30_000 });
+});
+
 test('finds matching text in workspace files', { timeout: 90_000 }, async t => {
     const workspaceDir = await mkdtemp(path.join(os.tmpdir(), 'nexcode-search-'));
     t.after(() => cleanupDirectory(workspaceDir));
     await writeFile(path.join(workspaceDir, 'search-sample.txt'), 'UNIQUE_NEXCODE_SEARCH_MARKER');
+    // Verify the exact bundled search executable before interacting with the workbench.
+    const { rgPath } = require('@vscode/ripgrep');
+    const rawMatch = execFileSync(rgPath, ['--json', '--fixed-strings', '--', 'UNIQUE_NEXCODE_SEARCH_MARKER', workspaceDir], { encoding: 'utf8' });
+    assert.ok(rawMatch.split('\n').filter(Boolean).map(line => JSON.parse(line))
+        .some(item => item.type === 'match' && item.data.lines.text.includes('UNIQUE_NEXCODE_SEARCH_MARKER')));
 
     const { page } = await openWorkbench(t, workspaceDir);
     await page.getByRole('button', { name: 'Open Folder' }).click();
@@ -1380,11 +1417,33 @@ test('finds matching text in workspace files', { timeout: 90_000 }, async t => {
     await page.keyboard.press('Control+Shift+F');
     const searchInput = page.locator('#search-input-field');
     await searchInput.waitFor({ timeout: 30_000 });
-    await searchInput.pressSequentially('UNIQUE_NEXCODE_SEARCH_MARKER');
-    await searchInput.press('Enter');
+    // Theia's search-on-type updates its query on a debounced keyup;
+    // Enter immediately after typing can submit the previous query.
+    await searchInput.fill('UNIQUE_NEXCODE_SEARCH_MARKER');
+    await searchInput.press('End');
+    const fileResult = page.locator('.result-head .file-name').filter({ hasText: /^search-sample\.txt$/ });
+    try {
+        await fileResult.waitFor({ timeout: 30_000 });
+    } catch (error) {
+        await mkdir('release-evidence/desktop', { recursive: true });
+        await page.screenshot({ path: 'release-evidence/desktop/search-failure.png' });
+        await writeFile('release-evidence/desktop/search-failure.txt', await page.locator('body').innerText());
+        throw error;
+    }
+    const fileRow = fileResult.locator('xpath=ancestor::*[@role="treeitem"][1]');
+    if (await fileRow.count() && await fileRow.getAttribute('aria-expanded') === 'false') {
+        await fileRow.locator('.theia-ExpansionToggle').click();
+    }
     // Match the rendered Theia result line, not a virtual-list implementation detail.
-    const result = page.locator('.resultLine .match').filter({ hasText: /^UNIQUE_NEXCODE_SEARCH_MARKER$/ });
-    await result.waitFor({ timeout: 30_000 });
+    const result = page.locator('.resultLine[title="UNIQUE_NEXCODE_SEARCH_MARKER"]');
+    try {
+        await result.waitFor({ timeout: 30_000 });
+    } catch (error) {
+        await mkdir('release-evidence/desktop', { recursive: true });
+        await page.screenshot({ path: 'release-evidence/desktop/search-failure.png' });
+        await writeFile('release-evidence/desktop/search-failure.txt', await page.locator('body').innerText());
+        throw error;
+    }
     await result.dblclick();
 
     const editor = page.locator('.monaco-editor');

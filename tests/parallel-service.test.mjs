@@ -149,3 +149,17 @@ test('canonicalizes workspace aliases and handles spaces and Unicode worktree ro
     await service.removeReality(alias, aAlias);
     assert.equal((await service.listRealities(workspace)).length, 1);
 });
+
+test('reality test children cannot inherit arbitrary parent credentials', async t => {
+    const workspace = await createGitWorkspace('nexcode-reality-env-');
+    t.after(() => rm(workspace, { recursive: true, force: true }));
+    await writeFile(path.join(workspace, 'test/reality.test.js'),
+        "const test = require('node:test'); const assert = require('node:assert/strict'); test('filtered', () => assert.equal(process.env.NEXCODE_SYNTHETIC_SECRET, undefined));");
+    await execFileAsync('git', ['add', '.'], { cwd: workspace });
+    await execFileAsync('git', ['commit', '-qm', 'env fixture'], { cwd: workspace });
+    const previous = process.env.NEXCODE_SYNTHETIC_SECRET;
+    process.env.NEXCODE_SYNTHETIC_SECRET = 'synthetic';
+    t.after(() => { if (previous === undefined) delete process.env.NEXCODE_SYNTHETIC_SECRET; else process.env.NEXCODE_SYNTHETIC_SECRET = previous; });
+    const [result] = await new ParallelServiceImpl().createRealities(workspace, ['candidate'], 'test/reality.test.js');
+    assert.equal(result.exitCode, 0, result.stderr || result.stdout);
+});

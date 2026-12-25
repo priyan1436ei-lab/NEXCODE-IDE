@@ -19,3 +19,10 @@
     padding: 6px;
     text-align: left;
 }
+
+.nexcode-language-content section { display: grid; gap: 8px; margin-bottom: 16px; }
+.nexcode-language-content textarea, .nexcode-language-content input {
+    color: var(--theia-input-foreground); background: var(--theia-input-background);
+    border: 1px solid var(--theia-widget-border); padding: 8px; font: inherit;
+}
+.nexcode-language-content pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 350px; overflow: auto; }

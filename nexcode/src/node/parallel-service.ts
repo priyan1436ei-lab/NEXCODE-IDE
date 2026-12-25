@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
+import { createTestEnvironment } from './test-environment';
 import { ParallelService, RealityResult, RealityWorktree } from '../common/parallel-service';
 
 const execFileAsync = promisify(execFile);
@@ -90,10 +91,7 @@ export class ParallelServiceImpl implements ParallelService {
                 throw new Error('Shared test must be a regular workspace file no larger than 1 MiB.');
             }
             testSha256 = createHash('sha256').update(readFileSync(file)).digest('hex');
-            const env = { ...process.env };
-            delete env.NODE_OPTIONS;
-            delete env.NODE_PATH;
-            delete env.NODE_TEST_CONTEXT;
+            const env = createTestEnvironment(process.env);
             // Electron's executable is not necessarily the user's Node runtime.
             const version = await execFileAsync('node', ['--version'], { cwd: path, env, windowsHide: true, timeout: 10000 });
             environment.nodeVersion = version.stdout.trim();

@@ -1,0 +1,99 @@
+import { injectable } from '@theia/core/shared/inversify';
+import * as ts from 'typescript';
+import * as path from 'path';
+import { LanguageAnalysis, LanguageRequest, LanguageResult, LanguageLocation, MAX_LANGUAGE_BYTES, MAX_LANGUAGE_FILES, safeSourcePath } from '../common/language-analysis';
+
+@injectable()
+export class LanguageAnalysisImpl implements LanguageAnalysis {
+    async analyze(request: LanguageRequest): Promise<LanguageResult> {
+        if (!request || !Array.isArray(request.files) || !request.files.length || request.files.length > MAX_LANGUAGE_FILES
+            || !safeSourcePath(request.entry)) {
+            throw new Error('Provide 1–64 source files and a valid relative entry path.');
+        }
+        const files = new Map<string, string>();
+        const names = new Set<string>();
+        let bytes = 0;
+        for (const file of request.files) {
+            if (!file || !safeSourcePath(file.path) || typeof file.text !== 'string' || names.has(file.path.toLowerCase())) {
+                throw new Error('Invalid or duplicate source file.');
+            }
+            bytes += Buffer.byteLength(file.text);
+            if (bytes > MAX_LANGUAGE_BYTES) {
+                throw new Error('Source snapshot exceeds 1 MiB.');
+            }
+            names.add(file.path.toLowerCase());
+            files.set('/workspace/' + file.path, file.text);
+        }
+        const entry = '/workspace/' + request.entry;
+        const entryText = files.get(entry);
+        if (entryText === undefined || (request.offset !== undefined && (!Number.isInteger(request.offset)
+            || request.offset < 0 || request.offset > entryText.length))) {
+            throw new Error('Entry file or UTF-16 cursor offset is invalid.');
+        }
+
+        // Only the explicit source snapshot and the bundled compiler's standard library
+        // are visible. Workspace configs, dependencies, plugins and arbitrary disk reads are excluded.
+        const options: ts.CompilerOptions = {
+            target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext,
+            moduleResolution: ts.ModuleResolutionKind.Bundler, strict: true,
+            allowJs: true, checkJs: true, jsx: ts.JsxEmit.Preserve, noEmit: true,
+            types: [], skipLibCheck: true
+        };
+        const libDir = path.dirname(ts.getDefaultLibFilePath(options));
+        const read = (name: string): string | undefined => {
+            const key = name.replace(/\\/g, '/');
+            if (files.has(key)) { return files.get(key); }
+            const match = /^\/typescript-lib\/(lib(?:\.[a-z0-9.-]+)?\.d\.ts)$/.exec(key);
+            return match ? ts.sys.readFile(path.join(libDir, match[1])) : undefined;
+        };
+        const host: ts.LanguageServiceHost = {
+            getCompilationSettings: () => options,
+            getScriptFileNames: () => [...files.keys()],
+            getScriptVersion: () => '1',
+            getScriptSnapshot: name => {
+                const source = read(name);
+                return source === undefined ? undefined : ts.ScriptSnapshot.fromString(source);
+            },
+            getCurrentDirectory: () => '/workspace',
+            getDefaultLibFileName: () => '/typescript-lib/' + ts.getDefaultLibFileName(options),
+            fileExists: name => read(name) !== undefined,
+            readFile: read,
+            directoryExists: name => name === '/' || name === '/typescript-lib'
+                || [...files.keys()].some(file => file.startsWith(name.replace(/\/$/, '') + '/')),
+            useCaseSensitiveFileNames: () => true
+        };
+        const service = ts.createLanguageService(host);
+        const location = (name: string, offset: number): LanguageLocation | undefined => {
+            if (!files.has(name)) { return undefined; }
+            const source = service.getProgram()?.getSourceFile(name);
+            if (!source) { return undefined; }
+            const point = source.getLineAndCharacterOfPosition(offset);
+            return { path: name.slice('/workspace/'.length), line: point.line + 1, column: point.character + 1 };
+        };
+        try {
+            const diagnostics: LanguageResult['diagnostics'] = [];
+            let truncated = false;
+            for (const name of files.keys()) {
+                for (const item of [...service.getSyntacticDiagnostics(name), ...service.getSemanticDiagnostics(name)]) {
+                    const point = location(name, item.start ?? 0);
+                    if (point && diagnostics.length < 500) {
+                        diagnostics.push({ ...point, code: item.code, category: ts.DiagnosticCategory[item.category],
+                            message: ts.flattenDiagnosticMessageText(item.messageText, '\n') });
+                    } else { truncated = true; }
+                }
+            }
+            const result: LanguageResult = { diagnostics, definitions: [], completions: [], truncated };
+            if (request.offset !== undefined) {
+                for (const definition of service.getDefinitionAtPosition(entry, request.offset) ?? []) {
+                    const point = location(definition.fileName, definition.textSpan.start);
+                    if (point) { result.definitions.push(point); }
+                }
+                const info = service.getQuickInfoAtPosition(entry, request.offset);
+                if (info) { result.hover = ts.displayPartsToString(info.displayParts); }
+                const completions = service.getCompletionsAtPosition(entry, request.offset, {});
+                result.completions = (completions?.entries ?? []).slice(0, 100).map(item => item.name);
+            }
+            return result;
+        } finally { service.dispose(); }
+    }
+}

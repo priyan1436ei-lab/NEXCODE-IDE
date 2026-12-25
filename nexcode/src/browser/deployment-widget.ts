@@ -1,3 +1,4 @@
+import { WorkspaceTrustService } from '@theia/workspace/lib/browser/workspace-trust-service';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget } from '@theia/core/lib/browser';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
@@ -11,6 +12,7 @@ export class DeploymentWidget extends BaseWidget {
 
     constructor(
         @inject(WorkspaceService) private readonly workspaceService: WorkspaceService,
+        @inject(WorkspaceTrustService) private readonly trust: WorkspaceTrustService,
         @inject(TerminalService) private readonly terminalService: TerminalService,
         @inject(PermissionService) private readonly permissions: PermissionService
     ) {
@@ -59,6 +61,7 @@ export class DeploymentWidget extends BaseWidget {
 
     private async runAction(action: DeploymentAction, imageName: string, status: HTMLElement): Promise<void> {
         try {
+            if (!await this.trust.getWorkspaceTrust()) { throw new Error('This action requires a trusted workspace.'); }
             if (this.permissions.get('deploy') === 'deny') {
                 status.textContent = 'Blocked: deploy permission is denied.';
                 return;

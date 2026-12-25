@@ -1,3 +1,5 @@
+import { SecurityAuditTrail } from './security-audit';
+import { securityAuditPath } from '../common/security-audit';
 import { ContainerModule } from '@theia/core/shared/inversify';
 import { ConnectionHandler, RpcConnectionHandler } from '@theia/core/lib/common';
 import { databaseServicePath } from '../common/database-service';
@@ -15,7 +17,19 @@ import { testExecutionServicePath } from '../common/test-execution-service';
 import { WorkspaceEditServiceImpl } from './workspace-edit-service';
 import { workspaceEditServicePath } from '../common/workspace-edit-service';
 
+import { languageAnalysisPath } from '../common/language-analysis';
+import { LanguageAnalysisImpl } from './language-analysis';
+
 export default new ContainerModule(bind => {
+    bind(SecurityAuditTrail).toSelf().inSingletonScope();
+    // Expose a read-only facade so a renderer cannot manufacture audit records.
+    bind(ConnectionHandler).toDynamicValue(ctx => new RpcConnectionHandler(securityAuditPath, () => ({
+        recent: () => ctx.container.get(SecurityAuditTrail).recent()
+    }))).inSingletonScope();
+    bind(LanguageAnalysisImpl).toSelf().inSingletonScope();
+    bind(ConnectionHandler).toDynamicValue(ctx =>
+        new RpcConnectionHandler(languageAnalysisPath, () => ctx.container.get(LanguageAnalysisImpl))
+    ).inSingletonScope();
     bind(DatabaseServiceImpl).toSelf().inSingletonScope();
     bind(ConnectionHandler).toDynamicValue(ctx =>
         new RpcConnectionHandler(databaseServicePath, () =>

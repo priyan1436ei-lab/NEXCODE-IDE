@@ -67,3 +67,25 @@
     .nexcode-settings-widget main.nexcode-settings-content { padding: 14px; }
     .nexcode-settings-widget main.nexcode-settings-content label { grid-template-columns: minmax(0, 1fr); gap: 6px; }
 }
+
+.nx-editor-controls {
+    margin-top: 24px;
+    padding-top: 12px;
+    border-top: 1px solid var(--theia-widget-border);
+}
+.nx-editor-controls p { color: var(--theia-descriptionForeground); line-height: 1.5; }
+.nx-editor-controls [role="status"] { min-height: 1.5em; margin: 6px 0; }
+.nx-editor-option:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+    align-items: center;
+    padding-block: 5px;
+}
+.nexcode-settings-content .nx-editor-option label { grid-template-columns: minmax(180px, 1fr) minmax(0, 1fr); margin: 0; }
+.nx-editor-option input[type="checkbox"] { width: 17px; height: 17px; margin: 0; accent-color: var(--nx-accent, auto); }
+.nx-editor-option button:disabled { opacity: .5; }
+@container (max-width: 540px) {
+    .nx-editor-option:not([hidden]) { padding-block: 10px; align-items: end; }
+    .nx-editor-option label { overflow-wrap: anywhere; }
+}

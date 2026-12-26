@@ -1,7 +1,9 @@
+import { attachSavedProfiles } from './saved-profiles';
+import { editorControls } from './editor-controls';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget } from '@theia/core/lib/browser';
 import { applyGlass, defaultGlass, glassFields, glassStorageKey, loadGlass, nexcodeThemes, themeOptions } from './nexcode-themes';
-import { profileFields, parseWorkbenchProfile, workbenchPresets } from './workbench-profile';
+import { profileFields, parseWorkbenchProfile, serializeWorkbenchProfile, workbenchPresets } from './workbench-profile';
 import { PreferenceScope, PreferenceService } from '@theia/core/lib/common';
 
 @injectable()
@@ -116,7 +118,7 @@ export class SettingsWidget extends BaseWidget {
         }
         shortcuts.append(shortcutsHeading, list);
 
-        content.append(heading, gallery, themeLabel, this.buildGlass(), fontLabel, fontFamilyLabel, this.buildProfiles(), shortcuts);
+        content.append(heading, gallery, themeLabel, this.buildGlass(), fontLabel, fontFamilyLabel, this.buildEditorControls(), this.buildProfiles(), shortcuts);
         this.node.append(content);
     }
     private buildGlass(): HTMLElement {
@@ -168,6 +170,83 @@ export class SettingsWidget extends BaseWidget {
         return section;
     }
 
+    private buildEditorControls(): HTMLElement {
+        const panel = document.createElement('section');
+        panel.className = 'nx-editor-controls';
+        const heading = document.createElement('h3');
+        heading.textContent = 'Editor behavior';
+        const hint = document.createElement('p');
+        hint.textContent = 'Changes save to your user settings. Reset removes only the selected override. Workspace and language settings can take priority.';
+        const search = document.createElement('input');
+        search.type = 'search';
+        search.placeholder = 'Filter by name or preference key';
+        search.setAttribute('aria-label', 'Filter editor controls');
+        const status = document.createElement('p');
+        status.setAttribute('role', 'status');
+        panel.append(heading, hint, search, status);
+        const rows = new Map<string, HTMLDivElement>();
+        const updates = new Map<string, () => void>();
+        for (const { key, label, fallback, choices } of editorControls) {
+            const row = document.createElement('div');
+            row.className = 'nx-editor-option';
+            const field = document.createElement('label');
+            field.textContent = label;
+            const control = choices ? document.createElement('select') : document.createElement('input');
+            if (control instanceof HTMLSelectElement) {
+                for (const [value, caption] of choices!) control.append(new Option(caption, value));
+            } else control.type = 'checkbox';
+            control.setAttribute('aria-label', label);
+            control.title = key;
+            field.append(control);
+            const reset = document.createElement('button');
+            reset.type = 'button';
+            reset.className = 'theia-button secondary';
+            reset.textContent = 'Reset';
+            reset.setAttribute('aria-label', 'Reset ' + label);
+            row.append(field, reset);
+            panel.append(row);
+            rows.set((key + ' ' + label).toLowerCase(), row);
+            const sync = (): void => {
+                const user = this.preferences.inspectInScope<string | boolean>(key, PreferenceScope.User);
+                const value = user ?? this.preferences.inspectInScope<string | boolean>(key, PreferenceScope.Default) ?? fallback;
+                if (control instanceof HTMLInputElement) control.checked = value === true;
+                else control.value = String(value);
+                reset.disabled = control.disabled || user === undefined;
+            };
+            updates.set(key, sync);
+            sync();
+            const save = async (value: boolean | string | undefined): Promise<void> => {
+                if (control.disabled) return;
+                control.disabled = reset.disabled = true;
+                try {
+                    await this.preferences.set(key, value, PreferenceScope.User);
+                    status.textContent = label + (value === undefined ? ' reset.' : ' saved.');
+                } catch {
+                    status.textContent = 'Could not update ' + label + '. Check your user settings file.';
+                } finally {
+                    control.disabled = false;
+                    sync();
+                }
+            };
+            this.addEventListener(control, 'change', () => {
+                if (control instanceof HTMLInputElement) void save(control.checked);
+                else if (choices?.some(([value]) => value === control.value)) void save(control.value);
+            });
+            this.addEventListener(reset, 'click', () => { void save(undefined); });
+        }
+        this.toDispose.push(this.preferences.onPreferenceChanged(event => updates.get(event.preferenceName)?.()));
+        this.addEventListener(search, 'input', () => {
+            const query = search.value.trim().toLowerCase();
+            let count = 0;
+            for (const [name, row] of rows) {
+                row.hidden = !name.includes(query);
+                if (!row.hidden) count++;
+            }
+            status.textContent = count ? count + ' of ' + rows.size + ' controls shown.' : 'No matching editor controls.';
+        });
+        return panel;
+    }
+
     private buildProfiles(): HTMLElement {
         const section = document.createElement('section');
         section.className = 'nexcode-profile-section';
@@ -200,8 +279,8 @@ export class SettingsWidget extends BaseWidget {
         const fields = document.createElement('div');
         const inputs = new Map<string, HTMLInputElement | HTMLSelectElement>();
         const display = (text: string): void => {
-            json.value = text;
             const profile = parseWorkbenchProfile(text);
+            json.value = text;
             for (const [key, field] of Object.entries(profileFields)) {
                 const input = inputs.get(key)!;
                 const value = profile.preferences[key] ?? this.preferences.get(key, field.fallback);
@@ -231,7 +310,7 @@ export class SettingsWidget extends BaseWidget {
                     const value = input instanceof HTMLInputElement && input.type === 'checkbox' ? input.checked
                         : typeof field.fallback === 'number' ? Number(input.value) : input.value;
                     profile.preferences[key] = value;
-                    const text = JSON.stringify(profile, null, 2);
+                    const text = serializeWorkbenchProfile(profile);
                     parseWorkbenchProfile(text);
                     json.value = text;
                     status.textContent = 'Draft updated. Apply to save.';
@@ -240,9 +319,9 @@ export class SettingsWidget extends BaseWidget {
         }
         const captureCurrent = (): void => {
             try {
-                display(JSON.stringify({ schemaVersion: 1, name: 'My workbench',
+                display(serializeWorkbenchProfile({ schemaVersion: 1, name: 'My workbench',
                     preferences: Object.fromEntries(Object.entries(profileFields).map(([key, field]) =>
-                        [key, this.preferences.get(key, field.fallback)])) }, null, 2));
+                        [key, this.preferences.get(key, field.fallback)])) }));
                 status.textContent = 'Current effective settings captured. Copy the JSON to export.';
             } catch (error) { status.textContent = 'Current settings cannot be exported: ' + String(error); }
         };
@@ -275,12 +354,13 @@ export class SettingsWidget extends BaseWidget {
                     }
                     throw new Error(String(error) + (rollbackErrors.length ? ' Rollback failed: ' + rollbackErrors.join(', ') : ' Applied preferences restored.'));
                 }
-                display(JSON.stringify(profile, null, 2));
+                display(serializeWorkbenchProfile(profile));
                 status.textContent = 'Applied profile: ' + profile.name + '. Workspace overrides may take precedence.';
             } catch (error) { status.textContent = String(error); }
             finally { apply.disabled = false; }
         });
         section.append(heading, info, select, controls, fields, json, status);
+        attachSavedProfiles(section, json, display, status);
         captureCurrent();
         return section;
     }

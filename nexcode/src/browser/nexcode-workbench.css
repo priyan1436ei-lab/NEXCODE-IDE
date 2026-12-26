@@ -280,3 +280,59 @@ body[data-nx-glass][data-nx-material="solid"] { --nx-weight: 100%; --nx-frost: n
         transform: scale(.96);
     }
 }
+
+/* Keep the command picker and settings reachable even when every tool is pinned. */
+#nexcode-workspace-bar .nx-pinned-tools {
+    display: flex;
+    gap: inherit;
+    min-width: 0;
+    max-width: 48%;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    padding: 1px;
+}
+#nexcode-workspace-bar .nx-pinned-tools button { flex: none; }
+#nexcode-workspace-bar button[hidden] { display: none; }
+#nexcode-workspace-bar[data-density="compact"] {
+    min-height: 36px;
+    max-height: 36px;
+    padding-inline: 8px;
+    gap: 2px;
+}
+#nexcode-workspace-bar[data-density="compact"] button { height: 25px; min-width: 26px; padding: 3px; }
+#nexcode-workspace-bar .nx-pinned-tools button:focus-visible { outline-offset: -2px; }
+@media (max-width: 640px) {
+    #nexcode-workspace-bar { padding-inline: 6px; gap: 2px; }
+    #nexcode-workspace-bar .nx-command-search { font-size: 0; width: 32px; gap: 0; }
+}
+.nx-toolbar-options {
+    box-sizing: border-box;
+    width: min(410px, 94vw);
+    max-height: 90vh;
+    overflow: auto;
+    padding: 22px;
+    background: var(--nx-chrome, var(--theia-sideBar-background));
+    color: var(--theia-foreground);
+    border: 1px solid var(--nx-rim, var(--theia-widget-border));
+    border-radius: 18px;
+    box-shadow: 0 24px 56px #0004, inset 0 1px #fff2;
+    font: inherit;
+}
+.nx-toolbar-options::backdrop { background: #090e1d70; }
+.nx-toolbar-options h2 { margin: 0; font-size: 18px; }
+.nx-toolbar-options p, .nx-toolbar-options small { color: var(--theia-descriptionForeground); line-height: 1.5; }
+.nx-toolbar-options > div {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+    gap: 3px;
+    margin-block: 14px;
+}
+.nx-toolbar-options label, .nx-toolbar-options footer { display: flex; align-items: center; justify-content: space-between; }
+.nx-toolbar-options div label { justify-content: flex-start; gap: 7px; padding: 6px; border-radius: 8px; cursor: pointer; }
+.nx-toolbar-options div label:hover { background: var(--theia-list-hoverBackground); }
+.nx-toolbar-options footer { margin-top: 16px; flex-wrap: wrap; gap: 8px; }
+.nx-toolbar-options button, .nx-toolbar-options select {
+    cursor: pointer; color: var(--theia-input-foreground); background: var(--theia-input-background);
+    padding: 7px 10px; border: 1px solid var(--theia-widget-border); border-radius: 8px; font: inherit;
+}
+.nx-toolbar-options button.theia-button { background: var(--theia-button-background); color: var(--theia-button-foreground); }

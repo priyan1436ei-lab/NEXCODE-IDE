@@ -1,3 +1,4 @@
+import { WorkspaceSession } from './workspace-session';
 // Register Monaco syntax definitions against the editor already provided by Theia.
 import 'monaco-editor/esm/vs/basic-languages/monaco.contribution.js';
 import './json-syntax';
@@ -88,7 +89,9 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
             get: (target, property) => property === 'install' ? install : Reflect.get(target, property)
         });
     }).inSingletonScope();
-    bind(CommandContribution).to(EditorCheck).inSingletonScope();
+    bind(WorkspaceSession).toSelf().inSingletonScope();
+    bind(EditorCheck).toSelf().inSingletonScope();
+    bind(CommandContribution).toService(EditorCheck);
     bind(SecurityAuditReader).toDynamicValue(ctx =>
         ctx.container.get<ServiceConnectionProvider>(RemoteConnectionProvider)
             .createProxy<SecurityAuditReader>(securityAuditPath)).inSingletonScope();
@@ -98,7 +101,7 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
         ctx.container.get<ServiceConnectionProvider>(RemoteConnectionProvider)
             .createProxy<LanguageAnalysis>(languageAnalysisPath)
     ).inSingletonScope();
-    bind(SettingsWidget).toSelf().inSingletonScope();
+    bind(SettingsWidget).toSelf().inTransientScope();
     bind(WidgetFactory).toDynamicValue(({ container }) => ({
         id: SettingsWidget.ID,
         createWidget: () => container.get(SettingsWidget)
@@ -109,36 +112,36 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
         ctx.container.get<ServiceConnectionProvider>(RemoteConnectionProvider)
             .createProxy<GitService>(gitServicePath)
     ).inSingletonScope();
-    bind(GitWidget).toSelf().inSingletonScope();
+    bind(GitWidget).toSelf().inTransientScope();
     bind(WidgetFactory).toDynamicValue(({ container }) => ({
         id: GitWidget.ID,
         createWidget: () => container.get(GitWidget)
     })).inSingletonScope();
     bindViewContribution(bind, GitViewContribution);
-    bind(DeploymentWidget).toSelf().inSingletonScope();
+    bind(DeploymentWidget).toSelf().inTransientScope();
     bind(WidgetFactory).toDynamicValue(({ container }) => ({
         id: DeploymentWidget.ID,
-        createWidget: () => container.get(DeploymentWidget)
+        createWidget: () => container.get(WorkspaceSession).scope(container.get(DeploymentWidget))
     })).inSingletonScope();
     bindViewContribution(bind, DeploymentViewContribution);
     bind(CheckpointService).toDynamicValue(ctx =>
         ctx.container.get<ServiceConnectionProvider>(RemoteConnectionProvider)
             .createProxy<CheckpointService>(checkpointServicePath)
     ).inSingletonScope();
-    bind(LanguageWidget).toSelf().inSingletonScope();
+    bind(LanguageWidget).toSelf().inTransientScope();
     bind(WidgetFactory).toDynamicValue(({ container }) => ({
         id: LanguageWidget.ID,
-        createWidget: () => container.get(LanguageWidget)
+        createWidget: () => container.get(WorkspaceSession).scope(container.get(LanguageWidget))
     })).inSingletonScope();
     bindViewContribution(bind, LanguageViewContribution);
     bind(ParallelService).toDynamicValue(ctx =>
         ctx.container.get<ServiceConnectionProvider>(RemoteConnectionProvider)
             .createProxy<ParallelService>(parallelServicePath)
     ).inSingletonScope();
-    bind(ParallelWidget).toSelf().inSingletonScope();
+    bind(ParallelWidget).toSelf().inTransientScope();
     bind(WidgetFactory).toDynamicValue(({ container }) => ({
         id: ParallelWidget.ID,
-        createWidget: () => container.get(ParallelWidget)
+        createWidget: () => container.get(WorkspaceSession).scope(container.get(ParallelWidget))
     })).inSingletonScope();
     bindViewContribution(bind, ParallelViewContribution);
     bind(DatabaseService).toDynamicValue(ctx =>
@@ -153,66 +156,66 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
         ctx.container.get<ServiceConnectionProvider>(RemoteConnectionProvider)
             .createProxy<WorkspaceEditService>(workspaceEditServicePath)
     ).inSingletonScope();
-    bind(DatabaseWidget).toSelf().inSingletonScope();
+    bind(DatabaseWidget).toSelf().inTransientScope();
     bind(WidgetFactory).toDynamicValue(({ container }) => ({
         id: DatabaseWidget.ID,
-        createWidget: () => container.get(DatabaseWidget)
+        createWidget: () => container.get(WorkspaceSession).scope(container.get(DatabaseWidget))
     })).inSingletonScope();
     bindViewContribution(bind, DatabaseViewContribution);
-    bind(DesignWidget).toSelf().inSingletonScope();
+    bind(DesignWidget).toSelf().inTransientScope();
     bind(WidgetFactory).toDynamicValue(({ container }) => ({
         id: DesignWidget.ID,
-        createWidget: () => container.get(DesignWidget)
+        createWidget: () => container.get(WorkspaceSession).scope(container.get(DesignWidget))
     })).inSingletonScope();
     bindViewContribution(bind, DesignViewContribution);
     bind(PermissionService).toSelf().inSingletonScope();
-    bind(PermissionsWidget).toSelf().inSingletonScope();
+    bind(PermissionsWidget).toSelf().inTransientScope();
     bind(WidgetFactory).toDynamicValue(({ container }) => ({
         id: PermissionsWidget.ID,
-        createWidget: () => container.get(PermissionsWidget)
+        createWidget: () => container.get(WorkspaceSession).scope(container.get(PermissionsWidget))
     })).inSingletonScope();
     bindViewContribution(bind, PermissionsViewContribution);
     bind(SecurityService).toDynamicValue(ctx =>
         ctx.container.get<ServiceConnectionProvider>(RemoteConnectionProvider)
             .createProxy<SecurityService>(securityServicePath)
     ).inSingletonScope();
-    bind(SecurityWidget).toSelf().inSingletonScope();
+    bind(SecurityWidget).toSelf().inTransientScope();
     bind(WidgetFactory).toDynamicValue(({ container }) => ({
         id: SecurityWidget.ID,
-        createWidget: () => container.get(SecurityWidget)
+        createWidget: () => container.get(WorkspaceSession).scope(container.get(SecurityWidget))
     })).inSingletonScope();
     bindViewContribution(bind, SecurityViewContribution);
-    bind(AgentWidget).toSelf().inSingletonScope();
+    bind(AgentWidget).toSelf().inTransientScope();
     bind(WidgetFactory).toDynamicValue(({ container }) => ({
         id: AgentWidget.ID,
         createWidget: () => container.get(AgentWidget)
     })).inSingletonScope();
     bindViewContribution(bind, AgentViewContribution);
-    bind(ModelWidget).toSelf().inSingletonScope();
+    bind(ModelWidget).toSelf().inTransientScope();
     bind(WidgetFactory).toDynamicValue(({ container }) => ({
         id: ModelWidget.ID,
         createWidget: () => container.get(ModelWidget)
     })).inSingletonScope();
     bindViewContribution(bind, ModelViewContribution);
-    bind(ApiWidget).toSelf().inSingletonScope();
+    bind(ApiWidget).toSelf().inTransientScope();
     bind(WidgetFactory).toDynamicValue(({ container }) => ({
         id: ApiWidget.ID,
-        createWidget: () => container.get(ApiWidget)
+        createWidget: () => container.get(WorkspaceSession).scope(container.get(ApiWidget))
     })).inSingletonScope();
     bindViewContribution(bind, ApiViewContribution);
-    bind(ArchitectureWidget).toSelf().inSingletonScope();
+    bind(ArchitectureWidget).toSelf().inTransientScope();
     bind(WidgetFactory).toDynamicValue(({ container }) => ({
         id: ArchitectureWidget.ID,
         createWidget: () => container.get(ArchitectureWidget)
     })).inSingletonScope();
     bindViewContribution(bind, ArchitectureViewContribution);
-    bind(RequirementsWidget).toSelf().inSingletonScope();
+    bind(RequirementsWidget).toSelf().inTransientScope();
     bind(WidgetFactory).toDynamicValue(({ container }) => ({
         id: RequirementsWidget.ID,
         createWidget: () => container.get(RequirementsWidget)
     })).inSingletonScope();
     bindViewContribution(bind, RequirementsViewContribution);
-    bind(WelcomeWidget).toSelf().inSingletonScope();
+    bind(WelcomeWidget).toSelf().inTransientScope();
     bind(WidgetFactory).toDynamicValue(({ container }) => ({
         id: WelcomeWidget.ID,
         createWidget: () => container.get(WelcomeWidget)

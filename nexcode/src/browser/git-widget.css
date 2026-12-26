@@ -58,3 +58,26 @@
     padding: 8px;
     font-size: var(--theia-ui-font-size0);
 }
+
+.nexcode-git-paths {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    max-height: 32vh;
+    overflow: auto;
+    gap: 3px;
+}
+.nexcode-git-path {
+    padding: 6px 8px;
+    border-radius: 5px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--theia-foreground);
+    font: inherit;
+    overflow-wrap: anywhere;
+    text-align: left;
+    cursor: pointer;
+}
+.nexcode-git-path:is(:hover, :focus-visible) {
+    background: var(--theia-list-hoverBackground);
+    border-color: var(--theia-focusBorder);
+}

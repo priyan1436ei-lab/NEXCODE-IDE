@@ -73,8 +73,8 @@ export class DeploymentWidget extends BaseWidget {
             const command = getDeploymentCommand(action, imageName);
             await this.workspaceService.ready;
             const roots = await this.workspaceService.roots;
-            if (roots.length === 0) {
-                status.textContent = 'Open a workspace before deploying.';
+            if (this.isDisposed || roots.length !== 1) {
+                status.textContent = 'Open one workspace folder before deploying.';
                 return;
             }
             const cwd = roots[0].resource.path.fsPath();
@@ -82,8 +82,10 @@ export class DeploymentWidget extends BaseWidget {
                 title: action === 'localhost' ? 'NEXCODE Local Build' : 'NEXCODE Docker Build',
                 cwd
             });
+            if (this.isDisposed) { terminal.dispose(); return; }
             await this.terminalService.open(terminal);
             await terminal.start();
+            if (this.isDisposed || !await this.trust.getWorkspaceTrust() || this.isDisposed) { terminal.dispose(); return; }
             await terminal.executeCommand({ cwd, args: command });
             status.textContent = `${action === 'localhost' ? 'Local build' : 'Docker build'} started in the integrated terminal.`;
         } catch (error) {

@@ -104,8 +104,8 @@ export class ParallelWidget extends BaseWidget {
                 if (!await this.trust.getWorkspaceTrust()) { throw new Error('This action requires a trusted workspace.'); }
                 await this.workspaceService.ready;
                 const roots = await this.workspaceService.roots;
-                if (!roots.length) {
-                    throw new Error('Open a Git workspace first.');
+                if (this.isDisposed || roots.length !== 1) {
+                    throw new Error('Open one Git workspace folder first.');
                 }
                 const comparisons = await this.parallel.compareRealities(roots[0].resource.path.fsPath(), paths, testFile.value);
                 this.renderResults(comparisons, results);
@@ -136,8 +136,8 @@ export class ParallelWidget extends BaseWidget {
             }
             await this.workspaceService.ready;
             const roots = await this.workspaceService.roots;
-            if (roots.length === 0) {
-                status.textContent = 'Open a Git workspace first.';
+            if (this.isDisposed || roots.length !== 1) {
+                status.textContent = 'Open one Git workspace folder first.';
                 return;
             }
             const names = namesText.split(',').map(name => name.trim()).filter(Boolean);
@@ -163,8 +163,8 @@ export class ParallelWidget extends BaseWidget {
             }
             await this.workspaceService.ready;
             const roots = await this.workspaceService.roots;
-            if (roots.length === 0) {
-                throw new Error('Open a Git workspace first.');
+            if (this.isDisposed || roots.length !== 1) {
+                throw new Error('Open one Git workspace folder first.');
             }
             const realities = await this.parallel.listRealities(roots[0].resource.path.fsPath());
             select.replaceChildren();
@@ -206,8 +206,8 @@ export class ParallelWidget extends BaseWidget {
             }
             await this.workspaceService.ready;
             const roots = await this.workspaceService.roots;
-            if (roots.length === 0) {
-                throw new Error('Open a Git workspace first.');
+            if (this.isDisposed || roots.length !== 1) {
+                throw new Error('Open one Git workspace folder first.');
             }
             await this.parallel.removeReality(roots[0].resource.path.fsPath(), realityPath);
             const refreshed = await this.refreshRealities(select, remove, status);

@@ -56,3 +56,9 @@
 .nx-icons select { color: var(--theia-dropdown-foreground); background: var(--theia-dropdown-background); }
 .nx-icons .nx-file-badge { align-self: center; transform: scale(1.4); margin-inline: 6px; }
 .nx-icons :focus-visible { outline: 2px solid var(--theia-focusBorder); outline-offset: 2px; }
+
+.nx-live-checks { padding: 12px; border: 1px solid var(--theia-widget-border); border-radius: 10px; }
+.nx-live-checks > label, .nx-live-checks > div:first-of-type { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.nx-live-checks > small { line-height: 1.5; color: var(--theia-descriptionForeground); }
+.nx-live-checks button.theia-button { margin: 0; white-space: normal; height: auto; }
+.nx-live-locations:empty { display: none; }

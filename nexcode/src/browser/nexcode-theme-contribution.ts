@@ -1,3 +1,4 @@
+import { configureToolbar, toolbarTools } from './toolbar-preferences';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BoxLayout, Widget } from '@lumino/widgets';
 import { CommandRegistry, MessageService } from '@theia/core/lib/common';
@@ -38,7 +39,7 @@ export class NexcodeThemeContribution implements FrontendApplicationContribution
         bar.id = 'nexcode-workspace-bar';
         bar.node.setAttribute('role', 'group');
         bar.node.setAttribute('aria-label', 'Workspace shortcuts');
-        const add = (icon: string, label: string, action: () => unknown): HTMLButtonElement => {
+        const add = (icon: string, label: string, action?: () => unknown): HTMLButtonElement => {
             const button = document.createElement('button');
             button.type = 'button';
             button.title = label;
@@ -47,7 +48,7 @@ export class NexcodeThemeContribution implements FrontendApplicationContribution
             glyph.className = 'codicon codicon-' + icon;
             glyph.setAttribute('aria-hidden', 'true');
             button.append(glyph);
-            button.onclick = async () => {
+            if (action) button.onclick = async () => {
                 try { await action(); }
                 catch { void this.messages.error('Unable to run ' + label + '.'); }
             };
@@ -59,10 +60,18 @@ export class NexcodeThemeContribution implements FrontendApplicationContribution
         const search = add('search', 'Search commands', () => this.commands.executeCommand('workbench.action.showCommands'));
         search.className = 'nx-command-search';
         search.append('Search commands');
-        for (const [icon, label, id] of [
-            ['source-control', 'Toggle Git studio', 'git'], ['copilot', 'Toggle Agent studio', 'agent'],
-            ['checklist', 'Toggle Requirements studio', 'requirements'], ['settings-gear', 'Toggle appearance settings', 'settings']
-        ]) add(icon, label, () => this.commands.executeCommand('nexcode:' + id + ':toggle'));
+        const group = document.createElement('div');
+        group.className = 'nx-pinned-tools';
+        bar.node.append(group);
+        const buttons = new Map(toolbarTools.map(([id, label, icon]) => {
+            const button = add(icon, 'Toggle ' + label + ' studio', () =>
+                this.commands.executeCommand('nexcode:' + id + ':toggle'));
+            group.append(button);
+            return [id, button] as const;
+        }));
+        const customize = add('settings', 'Customize workspace toolbar');
+        add('settings-gear', 'Toggle appearance settings', () => this.commands.executeCommand('nexcode:settings:toggle'));
+        configureToolbar(bar.node, customize, buttons, () => app.shell.fit());
         BoxLayout.setStretch(bar, 0);
         layout.insertWidget(1, bar);
         const sync = (): void => bar.setHidden(!document.body.classList.contains('nexcode-native-style'));

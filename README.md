@@ -112,3 +112,5 @@ On a fresh layout, open tools from View as needed. The editor bundles 89 Monaco 
 | [Apple materials](https://developer.apple.com/design/human-interface-guidelines/materials) | Keep code surfaces readable and limit glass effects to controls and navigation. |
 
 Windows desktop tests record performance.json and screenshots in the desktop evidence artifact. Compare multiple runs on similar hardware before interpreting latency differences. Electron process working sets may overlap and omit external workers.
+
+[Developer customization guide and engineering review](docs/IDE-CUSTOMIZATION-REVIEW.md)

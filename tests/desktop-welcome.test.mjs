@@ -234,6 +234,22 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
     assert.equal(await page.getByLabel('Glass accent', { exact: true }).inputValue(), 'blue');
     await mkdir('release-evidence/desktop', { recursive: true });
     await page.screenshot({ path: 'release-evidence/desktop/glass-settings.png' });
+    await page.getByRole('button', { name: 'Customize workspace toolbar' }).click();
+    const toolbar = page.getByRole('dialog', { name: 'Workspace toolbar' });
+    await toolbar.getByLabel('Toolbar density').selectOption('compact');
+    await toolbar.getByLabel('Show Git shortcut').uncheck();
+    assert.equal(await page.locator('#nexcode-workspace-bar').getAttribute('data-density'), 'compact');
+    assert.equal(await page.locator('[aria-label="Toggle Git studio"]').isVisible(), false);
+    await page.screenshot({ path: 'release-evidence/desktop/toolbar.png' });
+    await toolbar.getByRole('button', { name: 'Reset toolbar' }).click();
+    await toolbar.getByRole('button', { name: 'Done', exact: true }).click();
+    await page.getByRole('button', { name: 'Toggle Git studio' }).waitFor();
+    await page.getByLabel('Filter editor controls').fill('cursorBlinking');
+    await page.getByLabel('Cursor blinking', { exact: true }).selectOption('solid');
+    await page.getByText('Cursor blinking saved.', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Reset Cursor blinking' }).click();
+    await page.getByText('Cursor blinking reset.', { exact: true }).waitFor();
+    await page.getByLabel('Filter editor controls').fill('');
     await page.getByRole('button', { name: 'Use NEXCODE Pearl', exact: true }).click();
     await page.waitForFunction(() => {
         const raw = getComputedStyle(document.body).getPropertyValue('--theia-editor-background').trim().toLowerCase();
@@ -262,6 +278,13 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
     const captured = JSON.parse(await page.getByLabel('Workbench profile JSON', { exact: true }).inputValue());
     assert.equal(captured.preferences['editor.minimap.enabled'], false);
     assert.equal(captured.preferences['editor.wordWrap'], 'on');
+    await page.getByLabel('New profile name').fill('Review setup');
+    await page.getByRole('button', { name: 'Save draft locally' }).click();
+    assert.equal(await page.getByLabel('Saved profiles', { exact: true }).inputValue(), 'Review setup');
+    await page.getByRole('button', { name: 'Load saved draft' }).click();
+    assert.equal(JSON.parse(await page.getByLabel('Workbench profile JSON').inputValue()).name, 'Review setup');
+    await page.getByRole('button', { name: 'Delete saved profile' }).click();
+    assert.ok(await page.getByLabel('Saved profiles', { exact: true }).isDisabled());
 });
 
 test('opens a selected folder from Welcome without trusting its contents', { timeout: 90_000 }, async t => {

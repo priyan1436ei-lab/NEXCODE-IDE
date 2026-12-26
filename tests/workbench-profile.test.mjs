@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseWorkbenchProfile, workbenchPresets, profileFields } from '../nexcode/lib/browser/workbench-profile.js';
+import { parseWorkbenchProfile, serializeWorkbenchProfile, workbenchPresets, profileFields } from '../nexcode/lib/browser/workbench-profile.js';
 
 test('all portable presets contain valid allowlisted preferences', () => {
-    assert.equal(workbenchPresets.length, 4);
+    assert.equal(workbenchPresets.length, 5);
     for (const preset of workbenchPresets) {
         assert.deepEqual(parseWorkbenchProfile(JSON.stringify(preset)), preset);
         assert.equal(Object.keys(preset.preferences).length, Object.keys(profileFields).length);
@@ -22,4 +22,77 @@ test('allows a partial profile and refuses unknown top-level fields', () => {
     const profile = { schemaVersion: 1, name: 'Minimal', preferences: { 'editor.tabSize': 2 } };
     assert.deepEqual(parseWorkbenchProfile(JSON.stringify(profile)), profile);
     assert.throws(() => parseWorkbenchProfile(JSON.stringify({ ...profile, commands: ['anything'] })), /Invalid/);
+});
+
+test('original Slate and Pearl themes use readable primary text and button contrast', async () => {
+    const { nexcodeThemes } = await import('../nexcode/lib/browser/nexcode-themes.js');
+    const lum = color => {
+        const rgb = color.match(/[a-f0-9]{2}/gi).map(x => parseInt(x, 16) / 255)
+            .map(x => x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
+        return rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
+    };
+    const contrast = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+    for (const theme of nexcodeThemes) {
+        const c = theme.json.colors;
+        for (const [fg, bg] of [['editor.foreground','editor.background'],['sideBar.foreground','sideBar.background'],
+            ['descriptionForeground','sideBar.background'],['button.foreground','button.background'],
+            ['list.activeSelectionForeground','list.activeSelectionBackground']]) {
+            assert.ok(contrast(c[fg], c[bg]) >= 4.5, theme.id + ': ' + fg + ' / ' + bg);
+        }
+    }
+});
+
+test('portable profile round trip preserves Unicode and quoted font lists', () => {
+    const profile = { schemaVersion: 1, name: 'தமிழ்: "Focus"', preferences: {
+        'editor.fontFamily': 'Consolas, "Courier New", monospace', 'editor.insertSpaces': false
+    } };
+    assert.deepEqual(parseWorkbenchProfile('\ufeff' + serializeWorkbenchProfile(profile)), profile);
+    assert.throws(() => serializeWorkbenchProfile({ ...profile, preferences: { 'api.key': 'hidden' } }), /invalid preference/);
+    assert.throws(() => serializeWorkbenchProfile({ ...profile, preferences: { 'editor.tabSize': NaN } }), /invalid preference/);
+});
+
+test('duplicate JSON keys, including escaped equivalents, are rejected', () => {
+    for (const text of [
+        '{"schemaVersion":1,"name":"A","name":"B","preferences":{"editor.tabSize":4}}',
+        String.raw`{"schemaVersion":1,"name":"A","preferences":{"editor.tabSize":4,"editor.tabSiz\u0065":2}}`
+    ]) assert.throws(() => parseWorkbenchProfile(text), /Duplicate/);
+});
+
+test('profiles reject prompt controls, CSS functions, excess bytes and untrusted error text', () => {
+    const profile = { schemaVersion: 1, name: 'Valid', preferences: { 'editor.tabSize': 2 } };
+    for (const name of ['Focus\nApprove now', 'Focus\u202e', 'Focus\u2069']) {
+        assert.throws(() => parseWorkbenchProfile(JSON.stringify({ ...profile, name })), /Invalid/);
+    }
+    for (const font of ['url(example)', 'Mono; color:red', 'Mono\u2028Bold']) {
+        assert.throws(() => serializeWorkbenchProfile({ ...profile, preferences: { 'editor.fontFamily': font } }), /invalid preference/);
+    }
+    assert.throws(() => parseWorkbenchProfile('語'.repeat(8001)), /24,000/);
+    for (const text of ['{"secret-value":', JSON.stringify({ ...profile, preferences: { 'secret-value': 1 } })]) {
+        assert.throws(() => parseWorkbenchProfile(text), error => !error.message.includes('secret-value'));
+    }
+});
+
+import { readProfiles, saveDraft } from '../nexcode/lib/browser/saved-profiles.js';
+import { parseToolbar, toolbarTools } from '../nexcode/lib/browser/toolbar-preferences.js';
+
+test('saved drafts enforce limits and require overwrite confirmation', () => {
+    let raw = null;
+    const storage = { getItem: () => raw, setItem: (_, value) => { raw = value; } };
+    const draft = JSON.stringify(workbenchPresets[0]);
+    assert.equal(saveDraft(storage, draft, ' Reader ', assert.fail), 'Reader');
+    const snapshot = raw;
+    assert.equal(saveDraft(storage, JSON.stringify(workbenchPresets[1]), 'Reader', () => false), undefined);
+    assert.equal(raw, snapshot);
+    assert.throws(() => saveDraft(storage, draft, '   ', assert.fail));
+    for (let i=1; i<20; i++) saveDraft(storage, draft, 'Profile ' + i, assert.fail);
+    assert.throws(() => saveDraft(storage, draft, 'Overflow', assert.fail));
+    assert.equal(readProfiles(storage).length, 20);
+    raw = '[{"schemaVersion":1,"name":"Bad","preferences":{"terminal.command":"unsafe"}}]';
+    assert.throws(() => readProfiles(storage));
+});
+test('toolbar settings resolve only known command identifiers', () => {
+    assert.equal(new Set(toolbarTools.map(([id]) => id)).size, 13);
+    assert.deepEqual(parseToolbar('{broken'), parseToolbar(null));
+    assert.deepEqual(parseToolbar('{"density":"compact","pinned":["api","api","arbitrary"]}'),
+        {density:'compact', pinned:['api']});
 });

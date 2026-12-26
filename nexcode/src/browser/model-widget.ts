@@ -1,3 +1,5 @@
+import { WorkspaceSession } from './workspace-session';
+import { checkProviderAccess, selectionEvent, workspaceModels } from './model-session';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget } from '@theia/core/lib/browser/widgets/widget';
 import { PermissionService } from './permission-service';
@@ -13,8 +15,10 @@ import {
 export class ModelWidget extends BaseWidget {
     static readonly ID = 'nexcode.model';
     private discoveryRequest?: AbortController;
+    private discovered?: { provider: string; endpoint: string; models: Set<string> };
 
-    constructor(@inject(PermissionService) private readonly permissions: PermissionService) {
+    constructor(@inject(WorkspaceSession) private readonly session: WorkspaceSession,
+        @inject(PermissionService) private readonly permissions: PermissionService) {
         super();
         this.id = ModelWidget.ID;
         this.title.label = 'Models';
@@ -85,29 +89,54 @@ export class ModelWidget extends BaseWidget {
         useModel.textContent = 'Use Selected Model in Agent';
         useModel.disabled = true;
 
-        form.append(provider, endpoint, apiKey, test, cancel);
+        const note = document.createElement('small');
+        note.style.gridColumn = '1 / -1';
+        note.textContent = 'In Ask mode, Discover Models permits one request to the displayed local endpoint. Remote destinations require confirmation.';
+        form.append(provider, endpoint, apiKey, note, test, cancel);
         content.append(heading, capability, form, status, modelList, useModel);
         this.node.append(content);
 
-        let currentProvider = provider.value;
+        const invalidate = (): void => {
+            this.discovered = undefined;
+            const active = this.discoveryRequest;
+            this.discoveryRequest = undefined;
+            active?.abort();
+            status.textContent = active ? 'Model discovery cancelled.' : 'Discover models again to use this configuration.';
+            modelList.replaceChildren();
+            modelList.disabled = useModel.disabled = cancel.disabled = true;
+            test.disabled = false;
+        };
+        this.addEventListener(endpoint, 'input', () => { apiKey.value = ''; invalidate(); });
+        this.addEventListener(apiKey, 'input', invalidate);
+        this.toDispose.push(this.session.onDidSwitch(() => {
+            invalidate();
+            provider.value = 'ollama';
+            endpoint.value = defaultAIProviderEndpoints.ollama;
+            apiKey.value = '';
+            apiKey.disabled = true;
+            status.textContent = '';
+        }));
+        this.toDispose.push({ dispose: () => { apiKey.value = ''; invalidate(); } });
         this.addEventListener(form, 'submit', event => {
             event.preventDefault();
-            void this.testConnection(provider.value, endpoint.value, apiKey.value, status, modelList, useModel, test, cancel);
+            this.discovered = undefined;
+            void this.session.track('Discovering models', () =>
+                this.testConnection(provider.value, endpoint.value, apiKey.value, status, modelList, useModel, test, cancel));
         });
-        this.addEventListener(cancel, 'click', () => this.discoveryRequest?.abort());
+        this.addEventListener(cancel, 'click', invalidate);
         this.addEventListener(useModel, 'click', () => {
+            if (this.discovered?.provider !== provider.value || this.discovered.endpoint !== endpoint.value ||
+                !this.discovered.models.has(modelList.value)) {
+                invalidate();
+                apiKey.value = '';
+                return;
+            }
             this.saveModelSelection(provider.value, endpoint.value, modelList.value, status);
         });
         this.addEventListener(provider, 'change', () => {
-            this.discoveryRequest?.abort();
-            if (provider.value !== currentProvider) {
-                apiKey.value = '';
-                currentProvider = provider.value;
-            }
+            invalidate();
+            apiKey.value = '';
             apiKey.disabled = provider.value === 'ollama';
-            useModel.disabled = true;
-            modelList.replaceChildren();
-            modelList.disabled = true;
             if (Object.values(defaultAIProviderEndpoints).includes(endpoint.value)) {
                 endpoint.value = defaultAIProviderEndpoints[provider.value as keyof typeof defaultAIProviderEndpoints];
             }
@@ -132,22 +161,23 @@ export class ModelWidget extends BaseWidget {
         modelList.disabled = true;
         useModel.disabled = true;
         const controller = new AbortController();
+        this.discoveryRequest?.abort();
         this.discoveryRequest = controller;
+        const deadline = setTimeout(() => controller.abort(), 20000);
         test.disabled = true;
         cancel.disabled = false;
         try {
-            if (this.permissions.get('network') === 'deny') {
-                throw new Error('Network access is denied by the Permission Dashboard.');
-            }
             const request = createModelListRequest(providerValue, endpointValue, apiKey);
-            const response = await fetch(request.url, { ...request.init, signal: controller.signal });
+            checkProviderAccess(this.permissions, request.url, 'Discover models');
+            const response = await fetch(request.url, { ...request.init, redirect: 'error', signal: controller.signal });
+            if (response.status === 401 || response.status === 403) throw new Error('Access refused. Check the API key and provider permissions.');
+            if (response.status === 429) throw new Error('Provider rate limit or quota reached. Try again later.');
             if (!response.ok) {
                 throw new Error(`${providerName} returned HTTP ${response.status}.`);
             }
             const payload: unknown = await response.json();
-            if (controller.signal.aborted) {
-                return;
-            }
+            if (this.discoveryRequest !== controller) return;
+            controller.signal.throwIfAborted();
             const models = extractAvailableModels(providerValue, payload);
             if (!models) {
                 throw new Error(`${providerName} returned an invalid model list.`);
@@ -165,16 +195,20 @@ export class ModelWidget extends BaseWidget {
                 option.textContent = `${model.id}${size}`;
                 modelList.append(option);
             }
+            this.discovered = { provider: providerValue, endpoint: endpointValue, models: new Set(models.map(model => model.id)) };
             modelList.disabled = false;
             useModel.disabled = false;
             status.textContent = providerValue === 'ollama'
                 ? `Connected • ${models.length} local model${models.length === 1 ? '' : 's'} available`
                 : `Connected • ${models.length} models available`;
         } catch (error) {
+            if (this.discoveryRequest !== controller) return;
             status.textContent = controller.signal.aborted
-                ? 'Model discovery cancelled.'
+                ? 'Model discovery timed out after 20 seconds. Check the endpoint and try again.'
+                : error instanceof SyntaxError ? 'Provider returned malformed JSON.'
                 : `Connection failed: ${error instanceof Error ? error.message : String(error)}`;
         } finally {
+            clearTimeout(deadline);
             if (this.discoveryRequest === controller) {
                 this.discoveryRequest = undefined;
                 test.disabled = false;
@@ -185,7 +219,8 @@ export class ModelWidget extends BaseWidget {
 
     private saveModelSelection(providerValue: string, endpointValue: string, modelName: string, status: HTMLElement): void {
         try {
-            const selection = saveAIModelSelection(window.localStorage, providerValue, endpointValue, modelName);
+            const selection = saveAIModelSelection(workspaceModels(window.localStorage, this.session.key), providerValue, endpointValue, modelName);
+            window.dispatchEvent(new CustomEvent(selectionEvent, { detail: this.session.key }));
             status.textContent = `Saved ${selection.provider} model "${selection.model}" for Agent Studio. API keys are not saved.`;
         } catch (error) {
             status.textContent = `Could not save model selection: ${error instanceof Error ? error.message : String(error)}`;

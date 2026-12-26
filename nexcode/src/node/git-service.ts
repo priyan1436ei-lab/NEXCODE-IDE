@@ -13,13 +13,17 @@ export class GitServiceImpl implements GitService {
         const hasHead = await this.hasHead(root);
         const branch = await this.git(root, ['branch', '--show-current']);
         const branchesOutput = await this.git(root, ['branch', '--format=%(refname:short)']);
-        const statusOutput = await this.git(root, ['status', '--porcelain=v1', '-z'], true);
+        const statusOutput = await this.git(root, ['status', '--porcelain=v1', '--untracked-files=all', '-z'], true);
         const status: Array<{ status: string; path: string }> = [];
-        for (const entry of statusOutput.split('\0').filter(Boolean)) {
+        const records = statusOutput.split('\0');
+        for (let i = 0; i < records.length; i++) {
+            const entry = records[i];
             if (entry.length < 4 || entry[2] !== ' ') {
                 continue;
             }
             status.push({ status: entry.slice(0, 2), path: entry.slice(3) });
+            // Porcelain -z includes a second, unprefixed source path for renames/copies.
+            if (/[RC]/.test(entry.slice(0, 2))) i++;
         }
         const conflicts = status.filter(entry =>
             entry.status.includes('U') || entry.status === 'AA' || entry.status === 'DD'
@@ -116,7 +120,21 @@ export class GitServiceImpl implements GitService {
     async diffFile(workspacePath: string, filePath: string, staged: boolean): Promise<string> {
         const root = this.resolveWorkspace(workspacePath);
         const gitPath = this.resolveGitPath(filePath);
-        return this.git(root, ['diff', ...(staged ? ['--cached'] : []), '--', gitPath]);
+        if (!staged) {
+            const untracked = await this.git(root, ['ls-files', '--others', '--exclude-standard', '-z', '--', gitPath], true);
+            if (untracked === gitPath + '\0') {
+                // Git represents a new file as a diff against /dev/null, including on Windows.
+                try {
+                    return await this.git(root, ['diff', '--no-index', '--no-ext-diff', '--no-textconv', '--', '/dev/null', gitPath]);
+                } catch (error) {
+                    const result = error as { code?: number; stdout?: string };
+                    // --no-index implies --exit-code; one means a difference was found.
+                    if (result.code === 1 && result.stdout) return result.stdout;
+                    throw error;
+                }
+            }
+        }
+        return this.git(root, ['diff', '--no-ext-diff', '--no-textconv', ...(staged ? ['--cached'] : []), '--', gitPath]);
     }
 
     async stageFile(workspacePath: string, filePath: string, allowStage: boolean): Promise<string> {
@@ -190,7 +208,7 @@ export class GitServiceImpl implements GitService {
     }
 
     private async git(cwd: string, args: string[], preserveWhitespace = false): Promise<string> {
-        const output = await execFileAsync('git', args, { cwd, windowsHide: true, maxBuffer: 10 * 1024 * 1024 });
+        const output = await execFileAsync('git', ['--literal-pathspecs', ...args], { cwd, windowsHide: true, maxBuffer: 10 * 1024 * 1024 });
         return preserveWhitespace ? output.stdout : output.stdout.trim();
     }
 }

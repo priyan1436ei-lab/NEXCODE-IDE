@@ -10,11 +10,24 @@ $destination = Join-Path $env:RUNNER_TEMP ("nexcode-installed-" + [guid]::NewGui
 $report = [ordered]@{
     schemaVersion = 1; revision = $manifest.commit; installer = $artifact.file
     sha256 = $artifact.sha256; install = 'not-performed'; launch = 'not-performed'
-    uninstall = 'not-performed'; signatureVerification = 'not-performed'; qualification = 'blocked'
+    uninstall = 'not-performed'; signatureVerification = 'not-performed'; signerThumbprint = $null; qualification = 'blocked'
 }
 $exe = Join-Path $destination 'NEXCODE.exe'
 $uninstaller = Join-Path $destination 'Uninstall NEXCODE.exe'
 try {
+    $signature = Get-AuthenticodeSignature -FilePath $installer
+    $report.signatureVerification = [string]$signature.Status
+    if ($signature.SignerCertificate) { $report.signerThumbprint = $signature.SignerCertificate.Thumbprint }
+    # CI can qualify an unsigned alpha, but release signing must be explicitly
+    # required and pinned to an independently configured publisher certificate.
+    if ($env:NEXCODE_REQUIRE_SIGNED -eq '1') {
+        if ($signature.Status -ne 'Valid' -or !$env:NEXCODE_SIGNER_THUMBPRINT -or
+            $report.signerThumbprint -ne $env:NEXCODE_SIGNER_THUMBPRINT) {
+            throw 'Release requires a valid Authenticode signature from the configured publisher'
+        }
+    } elseif ($signature.Status -ne 'Valid' -and $signature.Status -ne 'NotSigned') {
+        throw "Installer has an invalid signature: $($signature.Status)"
+    }
     if (Test-Path $destination) { throw 'Installation directory already exists' }
     $install = Start-Process -FilePath $installer -ArgumentList "/S /D=$destination" -Wait -PassThru
     if ($install.ExitCode -ne 0 -or !(Test-Path $exe -PathType Leaf)) { throw "Silent installation failed: $($install.ExitCode)" }

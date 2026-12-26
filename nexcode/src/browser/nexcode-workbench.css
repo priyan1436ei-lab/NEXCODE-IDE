@@ -1,0 +1,338 @@
+/* Restrained, native-inspired styling; retain Theia's actual shell and controls. */
+body.nexcode-native-style {
+    --theia-ui-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", sans-serif;
+}
+.nexcode-native-style .theia-button {
+    border-radius: 7px;
+    font-weight: 600;
+}
+.nexcode-native-style .theia-button:focus-visible,
+.nexcode-native-style button:focus-visible,
+.nexcode-native-style select:focus-visible,
+.nexcode-native-style input:focus-visible {
+    outline: 2px solid var(--theia-focusBorder);
+    outline-offset: 2px;
+}
+.nexcode-native-style .nexcode-welcome-content {
+    width: min(920px, 100%);
+    padding: clamp(24px, 6vw, 74px);
+}
+.nexcode-native-style .nexcode-welcome-eyebrow {
+    letter-spacing: .08em;
+    font-size: 13px;
+}
+.nexcode-native-style .nexcode-welcome-content h1 {
+    max-width: 680px;
+    font-size: clamp(28px, 4vw, 43px);
+    font-weight: 650;
+    letter-spacing: -.035em;
+}
+.nexcode-native-style .nexcode-welcome-actions {
+    gap: 12px;
+}
+.nexcode-native-style .nexcode-welcome-actions button {
+    padding: 9px 17px;
+    min-height: 36px;
+}
+.nexcode-native-style .nexcode-welcome-principles article {
+    border-radius: 13px;
+    padding: 20px;
+    background: var(--theia-sideBar-background);
+    border-color: var(--theia-widget-border);
+}
+.nexcode-native-style .nexcode-settings-content {
+    max-width: 790px;
+    padding: 24px;
+}
+.nexcode-native-style .nexcode-settings-content select,
+.nexcode-native-style .nexcode-settings-content input,
+.nexcode-native-style .nexcode-profile-section textarea {
+    border-radius: 8px;
+}
+.nexcode-theme-gallery {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+    gap: 12px;
+    margin: 16px 0 22px;
+}
+.nexcode-theme-gallery button {
+    display: grid;
+    gap: 9px;
+    text-align: left;
+    border: 1px solid var(--theia-widget-border);
+    border-radius: 12px;
+    padding: 11px;
+    background: var(--theia-sideBar-background);
+    color: var(--theia-foreground);
+    cursor: pointer;
+}
+.nexcode-theme-gallery button[aria-pressed="true"] {
+    border: 2px solid var(--theia-focusBorder);
+    padding: 10px;
+}
+.nexcode-theme-preview {
+    display: grid;
+    grid-template-columns: 28% auto;
+    height: 64px;
+    border: 1px solid var(--preview-border);
+    border-radius: 7px;
+    overflow: hidden;
+    background: var(--preview-editor);
+}
+.nexcode-theme-preview i {
+    display: block;
+    background: var(--preview-sidebar);
+    border-right: 1px solid var(--preview-border);
+}
+.nexcode-theme-preview b {
+    display: block;
+    margin: 14px 14px 30px 12px;
+    border-radius: 3px;
+    background: var(--preview-accent);
+    height: 4px;
+    box-shadow: 10px 10px 0 var(--preview-muted), 0 20px 0 var(--preview-muted);
+    opacity: .85;
+}
+
+#nexcode-workspace-bar {
+    display:flex; align-items:center; gap:5px; padding:0 14px;
+    min-height:42px; max-height:42px; box-sizing:border-box;
+    background:var(--theia-sideBar-background); border-bottom:1px solid var(--theia-widget-border);
+}
+#nexcode-workspace-bar button {
+    display:flex; align-items:center; justify-content:center; gap:8px;
+    color:var(--theia-foreground); background:transparent; border:1px solid transparent;
+    border-radius:8px; height:29px; min-width:29px; cursor:pointer; font:inherit;
+}
+#nexcode-workspace-bar .nx-command-search {
+    background:var(--theia-input-background); border-color:var(--theia-input-border);
+    color:var(--theia-descriptionForeground); width:min(360px,42vw); margin-inline:auto;
+}
+#nexcode-workspace-bar button:hover, .nx-project:hover { background:var(--theia-list-activeSelectionBackground); }
+.nexcode-native-style #theia-main-content-panel .lm-TabBar-tab {
+    border-radius:8px 8px 0 0; margin-inline:1px;
+}
+.nexcode-native-style .theia-side-panel .theia-TreeNode { border-radius:6px; }
+.nexcode-native-style .theia-app-sidebar-container .lm-TabBar-tab.lm-mod-current {
+    background:var(--theia-list-activeSelectionBackground); border-radius:10px;
+}
+.nexcode-native-style .quick-input-widget {
+    border-radius:15px; border:1px solid var(--theia-widget-border);
+    box-shadow:0 14px 42px #0003; overflow:hidden;
+}
+.nexcode-native-style .quick-input-widget .monaco-list-row { border-radius:6px; }
+.nexcode-native-style .nexcode-welcome-widget {
+    background:radial-gradient(ellipse at 10% 15%,color-mix(in srgb,var(--theia-focusBorder) 13%,transparent),transparent 65%),var(--theia-editor-background);
+}
+.nexcode-welcome-widget { container-type:inline-size; }
+.nexcode-welcome-widget main.nexcode-welcome-content {
+    display:grid; grid-template-columns:42% 58%; width:min(780px,94%); margin:clamp(20px,9vh,104px) auto;
+    padding:0; border:1px solid var(--theia-widget-border); border-radius:20px;
+    overflow:hidden; background:var(--theia-editor-background); box-shadow:0 18px 52px #0002;
+}
+.nx-start,.nx-recent { padding:clamp(18px,4cqw,38px); min-width:0; }
+.nx-start { background:var(--theia-sideBar-background); text-align:center; }
+.nx-start h1::before {
+    content:""; display:block; margin:0 auto 20px; width:72px; height:72px; border-radius:19px;
+    background:linear-gradient(55deg,transparent 43%,#fff 44% 55%,transparent 56%) center/34px 38px no-repeat,
+    linear-gradient(90deg,#fff 20%,transparent 20% 80%,#fff 80%) center/34px 38px no-repeat,
+    linear-gradient(145deg,#40a2ef,#5144bc); box-shadow:inset 0 1px 2px #fff6,0 6px 15px #25469833;
+}
+.nx-start .nexcode-welcome-actions { display:grid; }
+.nx-recent h2 { margin:0 0 18px; font-size:18px; }
+.nx-recent input,.nx-project {
+    width:100%; box-sizing:border-box; border-radius:9px; padding:10px; color:var(--theia-foreground); font:inherit;
+}
+.nx-recent input { background:var(--theia-input-background); border:1px solid var(--theia-input-border); margin-bottom:16px; }
+.nx-recent > div { max-height:310px; overflow:auto; color:var(--theia-descriptionForeground); }
+.nx-project { display:block; text-align:left; background:transparent; cursor:pointer; border:0; font-weight:600; }
+.nx-project,.nx-project small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.nx-project small { display:block; margin-top:4px; color:var(--theia-descriptionForeground); font-weight:400; }
+@container (max-width:580px) {
+    .nexcode-welcome-widget main.nexcode-welcome-content { grid-template-columns:100%; }
+}
+@media(max-width:500px) {
+    #nexcode-workspace-bar .nx-command-search { font-size:0; width:32px; gap:0; }
+}
+
+/* Keep the workspace title clear of the menus on compact Windows displays. */
+@media (max-width: 900px) {
+    .nexcode-native-style #theia-custom-title {
+        left: auto;
+        right: 148px;
+        transform: none;
+        max-width: max(0px, calc(100% - 560px));
+    }
+    .nexcode-native-style .nexcode-settings-content label {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 5px;
+    }
+}
+
+/* Keep the code and terminal opaque. Only the welcome panel and command picker
+   need backdrop sampling. Static chrome uses bounded highlights instead. */
+body[data-nx-glass] {
+    --nx-accent: #91c9ff;
+    --nx-ambient: #9a88ff;
+    --nx-weight: 81%;
+    --nx-frost: blur(14px) saturate(135%);
+    --nx-pane: color-mix(in srgb, var(--theia-sideBar-background) var(--nx-weight), transparent);
+    --nx-rim: color-mix(in srgb, var(--theia-foreground) 17%, transparent);
+    --nx-glint: linear-gradient(125deg, #ffffff17, transparent 35%, var(--nx-tint));
+    --nx-tint: color-mix(in srgb, var(--nx-accent) 9%, transparent);
+    --nx-chrome: var(--nx-glint), var(--theia-sideBar-background);
+    --theia-focusBorder: var(--nx-accent);
+    --theia-button-background: var(--nx-accent);
+    --theia-button-hoverBackground: color-mix(in srgb, var(--nx-accent) 88%, var(--theia-foreground));
+    --theia-textLink-foreground: var(--nx-accent);
+    --theia-tab-activeBorderTop: var(--nx-accent);
+    --theia-activityBar-foreground: var(--nx-accent);
+    --theia-activityBar-activeBorder: var(--nx-accent);
+    --theia-list-activeSelectionBackground: color-mix(in srgb, var(--nx-accent) 20%, var(--theia-sideBar-background));
+    accent-color: var(--nx-accent);
+}
+body[data-nx-glass="midnight"] { color-scheme: dark; }
+body[data-nx-glass="dawn"] { color-scheme: light; --nx-accent: #0758b4; --nx-ambient: #c594ff; }
+body[data-nx-glass="midnight"][data-nx-accent="violet"] { --nx-accent: #c9b3ff; }
+body[data-nx-glass="midnight"][data-nx-accent="mint"] { --nx-accent: #75e2c4; }
+body[data-nx-glass="midnight"][data-nx-accent="amber"] { --nx-accent: #ffca81; }
+body[data-nx-glass="dawn"][data-nx-accent="violet"] { --nx-accent: #6535b5; }
+body[data-nx-glass="dawn"][data-nx-accent="mint"] { --nx-accent: #04654d; }
+body[data-nx-glass="dawn"][data-nx-accent="amber"] { --nx-accent: #90450b; }
+body[data-nx-glass][data-nx-material="clear"] { --nx-weight: 65%; --nx-frost: blur(7px); }
+body[data-nx-glass][data-nx-material="solid"] { --nx-weight: 100%; --nx-frost: none; --nx-glint: none; }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+    body[data-nx-glass][data-nx-material] { --nx-weight: 100%; --nx-frost: none; --nx-glint: none; }
+}
+[data-nx-glass] #nexcode-workspace-bar,
+[data-nx-glass] #theia-top-panel,
+[data-nx-glass] #theia-statusBar,
+[data-nx-glass] .theia-app-sidebar-container,
+[data-nx-glass] #theia-main-content-panel .lm-TabBar {
+    background: var(--nx-chrome);
+    box-shadow: inset 0 1px var(--nx-rim);
+}
+[data-nx-glass] #nexcode-workspace-bar .nx-command-search {
+    border-radius: 999px;
+    border-color: var(--nx-rim);
+    background: var(--nx-glint), var(--theia-input-background);
+    box-shadow: inset 0 1px #ffffff21, 0 2px 6px #0000000d;
+    white-space: nowrap;
+}
+[data-nx-glass] #nexcode-workspace-bar button:hover,
+[data-nx-glass] .nx-project:hover {
+    color: var(--nx-accent);
+    border-color: var(--nx-rim);
+    background: var(--nx-tint);
+}
+[data-nx-glass] .nexcode-welcome-widget {
+    background:
+        radial-gradient(ellipse at 12% 15%, color-mix(in srgb, var(--nx-accent) 29%, transparent), transparent 54%),
+        radial-gradient(ellipse at 89% 92%, color-mix(in srgb, var(--nx-ambient) 24%, transparent), transparent 53%),
+        var(--theia-editor-background);
+}
+[data-nx-glass] .nexcode-welcome-widget main.nexcode-welcome-content,
+[data-nx-glass] .quick-input-widget {
+    background: var(--nx-glint), var(--nx-pane);
+    backdrop-filter: var(--nx-frost);
+    border-color: var(--nx-rim);
+    box-shadow: inset 0 1px #ffffff30, 0 18px 46px #0002, 0 3px 12px #0001;
+}
+[data-nx-glass] .nx-start { background: var(--nx-tint); }
+[data-nx-glass] .nx-start h1::before {
+    box-shadow: inset 0 1px 3px #fff9, 0 8px 20px var(--nx-tint);
+}
+[data-nx-glass] :is(.nx-glass-controls, .nexcode-theme-gallery button, .lm-Menu, .dialogBlock) {
+    background-image: var(--nx-glint);
+    background-color: var(--theia-sideBar-background);
+    border-radius: 14px;
+    border-color: var(--nx-rim);
+    box-shadow: inset 0 1px #ffffff1f, 0 3px 10px #0000000c;
+}
+[data-nx-glass] .nexcode-theme-gallery button[aria-pressed="true"] {
+    border-color: var(--nx-accent);
+    background-color: var(--theia-list-activeSelectionBackground);
+}
+[data-nx-glass] main[class^="nexcode-"] :is(button, input, select, textarea) {
+    border-radius: 9px;
+}
+[data-nx-glass] main[class^="nexcode-"] .theia-button { box-shadow: inset 0 1px #ffffff32, 0 2px 4px #0001; }
+[data-nx-glass] :is(button, input, select, textarea):focus-visible {
+    outline: 2px solid var(--nx-accent);
+    outline-offset: 2px;
+}
+@keyframes nx-reveal {
+    from { opacity: .65; transform: translateY(5px) scale(.993); }
+    to { opacity: 1; transform: none; }
+}
+@keyframes nx-pick {
+    from { opacity: .7; }
+    to { opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    [data-nx-glass][data-nx-motion="system"] .nexcode-welcome-content { animation: nx-reveal 220ms ease-out; }
+    [data-nx-glass][data-nx-motion="system"] :is(.quick-input-widget, .lm-Menu) { animation: nx-pick 95ms ease-out; }
+    [data-nx-glass][data-nx-motion="system"] :is(#nexcode-workspace-bar button, .nexcode-theme-gallery button, .nexcode-welcome-actions button) {
+        transition: transform 140ms ease-out;
+    }
+    [data-nx-glass][data-nx-motion="system"] .nexcode-theme-gallery button:hover { transform: translateY(-2px); }
+    [data-nx-glass][data-nx-motion="system"] :is(#nexcode-workspace-bar button, .nexcode-welcome-actions button):active {
+        transform: scale(.96);
+    }
+}
+
+/* Keep the command picker and settings reachable even when every tool is pinned. */
+#nexcode-workspace-bar .nx-pinned-tools {
+    display: flex;
+    gap: inherit;
+    min-width: 0;
+    max-width: 48%;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    padding: 1px;
+}
+#nexcode-workspace-bar .nx-pinned-tools button { flex: none; }
+#nexcode-workspace-bar button[hidden] { display: none; }
+#nexcode-workspace-bar[data-density="compact"] {
+    min-height: 36px;
+    max-height: 36px;
+    padding-inline: 8px;
+    gap: 2px;
+}
+#nexcode-workspace-bar[data-density="compact"] button { height: 25px; min-width: 26px; padding: 3px; }
+#nexcode-workspace-bar .nx-pinned-tools button:focus-visible { outline-offset: -2px; }
+@media (max-width: 640px) {
+    #nexcode-workspace-bar { padding-inline: 6px; gap: 2px; }
+    #nexcode-workspace-bar .nx-command-search { font-size: 0; width: 32px; gap: 0; }
+}
+.nx-toolbar-options {
+    box-sizing: border-box;
+    width: min(410px, 94vw);
+    max-height: 90vh;
+    overflow: auto;
+    padding: 22px;
+    background: var(--nx-chrome, var(--theia-sideBar-background));
+    color: var(--theia-foreground);
+    border: 1px solid var(--nx-rim, var(--theia-widget-border));
+    border-radius: 18px;
+    box-shadow: 0 24px 56px #0004, inset 0 1px #fff2;
+    font: inherit;
+}
+.nx-toolbar-options::backdrop { background: #090e1d70; }
+.nx-toolbar-options h2 { margin: 0; font-size: 18px; }
+.nx-toolbar-options p, .nx-toolbar-options small { color: var(--theia-descriptionForeground); line-height: 1.5; }
+.nx-toolbar-options > div {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+    gap: 3px;
+    margin-block: 14px;
+}
+.nx-toolbar-options label, .nx-toolbar-options footer { display: flex; align-items: center; justify-content: space-between; }
+.nx-toolbar-options div label { justify-content: flex-start; gap: 7px; padding: 6px; border-radius: 8px; cursor: pointer; }
+.nx-toolbar-options div label:hover { background: var(--theia-list-hoverBackground); }
+.nx-toolbar-options footer { margin-top: 16px; flex-wrap: wrap; gap: 8px; }
+.nx-toolbar-options button, .nx-toolbar-options select {
+    cursor: pointer; color: var(--theia-input-foreground); background: var(--theia-input-background);
+    padding: 7px 10px; border: 1px solid var(--theia-widget-border); border-radius: 8px; font: inherit;
+}
+.nx-toolbar-options button.theia-button { background: var(--theia-button-background); color: var(--theia-button-foreground); }

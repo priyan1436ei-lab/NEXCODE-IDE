@@ -20,7 +20,7 @@ export class PermissionsWidget extends BaseWidget {
         heading.textContent = 'Permission Dashboard';
         const note = document.createElement('p');
         note.className = 'nexcode-permissions-note';
-        note.textContent = 'Sensitive actions start denied or require approval. Workspace reads are the least-privilege default.';
+        note.textContent = 'Choices apply to this workspace. Previous global grants are not transferred. These controls apply to NEXCODE actions and do not sandbox extensions.';
 
         const labels: Record<PermissionKind, string> = {
             'workspace-read': 'Workspace reads',
@@ -48,7 +48,15 @@ export class PermissionsWidget extends BaseWidget {
                 option.selected = this.permissions.get(kind) === mode;
                 select.append(option);
             }
-            this.addEventListener(select, 'change', () => this.permissions.set(kind, select.value as PermissionMode));
+            this.addEventListener(select, 'change', () => {
+                try {
+                    this.permissions.set(kind, select.value as PermissionMode);
+                    note.textContent = labels[kind] + ' saved for this workspace.';
+                } catch {
+                    select.value = this.permissions.get(kind);
+                    note.textContent = 'Permission was not saved. Check local storage access.';
+                }
+            });
             row.append(name, select);
             list.append(row);
         }

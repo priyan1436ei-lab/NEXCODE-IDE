@@ -7,6 +7,18 @@ import { nodeOptions } from './gen-esbuild.node.mjs';
 import { electronOptions } from './gen-esbuild.electron.mjs';
 import esbuild from 'esbuild';
 
+// Share one editor API so Monaco grammar registrations reach Theia models.
+browserOptions.plugins.unshift({
+    name: 'nexcode-monaco-grammars',
+    setup(build) {
+        build.onResolve({ filter: /editor\/editor\.api\.js$/ }, args => {
+            if (args.importer.replaceAll('\\', '/').includes('/monaco-editor/esm/vs/basic-languages/')) {
+                return build.resolve('@theia/monaco-editor-core', { resolveDir: args.resolveDir, kind: args.kind });
+            }
+        });
+    }
+});
+
 const browserContext = await esbuild.context(browserOptions);
 const nodeContext = await esbuild.context(nodeOptions);
 const electronContext = await esbuild.context(electronOptions);

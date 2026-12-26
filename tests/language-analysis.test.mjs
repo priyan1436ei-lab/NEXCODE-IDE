@@ -25,3 +25,75 @@ test('rejects path traversal, duplicates, excessive bytes and invalid cursor off
         {files:[{path:'a.ts',text:''}],entry:'a.ts',offset:1},
     ]) await assert.rejects(service.analyze(request));
 });
+test('semantic references cross imports but exclude unrelated local names', async () => {
+    const text = "import { total } from './model';\nconst amount = total(2);";
+    const result = await service.analyze({files:[{path:'model.ts',text:model},{path:'main.ts',text},
+        {path:'other.ts',text:'export function total() {}'}],entry:'main.ts',offset:text.lastIndexOf('total')+1});
+    assert.ok(result.references.some(r => r.path === 'model.ts'));
+    assert.ok(result.references.some(r => r.path === 'main.ts' && r.line === 2));
+    assert.ok(!result.references.some(r => r.path === 'other.ts'));
+    assert.ok(result.symbols.some(r => r.kind === 'function' && r.path === 'model.ts' && r.name === 'total'));
+});
+test('outline limits output and reports truncated symbols', async () => {
+    const text = Array.from({length:320}, (_,i) => 'export const x'+i+' = 1;').join('\n');
+    const result = await service.analyze({files:[{path:'large.ts',text}],entry:'large.ts'});
+    assert.equal(result.symbols.length,300);
+    assert.equal(result.truncated,true);
+});
+
+import { createRequire } from 'node:module';
+const resolveModule = createRequire(import.meta.url);
+test('Electron workbench ships version-aligned Theia contributions with resolvable entry points', () => {
+    const { dependencies } = resolveModule('../electron-app/package.json');
+    const lock = resolveModule('../package-lock.json');
+    for (const name of ['debug', 'task', 'test', 'console', 'scm', 'output', 'bulk-edit',
+        'file-search', 'outline-view', 'callhierarchy', 'typehierarchy']) {
+        const id = '@theia/' + name;
+        const manifest = resolveModule(id + '/package.json');
+        assert.equal(dependencies[id], dependencies['@theia/core'], id);
+        assert.equal(manifest.version, dependencies[id], id);
+        assert.equal(lock.packages['node_modules/' + id].version, manifest.version, id);
+        assert.ok(manifest.theiaExtensions.some(e => e.frontend), id);
+        for (const entry of manifest.theiaExtensions) {
+            for (const path of [entry.frontend, entry.backend].filter(Boolean)) {
+                resolveModule.resolve(id + '/' + path);
+            }
+        }
+    }
+});
+
+test('incremental checks refresh dependencies, missing imports and equal-length edits', async () => {
+    const session = new LanguageAnalysisImpl();
+    const main = { path: 'use.ts', text: "import { x } from './dep'; export const y: number = x;" };
+    const check = async text => (await session.analyze({
+        entry: main.path, files: text ? [main, { path: 'dep.ts', text }] : [main]
+    })).diagnostics.map(d => d.code);
+    const valid = 'export const x = 123;';
+    const invalid = "export const x = 'a';";
+    assert.ok((await check()).includes(2307));
+    assert.deepEqual(await check(valid), []);
+    assert.ok((await check(invalid)).includes(2322));
+    assert.deepEqual(await check(valid), []);
+    assert.ok((await check()).includes(2307));
+});
+
+test('definition navigation follows a changed re-export without stale locations', async () => {
+    const session = new LanguageAnalysisImpl();
+    const text = "import { total } from './index'; total(2);";
+    const check = async target => {
+        const result = await session.analyze({
+            entry: 'main.ts', offset: text.lastIndexOf('total') + 1,
+            files: [
+                { path: 'main.ts', text },
+                { path: 'index.ts', text: "export { total } from './" + target + "';" },
+                { path: 'one.ts', text: model },
+                { path: 'two.ts', text: model }
+            ]
+        });
+        assert.deepEqual(result.diagnostics, []);
+        assert.deepEqual(result.definitions.map(location => location.path), [target + '.ts']);
+    };
+    await check('one');
+    await check('two');
+    await check('one');
+});

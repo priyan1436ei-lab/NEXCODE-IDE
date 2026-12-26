@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { rm } from 'node:fs/promises';
+import { rm, stat, mkdtemp } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { DatabaseServiceImpl } from '../nexcode/lib/node/database-service.js';
@@ -10,6 +11,7 @@ test('closes databases opened by one-off query execution', async t => {
     t.after(() => rm(databasePath, { force: true }));
     const service = new DatabaseServiceImpl();
 
+    await service.execute(databasePath, "CREATE TABLE sample(id INTEGER)", true);
     await service.execute(databasePath, "SELECT 'NEXCODE_SQLITE_OK' AS result;", false);
 
     await rm(databasePath);
@@ -63,4 +65,15 @@ test('SQLite authorizer blocks external database attachments and unrestricted pr
     await assert.rejects(service.execute(databasePath, 'PRAGMA writable_schema=ON', true), /not authorized/);
     assert.ok((await service.execute(databasePath, 'PRAGMA table_info(records)', false)).rows.length > 0);
     assert.deepEqual((await service.execute(databasePath, 'SELECT * FROM records', false)).rows, []);
+});
+
+test('read-only queries and rejected writes leave a fresh workspace untouched', async t => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'SQLite read only '));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const file = path.join(root, '.nexcode', 'nexcode.sqlite');
+    const service = new DatabaseServiceImpl();
+    assert.deepEqual((await service.execute(file, 'SELECT 1', false)).rows, [[1]]);
+    await assert.rejects(service.execute(file, 'SELECT * FROM missing', false), /no such table/);
+    await assert.rejects(service.execute(file, 'CREATE TABLE t(id)', false), /allowlist/);
+    await assert.rejects(stat(path.dirname(file)), { code: 'ENOENT' });
 });

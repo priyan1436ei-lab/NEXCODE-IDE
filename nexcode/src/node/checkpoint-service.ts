@@ -35,7 +35,7 @@ export class CheckpointServiceImpl implements CheckpointService {
         } finally {
             await rm(temporary, { recursive: true, force: true });
         }
-        return { id: safeId, path: checkpointDir, createdAt: new Date().toISOString() };
+        return { id: safeId, path: checkpointDir, createdAt: this.creationTime(await lstat(checkpointDir)) };
     }
 
     async restoreCheckpoint(workspacePath: string, id: string): Promise<void> {
@@ -72,10 +72,18 @@ export class CheckpointServiceImpl implements CheckpointService {
             const path = join(base, entry.name);
             const info = await lstat(path);
             if (info.isDirectory() && !info.isSymbolicLink()) {
-                results.push({ id: entry.name, path, createdAt: new Date(info.mtimeMs).toISOString() });
+                results.push({ id: entry.name, path, createdAt: this.creationTime(info) });
             }
         }
-        return results.sort((a, b) => a.id.localeCompare(b.id));
+        // Manual and agent snapshots use different prefixes. Filesystems with coarse
+        // clocks may report identical birth times, so use the generated suffix on ties.
+        const stamp = (id: string) => Number(/^(?:agent|checkpoint|recovery)-(\d{1,15})$/.exec(id)?.[1] ?? 0);
+        return results.sort((a, b) => a.createdAt.localeCompare(b.createdAt)
+            || stamp(a.id) - stamp(b.id) || a.id.localeCompare(b.id));
+    }
+
+    private creationTime(info: { birthtimeMs: number; mtimeMs: number }): string {
+        return new Date(info.birthtimeMs > 0 ? info.birthtimeMs : info.mtimeMs).toISOString();
     }
 
     private async collect(root: string, skipLinks: boolean): Promise<Entry[]> {

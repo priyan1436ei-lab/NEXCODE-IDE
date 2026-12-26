@@ -72,3 +72,45 @@ benchmark/acceptance roadmap, see [IDE research and engineering](docs/IDE-RESEAR
 The production candidate build uses `npm run test:desktop:production` and
 `npm run dist:win`. An installer is not a qualified release until tested
 on clean Windows machines.
+
+## Native-inspired appearance and security activity
+
+Open **NEXCODE Settings** to switch between the original Slate and Pearl
+themes, or choose the built-in classic and high-contrast themes. Open
+**Security Studio → Refresh audit history** to inspect bounded, locally stored
+agent edit and secret scan events. Risky custom project execution requires a
+trusted workspace. See [native-style and security follow-up](docs/NATIVE-STYLE-AND-SECURITY.md)
+for qualification evidence and remaining release gates.
+
+## Theia desktop workbench
+
+NEXCODE uses the [Theia Electron example](https://github.com/eclipse-theia/theia/blob/master/examples/electron/package.json) as its composition reference. The app pins Theia contributions to 1.78.0 in electron-app/package.json. Product commands and views live in the nexcode workspace. The Theia CLI generates the Electron frontend and backend, then esbuild bundles them. Keep generated files out of source control.
+
+- Open one project, then open related JS/TS files. Choose **View → Languages → Check open JS/TS editors in Problems** or run **NEXCODE: Check Open JS/TS Editors** from the command palette. The local compiler checks eligible open buffers including unsaved edits (64 files, 1 MiB total). Closed imports can produce missing-module errors. Editing or closing a checked document clears this snapshot. Run the command again to refresh.
+- File Search, Output, Console, Tasks and Debug use official Theia modules. Inspect task commands before running them. They can execute local programs with your account permissions.
+- Outline, call/type hierarchies and bulk edits require language providers. The SCM, testing and debug frameworks need corresponding providers or adapters. This build does not automatically install marketplace extensions or provide a sandbox for external tools.
+
+On Windows, run `npm ci`, `npm run test:fixture`, `npm run verify:fixture`, then `npm run test:desktop:production`. Use `npm run dist:win` for packaging. Check signing, installation and uninstall separately before distribution.
+
+## Glass workbench and language tools
+
+On a fresh layout, open tools from View as needed. The editor bundles 89 Monaco basic syntax IDs (including variants), plus JSON and JSONC token coloring. Syntax highlighting does not provision language servers, runtimes or debuggers.
+
+- New profiles use Glass Midnight. Use **Toggle NEXCODE Settings** in the command palette to choose Glass Dawn, four accent colors, three material levels or reduced motion. Use Solid to remove glass blur. Existing theme preferences take precedence.
+- **View → Languages → File icons** edits a language badge and color. Reset restores the bundled style. The 69 groups cover 144 suffixes. A badge does not indicate a language server is running.
+- **Ctrl+Shift+X** opens Open VSX. Search for a language, check the publisher and compatibility, and review the install dialog. Package installation defaults to Deny. Set it to Ask in Permissions before installing. Network permission is required for this install flow. Catalog queries may contact Open VSX independently. Installed extensions can execute code as your user. UI confirmation is not OS isolation. Some tools require a separate SDK, language server or debugger. No external language packs are silently installed.
+- Search uses the existing Rust ripgrep executable. The backend now streams line-buffered matches, caps matching lines per file for bounded single-line queries and stops active searches on disconnect. Search-on-type defaults to 145 ms and following symlinks defaults to off. Both remain configurable.
+
+### Design and implementation references
+
+| Source | Design decision |
+| --- | --- |
+| [Theia Electron example](https://github.com/eclipse-theia/theia/blob/master/examples/electron/package.json) and [extension installation](https://theia-ide.org/docs/user_install_vscode_extensions/) | Compose the plugin host, VS Code compatibility layer, Open VSX and keyboard shortcuts as version-aligned modules. |
+| [VS Code extension service](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/services/extensions/common/abstractExtensionService.ts) | Use the host activation lifecycle instead of starting every language tool at launch. |
+| [Zed workspace](https://github.com/zed-industries/zed/blob/main/crates/workspace/src/workspace.rs) | Keep panes and docks under the existing workbench layout manager. |
+| [ripgrep traversal](https://github.com/BurntSushi/ripgrep/blob/master/crates/core/main.rs) and [Cursor public indexing notes](https://cursor.com/changelog/0-12-1-0-12-3) | Retain native search and ignore handling. No cloud codebase index is added here. |
+| [Apple materials](https://developer.apple.com/design/human-interface-guidelines/materials) | Keep code surfaces readable and limit glass effects to controls and navigation. |
+
+Windows desktop tests record performance.json and screenshots in the desktop evidence artifact. Compare multiple runs on similar hardware before interpreting latency differences. Electron process working sets may overlap and omit external workers.
+
+[Developer customization guide and engineering review](docs/IDE-CUSTOMIZATION-REVIEW.md)

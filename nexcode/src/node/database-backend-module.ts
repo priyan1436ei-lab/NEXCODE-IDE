@@ -1,3 +1,5 @@
+import { SecurityAuditTrail } from './security-audit';
+import { securityAuditPath } from '../common/security-audit';
 import { ContainerModule } from '@theia/core/shared/inversify';
 import { ConnectionHandler, RpcConnectionHandler } from '@theia/core/lib/common';
 import { databaseServicePath } from '../common/database-service';
@@ -18,10 +20,22 @@ import { workspaceEditServicePath } from '../common/workspace-edit-service';
 import { languageAnalysisPath } from '../common/language-analysis';
 import { LanguageAnalysisImpl } from './language-analysis';
 
-export default new ContainerModule(bind => {
-    bind(LanguageAnalysisImpl).toSelf().inSingletonScope();
+import { SearchInWorkspaceServer } from '@theia/search-in-workspace/lib/common/search-in-workspace-interface';
+import { NexcodeSearchServer } from './rust-search';
+
+export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
+    rebind(SearchInWorkspaceServer).to(NexcodeSearchServer).inTransientScope();
+    bind(SecurityAuditTrail).toSelf().inSingletonScope();
+    // Expose a read-only facade so a renderer cannot manufacture audit records.
+    bind(ConnectionHandler).toDynamicValue(ctx => new RpcConnectionHandler(securityAuditPath, () => ({
+        recent: () => ctx.container.get(SecurityAuditTrail).recent()
+    }))).inSingletonScope();
+    bind(LanguageAnalysisImpl).toSelf().inTransientScope();
     bind(ConnectionHandler).toDynamicValue(ctx =>
-        new RpcConnectionHandler(languageAnalysisPath, () => ctx.container.get(LanguageAnalysisImpl))
+        new RpcConnectionHandler(languageAnalysisPath, () => {
+            const session = ctx.container.get(LanguageAnalysisImpl);
+            return { analyze: session.analyze.bind(session) };
+        })
     ).inSingletonScope();
     bind(DatabaseServiceImpl).toSelf().inSingletonScope();
     bind(ConnectionHandler).toDynamicValue(ctx =>

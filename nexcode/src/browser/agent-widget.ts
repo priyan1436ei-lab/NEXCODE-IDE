@@ -1,3 +1,6 @@
+import { WorkspaceSession } from './workspace-session';
+import { checkProviderAccess, selectionEvent, workspaceModels } from './model-session';
+import { WorkspaceTrustService } from '@theia/workspace/lib/browser/workspace-trust-service';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget } from '@theia/core/lib/browser';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
@@ -34,10 +37,13 @@ export class AgentWidget extends BaseWidget {
     private fileChangeRequest?: AbortController;
     private testRunId?: string;
     private pendingEdits?: WorkspaceFilePreview[];
+    private pendingWorkspace?: string;
 
     constructor(
+        @inject(WorkspaceSession) private readonly session: WorkspaceSession,
         @inject(TestExecutionService) private readonly testExecution: TestExecutionService,
         @inject(WorkspaceService) private readonly workspaceService: WorkspaceService,
+        @inject(WorkspaceTrustService) private readonly trust: WorkspaceTrustService,
         @inject(PermissionService) private readonly permissions: PermissionService,
         @inject(CheckpointService) private readonly checkpoints: CheckpointService,
         @inject(WorkspaceEditService) private readonly workspaceEdits: WorkspaceEditService
@@ -48,7 +54,6 @@ export class AgentWidget extends BaseWidget {
         this.title.caption = 'Reviewable AI-assisted development';
         this.title.iconClass = 'codicon codicon-copilot';
         this.addClass('nexcode-agent-widget');
-
         const content = document.createElement('main');
         content.className = 'nexcode-agent-content';
         const heading = document.createElement('h2');
@@ -105,6 +110,7 @@ export class AgentWidget extends BaseWidget {
 
         const model = document.createElement('input');
         model.type = 'text';
+        model.placeholder = 'Enter a model for this endpoint';
         model.value = 'qwen2.5-coder:7b';
         model.setAttribute('aria-label', 'Agent model');
 
@@ -153,7 +159,14 @@ export class AgentWidget extends BaseWidget {
 
         const formActions = document.createElement('div');
         formActions.className = 'nexcode-agent-form-actions';
-        formActions.append(generate, coordinate, cancel, loadModel);
+        const active = document.createElement('small');
+        active.style.flexBasis = '100%';
+        active.style.overflowWrap = 'anywhere';
+        const describe = (): void => {
+            active.textContent = provider.selectedOptions[0].text + ' · ' + model.value +
+                ' — In Ask mode, Generate or Run permits the selected operation at the displayed local endpoint. Remote sends require confirmation.';
+        };
+        formActions.append(active, generate, coordinate, cancel, loadModel);
         form.append(provider, roleLabel, endpoint, model, apiKey, timeoutLabel, task, formActions);
 
         const plan = document.createElement('pre');
@@ -212,29 +225,82 @@ export class AgentWidget extends BaseWidget {
         content.append(heading, roleHint, form, plan, changePreview, status, actions);
         this.node.append(content);
 
+        const invalidate = (): void => {
+            this.planRequest?.abort();
+            this.fileChangeRequest?.abort();
+            this.planRequest = this.fileChangeRequest = undefined;
+            this.pendingWorkspace = undefined;
+            this.pendingEdits = undefined;
+            plan.textContent = 'No plan generated.';
+            changePreview.textContent = 'No file change proposed.';
+            status.textContent = '';
+            approve.disabled = run.disabled = generateChange.disabled = applyChange.disabled = true;
+            cancel.disabled = cancelChange.disabled = true;
+            generate.disabled = coordinate.disabled = false;
+            describe();
+        };
+        const load = (): void => {
+            if ((this.planRequest || this.fileChangeRequest) &&
+                !window.confirm('Cancel the current generation and switch to the saved model?')) return;
+            this.loadModelSelection(provider, endpoint, model, apiKey, status);
+            describe();
+        };
+        const reset = (): void => {
+            if (this.testRunId) void this.testExecution.cancelRun(this.testRunId).catch(() => undefined);
+            this.testRunId = undefined;
+            cancelTests.disabled = true;
+            role.value = 'developer';
+            task.value = apiKey.value = '';
+            provider.value = 'ollama';
+            apiKey.disabled = true;
+            endpoint.value = defaultAIProviderEndpoints.ollama;
+            model.value = 'qwen2.5-coder:7b';
+            invalidate();
+        };
+        this.toDispose.push(this.session.onDidSwitch(() => { reset(); load(); }));
+        const onSelection = (event: Event): void => {
+            if ((event as CustomEvent).detail === this.session.key) load();
+        };
+        window.addEventListener(selectionEvent, onSelection);
+        this.toDispose.push({ dispose: () => { window.removeEventListener(selectionEvent, onSelection); reset(); } });
+        const resetDestination = (): void => {
+            apiKey.value = model.value = '';
+            invalidate();
+            status.textContent = 'Enter a model for this endpoint or load a Model Studio selection.';
+        };
+        this.addEventListener(endpoint, 'input', resetDestination);
+        for (const input of [model, apiKey, task]) this.addEventListener(input, 'input', invalidate);
+        this.addEventListener(role, 'change', invalidate);
         this.addEventListener(form, 'submit', event => {
             event.preventDefault();
+            invalidate();
+            if (!model.value.trim()) {
+                status.textContent = 'Select or enter a model for this endpoint first.';
+                model.focus();
+                return;
+            }
             void this.generatePlan(provider.value, role.value, endpoint.value, model.value, apiKey.value, timeout.value, task.value,
                 plan, status, approve, generate, coordinate, cancel);
         });
         this.addEventListener(coordinate, 'click', () => {
+            invalidate();
+            if (!model.value.trim()) {
+                status.textContent = 'Select or enter a model for this endpoint first.';
+                model.focus();
+                return;
+            }
             void this.generateCoordinatedPlan(provider.value, endpoint.value, model.value, apiKey.value, timeout.value, task.value,
                 plan, status, approve, generate, coordinate, cancel);
         });
-        let currentProvider = provider.value;
         this.addEventListener(provider, 'change', () => {
-            if (provider.value !== currentProvider) {
-                apiKey.value = '';
-                currentProvider = provider.value;
-            }
+            resetDestination();
             apiKey.disabled = provider.value === 'ollama';
             if (Object.values(defaultAIProviderEndpoints).includes(endpoint.value)) {
                 endpoint.value = defaultAIProviderEndpoints[provider.value as keyof typeof defaultAIProviderEndpoints];
             }
         });
-        this.addEventListener(loadModel, 'click', () => {
-            this.loadModelSelection(provider, endpoint, model, apiKey, status);
-        });
+        this.addEventListener(loadModel, 'click', load);
+        load();
         this.addEventListener(cancel, 'click', () => {
             this.planRequest?.abort();
         });
@@ -268,7 +334,8 @@ export class AgentWidget extends BaseWidget {
             void this.createCheckpoint(status);
         });
         this.addEventListener(restore, 'click', () => {
-            void this.restoreLatest(status);
+            restore.disabled = true;
+            void this.restoreLatest(status).finally(() => { restore.disabled = false; });
         });
     }
 
@@ -280,7 +347,7 @@ export class AgentWidget extends BaseWidget {
         status: HTMLElement
     ): void {
         try {
-            const selection = readAIModelSelection(window.localStorage);
+            const selection = readAIModelSelection(workspaceModels(window.localStorage, this.session.key));
             if (!selection) {
                 status.textContent = 'No Model Studio selection has been saved.';
                 return;
@@ -342,14 +409,16 @@ export class AgentWidget extends BaseWidget {
                 role: 'user',
                 content: taskText
             }], controller.signal, content => {
-                plan.textContent = `${plan.textContent ?? ''}${content}`;
+                if (this.planRequest === controller && !controller.signal.aborted) plan.textContent = `${plan.textContent ?? ''}${content}`;
             });
+            controller.signal.throwIfAborted();
             if (!plan.textContent?.trim()) {
                 throw new Error('AI provider returned no plan content.');
             }
             approve.disabled = false;
             status.textContent = 'Plan ready for review. Nothing was applied.';
         } catch (error) {
+            if (this.planRequest !== controller) return;
             if (timedOut) {
                 plan.textContent = 'Plan generation timed out. Partial output discarded.';
                 status.textContent = `Plan generation timed out after ${timeoutSeconds} seconds.`;
@@ -367,10 +436,9 @@ export class AgentWidget extends BaseWidget {
             }
             if (this.planRequest === controller) {
                 this.planRequest = undefined;
+                generate.disabled = coordinate.disabled = false;
+                cancel.disabled = true;
             }
-            generate.disabled = false;
-            coordinate.disabled = false;
-            cancel.disabled = true;
         }
     }
 
@@ -432,7 +500,7 @@ export class AgentWidget extends BaseWidget {
                     role: 'user',
                     content: `Task:\n${taskText}\n\nPrior role findings:\n${roleOutputs.length > 0 ? roleOutputs.join('\n\n') : '(none; you are first)'}`
                 }], controller.signal, content => {
-                    plan.textContent = `${plan.textContent ?? ''}${content}`;
+                    if (this.planRequest === controller && !controller.signal.aborted) plan.textContent = `${plan.textContent ?? ''}${content}`;
                 });
                 clearTimeout(timeoutId);
                 timeoutId = undefined;
@@ -449,6 +517,7 @@ export class AgentWidget extends BaseWidget {
             approve.disabled = false;
             status.textContent = `Coordinated plan ready for review. ${roles.length} roles completed; nothing was applied.`;
         } catch (error) {
+            if (this.planRequest !== controller) return;
             plan.textContent = timedOutRole
                 ? `Coordinated plan timed out during ${timedOutRole}. Partial output discarded.`
                 : controller.signal.aborted
@@ -465,10 +534,9 @@ export class AgentWidget extends BaseWidget {
             }
             if (this.planRequest === controller) {
                 this.planRequest = undefined;
+                generate.disabled = coordinate.disabled = false;
+                cancel.disabled = true;
             }
-            generate.disabled = false;
-            coordinate.disabled = false;
-            cancel.disabled = true;
         }
     }
 
@@ -499,20 +567,23 @@ export class AgentWidget extends BaseWidget {
         let timedOut = false;
         let timeoutSeconds: number | undefined;
         try {
+            if (!await this.trust.getWorkspaceTrust()) { throw new Error('This action requires a trusted workspace.'); }
             timeoutSeconds = parseGenerationTimeoutSeconds(timeoutValue);
             if (this.permissions.get('network') === 'deny') {
                 throw new Error('Network access is denied by the Permission Dashboard.');
             }
+            if (this.permissions.get('workspace-read') === 'deny') throw new Error('Workspace read permission is required to preview changes.');
             await this.workspaceService.ready;
             const roots = await this.workspaceService.roots;
-            if (roots.length === 0) {
-                throw new Error('Open a workspace before generating a file change.');
+            if (roots.length !== 1) {
+                throw new Error('Open one workspace folder before generating a file change.');
             }
 
             timeoutId = setTimeout(() => {
                 timedOut = true;
                 controller.abort();
             }, timeoutSeconds * 1000);
+            controller.signal.throwIfAborted();
             const content = await this.requestChat(providerValue, endpointValue, apiKey, modelName, [{
                 role: 'system',
                 content: `${getAgentRoleInstruction(roleValue)}\nReturn JSON only with exactly this shape: {"edits":[{"path":"workspace/relative/file","content":"complete UTF-8 file content"}]}. Propose 1 to 10 file replacements. Never use markdown fences. Do not edit .git or .nexcode. Do not claim changes were applied.`
@@ -520,6 +591,7 @@ export class AgentWidget extends BaseWidget {
                 role: 'user',
                 content: `Task:\n${taskText}\n\nApproved plan:\n${planText}`
             }], true, controller.signal);
+            if (this.fileChangeRequest !== controller) return;
             if (controller.signal.aborted) {
                 previewElement.textContent = 'No file change proposed.';
                 status.textContent = 'File change generation cancelled.';
@@ -527,28 +599,37 @@ export class AgentWidget extends BaseWidget {
             }
             const parsed: unknown = JSON.parse(content);
             if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)
+                || Object.keys(parsed).some(key => key !== 'edits')
                 || !('edits' in parsed) || !Array.isArray(parsed.edits)
                 || parsed.edits.length < 1 || parsed.edits.length > 10) {
                 throw new Error('The AI provider must return a JSON object with 1 to 10 file edits.');
             }
             const edits: WorkspaceFileEdit[] = parsed.edits.map((edit: unknown) => {
                 if (!edit || typeof edit !== 'object' || Array.isArray(edit)
+                    || Object.keys(edit).some(key => key !== 'path' && key !== 'content')
                     || !('path' in edit) || typeof edit.path !== 'string'
                     || !('content' in edit) || typeof edit.content !== 'string') {
                     throw new Error('Each proposed edit must contain string path and content fields.');
                 }
                 return { path: edit.path, content: edit.content };
             });
+            const read = this.permissions.get('workspace-read');
+            if (read === 'deny' || (read === 'ask' && !window.confirm('Read the proposed files to display the change preview?'))) {
+                throw new Error('Workspace read permission is required to preview changes.');
+            }
             const previews = await this.workspaceEdits.previewFiles(
                 roots[0].resource.path.fsPath(),
                 edits
             );
+            if (this.fileChangeRequest !== controller) return;
             if (controller.signal.aborted) {
                 previewElement.textContent = 'No file change proposed.';
                 status.textContent = 'File change generation cancelled.';
                 return;
             }
+            if (this.permissions.get('workspace-read') === 'deny') throw new Error('Workspace read permission was revoked.');
             this.pendingEdits = previews;
+            this.pendingWorkspace = roots[0].resource.path.fsPath();
             previewElement.textContent = previews.flatMap((preview, index) => [
                 `FILE ${index + 1}/${previews.length}: ${preview.path}`,
                 '--- CURRENT CONTENT ---',
@@ -560,6 +641,7 @@ export class AgentWidget extends BaseWidget {
             apply.disabled = false;
             status.textContent = `Preview ready for ${previews.length} file change${previews.length === 1 ? '' : 's'}. Nothing has been applied.`;
         } catch (error) {
+            if (this.fileChangeRequest !== controller) return;
             previewElement.textContent = 'No file change proposed.';
             status.textContent = timedOut
                 ? `File change generation timed out after ${timeoutSeconds} seconds.`
@@ -572,9 +654,9 @@ export class AgentWidget extends BaseWidget {
             }
             if (this.fileChangeRequest === controller) {
                 this.fileChangeRequest = undefined;
+                generate.disabled = false;
+                cancel.disabled = true;
             }
-            generate.disabled = false;
-            cancel.disabled = true;
         }
     }
 
@@ -588,7 +670,8 @@ export class AgentWidget extends BaseWidget {
         signal?: AbortSignal
     ): Promise<string> {
         const request = createChatRequest(providerValue, endpointValue, apiKey, modelName, messages, jsonMode, signal);
-        const response = await fetch(request.url, request.init);
+        checkProviderAccess(this.permissions, request.url, 'Send this generation request');
+        const response = await fetch(request.url, { ...request.init, redirect: 'error' });
         if (!response.ok) {
             const providerName = providerValue === 'ollama' ? 'Ollama'
                 : providerValue === 'gemini' ? 'Google Gemini'
@@ -613,7 +696,8 @@ export class AgentWidget extends BaseWidget {
         onContent: (content: string) => void
     ): Promise<void> {
         const request = createChatRequest(providerValue, endpointValue, apiKey, modelName, messages, false, signal, true);
-        const response = await fetch(request.url, request.init);
+        checkProviderAccess(this.permissions, request.url, 'Send this generation request');
+        const response = await fetch(request.url, { ...request.init, redirect: 'error' });
         if (!response.ok) {
             const providerName = providerValue === 'ollama' ? 'Ollama'
                 : providerValue === 'gemini' ? 'Google Gemini'
@@ -624,7 +708,14 @@ export class AgentWidget extends BaseWidget {
             throw new Error('AI provider response does not support streaming.');
         }
         for await (const content of streamChatContent(providerValue, response.body)) {
+            signal.throwIfAborted();
             onContent(content);
+        }
+    }
+
+    private requireCheckpointAccess(): void {
+        if (this.permissions.get('workspace-read') === 'deny' || this.permissions.get('workspace-edit') === 'deny') {
+            throw new Error('Checkpoints require workspace read and edit permissions.');
         }
     }
 
@@ -633,6 +724,7 @@ export class AgentWidget extends BaseWidget {
         previewElement: HTMLElement,
         apply: HTMLButtonElement
     ): Promise<void> {
+        const epoch = this.session.epoch;
         const previews = this.pendingEdits;
         if (!previews) {
             status.textContent = 'Generate and review file changes before applying them.';
@@ -643,75 +735,124 @@ export class AgentWidget extends BaseWidget {
             return;
         }
         const paths = previews.map(preview => preview.path).join('\n');
-        if (!window.confirm(`Apply the reviewed changes to these files?\n\n${paths}\n\nNEXCODE will create a workspace checkpoint first.`)) {
+        if (!window.confirm(`Apply the reviewed changes to these files?\n\n${paths}\n\nNEXCODE will copy workspace files, potentially including secrets, into a local unencrypted checkpoint first.`)) {
             status.textContent = 'File changes application cancelled.';
             return;
         }
         apply.disabled = true;
         try {
+            if (!await this.trust.getWorkspaceTrust()) { throw new Error('This action requires a trusted workspace.'); }
+            if (epoch !== this.session.epoch) return;
             await this.workspaceService.ready;
+            if (epoch !== this.session.epoch) return;
             const roots = await this.workspaceService.roots;
-            if (roots.length === 0) {
-                throw new Error('Open a workspace before applying a file change.');
+            if (epoch !== this.session.epoch) return;
+            if (roots.length !== 1) {
+                throw new Error('Open one workspace folder before applying a file change.');
             }
             const root = roots[0].resource.path.fsPath();
+            if (root !== this.pendingWorkspace) {
+                this.pendingEdits = undefined;
+                throw new Error('Workspace changed since review. Generate a new preview.');
+            }
+            if (this.pendingEdits !== previews) return;
+            this.requireCheckpointAccess();
             const checkpoint = await this.checkpoints.createCheckpoint(root, `agent-${Date.now()}`);
+            if (epoch !== this.session.epoch) return;
+            if (this.pendingEdits !== previews) return;
+            this.requireCheckpointAccess();
             await this.workspaceEdits.applyFiles(root, previews, true);
+            if (epoch !== this.session.epoch) return;
+            if (this.pendingEdits !== previews) return;
             this.pendingEdits = undefined;
             previewElement.textContent = `Applied ${previews.length} file changes. Recovery checkpoint: ${checkpoint.id}`;
             status.textContent = `Approved file changes applied. Checkpoint created: ${checkpoint.id}`;
         } catch (error) {
+            if (epoch !== this.session.epoch || this.pendingEdits !== previews) return;
             apply.disabled = false;
             status.textContent = `Could not apply file change: ${error instanceof Error ? error.message : String(error)}`;
         }
     }
 
     private async createCheckpoint(status: HTMLElement): Promise<void> {
+        const epoch = this.session.epoch;
         try {
+            if (!await this.trust.getWorkspaceTrust()) { throw new Error('This action requires a trusted workspace.'); }
+            if (epoch !== this.session.epoch) return;
             if (this.permissions.get('workspace-edit') === 'deny') {
                 status.textContent = 'Blocked: workspace edit permission is denied.';
                 return;
             }
             await this.workspaceService.ready;
+            if (epoch !== this.session.epoch) return;
             const roots = await this.workspaceService.roots;
-            if (roots.length === 0) {
-                status.textContent = 'Open a workspace before creating a checkpoint.';
+            if (epoch !== this.session.epoch) return;
+            if (roots.length !== 1) {
+                status.textContent = 'Open one workspace folder before creating a checkpoint.';
+                return;
+            }
+            this.requireCheckpointAccess();
+            if (!window.confirm('Copy workspace files, potentially including secrets, into an unencrypted local checkpoint?')) {
+                status.textContent = 'Checkpoint cancelled.';
                 return;
             }
             const id = `checkpoint-${Date.now()}`;
             const checkpoint = await this.checkpoints.createCheckpoint(roots[0].resource.path.fsPath(), id);
+            if (epoch !== this.session.epoch) return;
             status.textContent = `Checkpoint created: ${checkpoint.id}`;
         } catch (error) {
+            if (epoch !== this.session.epoch) return;
             status.textContent = `Could not create checkpoint: ${error instanceof Error ? error.message : String(error)}`;
         }
     }
 
     private async restoreLatest(status: HTMLElement): Promise<void> {
+        const epoch = this.session.epoch;
         try {
+            if (!await this.trust.getWorkspaceTrust()) { throw new Error('This action requires a trusted workspace.'); }
+            if (epoch !== this.session.epoch) return;
             if (this.permissions.get('workspace-edit') === 'deny') {
                 status.textContent = 'Blocked: workspace edit permission is denied.';
                 return;
             }
             await this.workspaceService.ready;
+            if (epoch !== this.session.epoch) return;
             const roots = await this.workspaceService.roots;
-            if (roots.length === 0) {
-                status.textContent = 'Open a workspace before restoring a checkpoint.';
+            if (epoch !== this.session.epoch) return;
+            if (roots.length !== 1) {
+                status.textContent = 'Open one workspace folder before restoring a checkpoint.';
                 return;
             }
             const root = roots[0].resource.path.fsPath();
+            this.requireCheckpointAccess();
+            if (this.permissions.get('workspace-read') === 'ask' && !window.confirm('Read the list of workspace checkpoints?')) {
+                status.textContent = 'Restore cancelled.';
+                return;
+            }
             const checkpoints = await this.checkpoints.listCheckpoints(root);
+            if (epoch !== this.session.epoch) return;
             if (checkpoints.length === 0) {
                 status.textContent = 'No checkpoints are available.';
                 return;
             }
             const latest = checkpoints[checkpoints.length - 1];
-            if (!window.confirm(`Restore workspace checkpoint "${latest.id}"?`)) {
+            if (!window.confirm(`Restore "${latest.id}" from ${latest.createdAt}? A local unencrypted backup of current disk files will be created first. Matching files will be overwritten. New files will remain. Save editor changes first.`)) {
                 status.textContent = 'Restore cancelled.';
                 return;
             }
-            await this.checkpoints.restoreCheckpoint(root, latest.id);
-            status.textContent = `Restored checkpoint: ${latest.id}`;
+            this.requireCheckpointAccess();
+            const backup = await this.checkpoints.createCheckpoint(root, `recovery-${Date.now()}`);
+            if (epoch !== this.session.epoch) return;
+            this.requireCheckpointAccess();
+            try {
+                await this.checkpoints.restoreCheckpoint(root, latest.id);
+            } catch (error) {
+                throw new Error(`${error instanceof Error ? error.message : String(error)}. Pre-restore backup: ${backup.id}`);
+            }
+            if (epoch !== this.session.epoch) return;
+            status.textContent = `Restored checkpoint: ${latest.id}. Pre-restore backup: ${backup.id}`;
         } catch (error) {
+            if (epoch !== this.session.epoch) return;
             status.textContent = `Could not restore checkpoint: ${error instanceof Error ? error.message : String(error)}`;
         }
     }
@@ -721,6 +862,7 @@ export class AgentWidget extends BaseWidget {
         run: HTMLButtonElement,
         cancel: HTMLButtonElement
     ): Promise<void> {
+        const epoch = this.session.epoch;
         const shellPermission = this.permissions.get('shell');
         const editPermission = this.permissions.get('workspace-edit');
         if (shellPermission === 'deny' || editPermission === 'deny') {
@@ -733,10 +875,14 @@ export class AgentWidget extends BaseWidget {
             return;
         }
         try {
+            if (!await this.trust.getWorkspaceTrust()) { throw new Error('This action requires a trusted workspace.'); }
+            if (epoch !== this.session.epoch) return;
             await this.workspaceService.ready;
+            if (epoch !== this.session.epoch) return;
             const roots = await this.workspaceService.roots;
-            if (roots.length === 0) {
-                status.textContent = 'Open a workspace before running declared tests.';
+            if (epoch !== this.session.epoch) return;
+            if (roots.length !== 1) {
+                status.textContent = 'Open one workspace folder before running declared tests.';
                 return;
             }
             const runId = globalThis.crypto.randomUUID();
@@ -745,35 +891,41 @@ export class AgentWidget extends BaseWidget {
             cancel.disabled = false;
             status.textContent = 'Running declared tests...';
             try {
-                const result = await this.testExecution.runDeclaredTests(roots[0].resource.path.fsPath(), runId);
+                const result = await this.session.track('Agent tests', () => this.testExecution.runDeclaredTests(roots[0].resource.path.fsPath(), runId));
+                if (epoch !== this.session.epoch) return;
                 status.textContent = `Declared tests finished: ${result.passed} passed, ${result.failed} failed. Evidence saved to .nexcode/evidence.json.`;
             } catch (error) {
+                if (epoch !== this.session.epoch) return;
                 status.textContent = error instanceof Error && error.message === 'Declared test run cancelled.'
                     ? 'Declared test run cancelled. Prior current evidence was archived.'
                     : `Declared test run failed: ${error instanceof Error ? error.message : String(error)}`;
             } finally {
                 if (this.testRunId === runId) {
                     this.testRunId = undefined;
+                    run.disabled = false;
+                    cancel.disabled = true;
                 }
-                run.disabled = false;
-                cancel.disabled = true;
             }
         } catch (error) {
+            if (epoch !== this.session.epoch) return;
             status.textContent = `Declared test run failed: ${error instanceof Error ? error.message : String(error)}`;
         }
     }
 
     private async cancelDeclaredTests(status: HTMLElement): Promise<void> {
+        const epoch = this.session.epoch;
         const runId = this.testRunId;
         if (!runId) {
             return;
         }
         try {
             const cancelled = await this.testExecution.cancelRun(runId);
+            if (epoch !== this.session.epoch) return;
             status.textContent = cancelled
                 ? 'Test cancellation requested...'
                 : 'No active declared test run to cancel.';
         } catch (error) {
+            if (epoch !== this.session.epoch) return;
             status.textContent = `Could not cancel declared tests: ${error instanceof Error ? error.message : String(error)}`;
         }
     }

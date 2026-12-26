@@ -20,7 +20,8 @@ async function openWorkbench(t, location) {
             path.resolve('electron-app/lib/backend/electron-main.js')
         ],
         cwd: process.cwd(),
-        env: process.env,
+        // Electron user data and Theia user preferences have separate locations.
+        env: { ...process.env, THEIA_CONFIG_DIR: path.join(userDataDir, 'theia-config') },
         timeout: 60_000
     });
     t.after(async () => {
@@ -33,8 +34,24 @@ async function openWorkbench(t, location) {
     }, location);
 
     const page = await app.firstWindow();
+    const window = await app.browserWindow(page);
+    await window.evaluate(win => win.setSize(1280, 850));
     await page.getByRole('button', { name: 'Create Project' }).waitFor({ timeout: 60_000 });
     return { app, page };
+}
+
+async function runPaletteCommand(page, input, label) {
+    // fill() replaces the command prefix too. Without it, the picker searches files.
+    await input.fill('>' + label);
+    await page.locator('.quick-input-list .monaco-list-row').filter({ hasText: label }).first().click();
+    await input.waitFor({ state: 'hidden', timeout: 30000 });
+}
+
+async function savedModel(page) {
+    return page.evaluate(() => {
+        const key = Object.keys(localStorage).find(k => k.startsWith('nexcode.ai-model-selection.v1:'));
+        return key ? localStorage.getItem(key) : null;
+    });
 }
 
 async function cleanupDirectory(directory) {
@@ -72,10 +89,84 @@ async function waitForPath(filePath, expectedExists = true) {
     assert.equal(exists, expectedExists, `Expected ${filePath} to ${expectedExists ? 'exist' : 'be absent'}`);
 }
 
+test('benchmark desktop startup and a 5000-file workspace', { timeout: 240_000 }, async t => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'nexcode-perf-'));
+    t.after(() => cleanupDirectory(root));
+    const marker = 'NEXCODEPERF5000';
+    await writeFile(path.join(root, 'entry.ts'), 'export const entry = 42;');
+    for (let i = 0; i < 50; i++) {
+        const dir = path.join(root, 'group-' + i);
+        await mkdir(dir);
+        await Promise.all(Array.from({ length: i === 49 ? 99 : 100 }, (_, j) =>
+            writeFile(path.join(dir, 'unit-' + i + '-' + j + '.ts'),
+                'export const value = ' + j + ';\n' + (i === 49 && j === 98 ? '// ' + marker : ''))));
+    }
+    const start = performance.now();
+    const { app, page } = await openWorkbench(t, root);
+    const report = {
+        revision: process.env.GITHUB_SHA, platform: process.platform, logicalCPUs: os.cpus().length,
+        files: 5000, freshProfileToWelcomeMs: Math.round(performance.now() - start),
+        scope: 'Electron app.getAppMetrics only. Working sets may share pages. CPU is summed over reported processes since the previous sample.',
+        samples: []
+    };
+    const sample = async phase => {
+        const processes = await app.evaluate(({ app }) => app.getAppMetrics().map(p => ({
+            type: p.type, workingSetKiB: p.memory.workingSetSize, cpu: p.cpu.percentCPUUsage
+        })));
+        const sum = key => processes.reduce((total, p) => total + p[key], 0);
+        report.samples.push({ phase, elapsedMs: Math.round(performance.now() - start),
+            workingSetMiB: Math.round(sum('workingSetKiB') / 1024),
+            cpuPercent: phase === 'welcome' ? null : Number(sum('cpu').toFixed(2)), processes: processes.length });
+    };
+    try {
+        await sample('welcome');
+        await page.getByRole('button', { name: 'Open Folder' }).click();
+        const trust = page.getByRole('button', { name: "No, I don't trust the authors" });
+        await trust.waitFor({ timeout: 30000 });
+        const opening = performance.now();
+        await trust.click();
+        await page.keyboard.press('Control+Shift+E');
+        const file = page.getByText('entry.ts', { exact: true }).first();
+        await file.waitFor({ timeout: 30000 });
+        report.trustDecisionToExplorerMs = Math.round(performance.now() - opening);
+        await sample('explorer');
+        const editing = performance.now();
+        await file.dblclick();
+        await page.locator('.monaco-editor .view-lines').filter({ hasText: '42' }).first().waitFor({ timeout: 30000 });
+        report.openToRenderedCodeMs = Math.round(performance.now() - editing);
+        await page.locator('[data-mode-id="typescript"]').first().waitFor({ timeout: 10000 });
+        assert.equal(await page.locator('[id="shell-tab-nexcode.settings"]').count(), 0);
+        await sample('editor');
+        await page.keyboard.press('Control+Shift+F');
+        const input = page.locator('#search-input-field');
+        await input.fill('');
+        const searching = performance.now();
+        await input.pressSequentially(marker);
+        await page.locator('.result-head .file-name').filter({ hasText: /^unit-49-98\.ts$/ }).first().waitFor({ timeout: 30000 });
+        report.typeToSearchResultMs = Math.round(performance.now() - searching);
+        await sample('search');
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        await sample('settled');
+        await new Promise(resolve => setTimeout(resolve, 5000));
+        await sample('idle5s');
+        await mkdir('release-evidence/desktop', { recursive: true });
+        await page.screenshot({ path: 'release-evidence/desktop/glass-workbench.png' });
+        await page.keyboard.press('Control+Shift+X');
+        await page.locator('#vsx-extensions-view-container').waitFor({ timeout: 15000 });
+        report.complete = true;
+    } finally {
+        await mkdir('release-evidence/desktop', { recursive: true });
+        await writeFile('release-evidence/desktop/performance.json', JSON.stringify(report, null, 2));
+        console.log('NEXCODE_DESKTOP_METRICS', JSON.stringify(report));
+    }
+});
+
 test('creates a project from Welcome and reopens it through Open Recent', { timeout: 90_000 }, async t => {
     const parentDir = await mkdtemp(path.join(os.tmpdir(), 'nexcode-projects-'));
     t.after(() => cleanupDirectory(parentDir));
     const { page } = await openWorkbench(t, parentDir);
+    await page.getByLabel('Filter recent projects', { exact: true }).fill('nexcode-no-match-987654');
+    await page.getByText('No matching projects.', { exact: true }).waitFor({ timeout: 10_000 });
     const createProject = page.getByRole('button', { name: 'Create Project' });
     await createProject.click();
 
@@ -136,9 +227,47 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
     await page.keyboard.press('Control+Shift+P');
     const commandInput = page.locator('.quick-input-widget input');
     await commandInput.waitFor({ timeout: 30_000 });
-    await commandInput.fill('Toggle NEXCODE Settings');
-    await commandInput.press('Enter');
+    await runPaletteCommand(page, commandInput, 'Toggle NEXCODE Settings');
     await page.getByRole('heading', { name: 'NEXCODE Settings', exact: true }).waitFor({ timeout: 30_000 });
+    for (const mode of ['Dawn', 'Midnight']) {
+        await page.getByRole('button', { name: 'Use NEXCODE Glass ' + mode, exact: true }).click();
+        await page.waitForFunction(id => document.body.dataset.nxGlass === id, mode.toLowerCase());
+    }
+    await page.getByLabel('Glass accent', { exact: true }).selectOption('mint');
+    await page.getByLabel('Glass material', { exact: true }).selectOption('solid');
+    await page.getByLabel('Interface motion', { exact: true }).selectOption('reduced');
+    await page.locator('body[data-nx-accent="mint"][data-nx-material="solid"][data-nx-motion="reduced"]').waitFor();
+    await page.getByRole('button', { name: 'Reset glass controls' }).click();
+    assert.equal(await page.getByLabel('Glass accent', { exact: true }).inputValue(), 'blue');
+    await mkdir('release-evidence/desktop', { recursive: true });
+    await page.screenshot({ path: 'release-evidence/desktop/glass-settings.png' });
+    await page.getByRole('button', { name: 'Customize workspace toolbar' }).click();
+    const toolbar = page.getByRole('dialog', { name: 'Workspace toolbar' });
+    await toolbar.getByLabel('Toolbar density').selectOption('compact');
+    await toolbar.getByLabel('Show Git shortcut').uncheck();
+    assert.equal(await page.locator('#nexcode-workspace-bar').getAttribute('data-density'), 'compact');
+    assert.equal(await page.locator('[aria-label="Toggle Git studio"]').isVisible(), false);
+    await page.screenshot({ path: 'release-evidence/desktop/toolbar.png' });
+    await toolbar.getByRole('button', { name: 'Reset toolbar' }).click();
+    await toolbar.getByRole('button', { name: 'Done', exact: true }).click();
+    await page.getByRole('button', { name: 'Toggle Git studio' }).waitFor();
+    await page.getByLabel('Filter editor controls').fill('cursorBlinking');
+    await page.getByLabel('Cursor blinking', { exact: true }).selectOption('solid');
+    await page.getByText('Cursor blinking saved.', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Reset Cursor blinking' }).click();
+    await page.getByText('Cursor blinking reset.', { exact: true }).waitFor();
+    await page.getByLabel('Filter editor controls').fill('');
+    await page.getByRole('button', { name: 'Use NEXCODE Pearl', exact: true }).click();
+    await page.waitForFunction(() => {
+        const raw = getComputedStyle(document.body).getPropertyValue('--theia-editor-background').trim().toLowerCase();
+        return document.body.classList.contains('nexcode-native-style') && ['#f9fafc', 'rgb(249, 250, 252)'].includes(raw);
+    });
+    await page.getByRole('button', { name: 'Use NEXCODE Slate', exact: true }).click();
+    await page.waitForFunction(() => ['#1d2027', 'rgb(29, 32, 39)'].includes(
+        getComputedStyle(document.body).getPropertyValue('--theia-editor-background').trim().toLowerCase()));
+    await page.getByRole('button', { name: 'Search commands', exact: true }).click();
+    await commandInput.waitFor({ timeout: 10_000 });
+    await commandInput.press('Escape');
     await page.getByLabel('Theme', { exact: true }).selectOption('theia-light');
     await page.getByLabel('Editor font size', { exact: true }).fill('16');
     await page.getByLabel('Editor font size', { exact: true }).press('Enter');
@@ -156,6 +285,13 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
     const captured = JSON.parse(await page.getByLabel('Workbench profile JSON', { exact: true }).inputValue());
     assert.equal(captured.preferences['editor.minimap.enabled'], false);
     assert.equal(captured.preferences['editor.wordWrap'], 'on');
+    await page.getByLabel('New profile name').fill('Review setup');
+    await page.getByRole('button', { name: 'Save draft locally' }).click();
+    assert.equal(await page.getByLabel('Saved profiles', { exact: true }).inputValue(), 'Review setup');
+    await page.getByRole('button', { name: 'Load saved draft' }).click();
+    assert.equal(JSON.parse(await page.getByLabel('Workbench profile JSON').inputValue()).name, 'Review setup');
+    await page.getByRole('button', { name: 'Delete saved profile' }).click();
+    assert.ok(await page.getByLabel('Saved profiles', { exact: true }).isDisabled());
 });
 
 test('opens a selected folder from Welcome without trusting its contents', { timeout: 90_000 }, async t => {
@@ -203,6 +339,9 @@ test('shows and updates action permissions', { timeout: 90_000 }, async t => {
     const securityContent = await page.locator('.nexcode-security-content').innerText();
     assert.match(securityContent, /local-config\.txt:1 — api-key/);
     assert.doesNotMatch(securityContent, /NEXCODE_TEST_SECRET_VALUE_123456/);
+    await page.getByRole('button', { name: 'Refresh audit history', exact: true }).click();
+    await page.getByLabel('Recent security events').getByText(/secret-scan: succeeded/).first().waitFor({ timeout: 30_000 });
+    assert.doesNotMatch(await page.getByLabel('Recent security events').innerText(), /NEXCODE_TEST_SECRET_VALUE_123456|local-config/);
 });
 
 test('loads a bounded loopback Design preview', { timeout: 90_000 }, async t => {
@@ -276,12 +415,8 @@ test('sends an API request and inspects the response', { timeout: 90_000 }, asyn
     await page.keyboard.press('Control+Shift+P');
     const commandInput = page.locator('.quick-input-widget input');
     await commandInput.waitFor({ timeout: 30_000 });
-    await commandInput.fill('Toggle API');
-    await commandInput.press('Enter');
-    await page.keyboard.press('Escape');
-    await commandInput.waitFor({ state: 'hidden', timeout: 30_000 });
+    await runPaletteCommand(page, commandInput, 'Toggle API');
     await page.locator('[id="shell-tab-nexcode.api"]').waitFor({ timeout: 30_000 });
-    await page.locator('[id="shell-tab-nexcode.api"]').click();
     await page.getByText('API Request', { exact: true }).waitFor({ timeout: 30_000 });
     await page.getByLabel('HTTP method').selectOption('POST');
     await page.getByLabel('Request URL').fill(`http://127.0.0.1:${address.port}/api`);
@@ -311,12 +446,8 @@ test('saves workspace-scoped API endpoint templates without request secrets', { 
     await page.keyboard.press('Control+Shift+P');
     const commandInput = page.locator('.quick-input-widget input');
     await commandInput.waitFor({ timeout: 30_000 });
-    await commandInput.fill('Toggle API');
-    await commandInput.press('Enter');
-    await page.keyboard.press('Escape');
-    await commandInput.waitFor({ state: 'hidden', timeout: 30_000 });
+    await runPaletteCommand(page, commandInput, 'Toggle API');
     await page.locator('[id="shell-tab-nexcode.api"]').waitFor({ timeout: 30_000 });
-    await page.locator('[id="shell-tab-nexcode.api"]').click();
     await page.getByText('API Request', { exact: true }).waitFor({ timeout: 30_000 });
 
     await page.getByLabel('HTTP method', { exact: true }).selectOption('POST');
@@ -458,7 +589,7 @@ test('discovers Ollama, OpenAI-compatible, Gemini, and Anthropic models', { time
     await page.getByRole('button', { name: 'Use Selected Model in Agent', exact: true }).click();
     await page.getByText('Saved openai-compatible model "gpt-test" for Agent Studio. API keys are not saved.', { exact: true })
         .waitFor({ timeout: 30_000 });
-    const savedSelection = await page.evaluate(key => window.localStorage.getItem(key), 'nexcode.ai-model-selection.v1');
+    const savedSelection = await savedModel(page);
     assert.deepEqual(JSON.parse(savedSelection), {
         provider: 'openai-compatible',
         endpoint: `http://127.0.0.1:${address.port}/v1`,
@@ -471,6 +602,10 @@ test('discovers Ollama, OpenAI-compatible, Gemini, and Anthropic models', { time
     assert.doesNotMatch(storedValues, /NEXCODE_MODEL_DISCOVERY_KEY/);
 
     const modelPanel = page.locator('.nexcode-model-widget:visible').last();
+    await modelPanel.getByLabel('Model endpoint', { exact: true }).fill('http://localhost:12345');
+    assert.equal(await modelPanel.getByLabel('Model API key', { exact: true }).inputValue(), '');
+    assert.equal(await modelPanel.getByLabel('Available models').locator('option').count(), 0);
+    assert.ok(await modelPanel.getByRole('button', { name: 'Use Selected Model in Agent' }).isDisabled());
     await modelPanel.getByLabel('Model provider', { exact: true }).selectOption('gemini');
     await modelPanel.getByLabel('Model endpoint', { exact: true }).fill(`http://127.0.0.1:${address.port}/v1beta`);
     await modelPanel.getByLabel('Model API key', { exact: true }).fill('NEXCODE_GEMINI_DISCOVERY_KEY');
@@ -481,7 +616,7 @@ test('discovers Ollama, OpenAI-compatible, Gemini, and Anthropic models', { time
     await modelPanel.getByRole('button', { name: 'Use Selected Model in Agent', exact: true }).click();
     await page.getByText('Saved gemini model "gemini-test" for Agent Studio. API keys are not saved.', { exact: true })
         .waitFor({ timeout: 30_000 });
-    const geminiProfile = await page.evaluate(key => window.localStorage.getItem(key), 'nexcode.ai-model-selection.v1');
+    const geminiProfile = await savedModel(page);
     assert.deepEqual(JSON.parse(geminiProfile), {
         provider: 'gemini',
         endpoint: `http://127.0.0.1:${address.port}/v1beta`,
@@ -499,7 +634,7 @@ test('discovers Ollama, OpenAI-compatible, Gemini, and Anthropic models', { time
     await modelPanel.getByRole('button', { name: 'Use Selected Model in Agent', exact: true }).click();
     await page.getByText('Saved anthropic model "claude-test" for Agent Studio. API keys are not saved.', { exact: true })
         .waitFor({ timeout: 30_000 });
-    const anthropicProfile = await page.evaluate(key => window.localStorage.getItem(key), 'nexcode.ai-model-selection.v1');
+    const anthropicProfile = await savedModel(page);
     assert.deepEqual(JSON.parse(anthropicProfile), {
         provider: 'anthropic',
         endpoint: `http://127.0.0.1:${address.port}/v1`,
@@ -526,6 +661,7 @@ test('discovers Ollama, OpenAI-compatible, Gemini, and Anthropic models', { time
     await page.getByRole('menuitem', { name: 'Agent', exact: true }).click();
     await page.getByRole('heading', { name: 'Agent Studio' }).waitFor({ timeout: 30_000 });
     const agentPanel = page.locator('.nexcode-agent-widget:visible').last();
+    assert.equal(await agentPanel.getByLabel('Agent model', { exact: true }).inputValue(), 'claude-test');
     await agentPanel.getByRole('button', { name: 'Load Model Studio Selection', exact: true }).click();
     await page.getByText('Loaded saved Anthropic Claude model "claude-test". Enter an API key to use it.', { exact: true })
         .waitFor({ timeout: 30_000 });
@@ -616,6 +752,8 @@ test('generates and approves an agent plan before test execution', { timeout: 90
     await page.getByRole('heading', { name: 'Agent Studio' }).waitFor({ timeout: 30_000 });
     await page.getByLabel('Agent role', { exact: true }).selectOption('testing');
     await page.getByLabel('Agent endpoint').fill(`http://127.0.0.1:${address.port}`);
+    assert.equal(await page.getByLabel('Agent model', { exact: true }).inputValue(), '');
+    await page.getByLabel('Agent model', { exact: true }).fill('qwen2.5-coder:7b');
     await page.getByLabel('Agent task').fill('Verify the attendance fixture without changing source files.');
     await page.getByRole('button', { name: 'Generate Plan', exact: true }).click();
     await page.getByText(/Make no file changes/).waitFor({ timeout: 30_000 });
@@ -636,7 +774,11 @@ test('generates and approves an agent plan before test execution', { timeout: 90
         void dialog.accept();
     });
     await page.getByRole('button', { name: 'Apply Approved Changes', exact: true }).click();
-    await page.getByText(/Approved file changes applied\. Checkpoint created:/).waitFor({ timeout: 30_000 });
+    const outcome = page.locator('.nexcode-agent-status').filter({
+        hasText: /Approved file changes applied|Could not apply file change|application cancelled|Blocked:|Generate and review/
+    });
+    await outcome.waitFor({ timeout: 30_000 });
+    assert.match(await outcome.innerText(), /^Approved file changes applied\. Checkpoint created:/);
     assert.equal(await readFile(path.join(workspaceDir, 'src/agent-note.txt'), 'utf8'), 'Approved agent change\n');
     assert.equal(await readFile(path.join(workspaceDir, 'src/agent-note-extra.txt'), 'utf8'), 'Second approved change\n');
 
@@ -710,6 +852,8 @@ test('times out stalled Agent Studio requests and discards partial or applicable
     await page.getByRole('menuitem', { name: 'Agent', exact: true }).click();
     await page.getByRole('heading', { name: 'Agent Studio' }).waitFor({ timeout: 30_000 });
     await page.getByLabel('Agent endpoint').fill(`http://127.0.0.1:${address.port}`);
+    assert.equal(await page.getByLabel('Agent model', { exact: true }).inputValue(), '');
+    await page.getByLabel('Agent model', { exact: true }).fill('qwen2.5-coder:7b');
     await page.getByLabel('Agent generation timeout (seconds)').fill('5');
     await page.getByLabel('Agent task').fill('Create a minimal reviewable plan.');
 
@@ -791,6 +935,8 @@ test('coordinates sequential role passes and discards a cancelled workflow', { t
     await page.getByRole('menuitem', { name: 'Agent', exact: true }).click();
     await page.getByRole('heading', { name: 'Agent Studio' }).waitFor({ timeout: 30_000 });
     await page.getByLabel('Agent endpoint').fill(`http://127.0.0.1:${address.port}`);
+    assert.equal(await page.getByLabel('Agent model', { exact: true }).inputValue(), '');
+    await page.getByLabel('Agent model', { exact: true }).fill('qwen2.5-coder:7b');
     await page.getByLabel('Agent task').fill('Review a safe, testable attendance feature proposal.');
 
     await page.getByRole('button', { name: 'Run Coordinated Plan', exact: true }).click();
@@ -1004,6 +1150,10 @@ test('shows requirement status from matching workspace evidence', { timeout: 90_
         .waitFor({ timeout: 30_000 });
     await page.getByText(/Passed • test\/attendance.test.js#registers-a-student/)
         .waitFor({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Run declared tests for Attendance fixture' }).click();
+    await page.getByText('Blocked: test execution requires a trusted workspace.', { exact: true }).waitFor({ timeout: 30_000 });
+    assert.equal(JSON.parse(await readFile(path.join(workspaceDir, '.nexcode', 'evidence.json'), 'utf8')).finishedAt, expectedEvidence.finishedAt);
+
 
     await page.getByRole('button', { name: 'Open source file src/attendance-register.js' }).first().click();
     await page.locator('.lm-TabBar-tabLabel').filter({ hasText: 'attendance-register.js' }).waitFor({ timeout: 30_000 });
@@ -1266,7 +1416,8 @@ test('shows Git branch and commits changes through the workbench', { timeout: 90
     assert.ok((await page.locator('.nexcode-git-result').textContent()).includes('BRANCH\nmain'));
     assert.ok((await page.locator('.nexcode-git-result').textContent()).includes('CONFLICTS\nnone'));
 
-    await page.getByLabel('Git file path', { exact: true }).fill('sample.txt');
+    await page.getByRole('button', { name: 'Review unstaged diff for sample.txt', exact: true }).click();
+    assert.equal(await page.getByLabel('Git file path', { exact: true }).inputValue(), 'sample.txt');
     await page.getByRole('button', { name: 'Review Diff', exact: true }).click();
     await page.getByText('Reviewed unstaged diff for sample.txt.', { exact: true }).waitFor({ timeout: 30_000 });
     assert.match(await page.locator('.nexcode-git-result').textContent(), /-initial[\s\S]*\+changed/);
@@ -1287,6 +1438,7 @@ test('shows Git branch and commits changes through the workbench', { timeout: 90
     await page.getByRole('button', { name: 'Stage File', exact: true }).click();
     await page.getByText('Staged sample.txt.', { exact: true }).waitFor({ timeout: 30_000 });
     await writeFile(path.join(workspaceDir, 'untouched.txt'), 'leave this file uncommitted\n');
+    await page.getByRole('button', { name: 'Review untracked diff for untouched.txt' }).waitFor({ timeout: 15000 });
     await page.getByLabel('Commit message', { exact: true }).fill('NEXCODE desktop smoke');
     await page.getByRole('button', { name: 'Commit Staged', exact: true }).click();
     await page.getByText('Commit completed.', { exact: true }).waitFor({ timeout: 30_000 });
@@ -1376,11 +1528,39 @@ test('analyzes saved cross-file TypeScript sources through the Languages view', 
     const trust = page.getByRole('button', { name: "No, I don't trust the authors" });
     await trust.waitFor({ timeout: 30_000 });
     await trust.click();
+    await page.keyboard.press('Control+Shift+E');
+    await page.getByText('main.ts', { exact: true }).first().dblclick();
+    await page.locator('[data-mode-id="typescript"]').first().waitFor();
     await page.getByText('View', { exact: true }).click();
     await page.getByRole('menuitem', { name: 'Languages', exact: true }).click();
+    await page.getByLabel('Live JS/TS diagnostics').check();
+    // Only main.ts is open, so its local import should surface as TS2307.
+    const issue = page.locator('.nx-live-locations button').filter({ hasText: 'TS2307' }).first();
+    await issue.waitFor({ timeout: 30000 });
+    await issue.click();
+    await page.locator('[data-mode-id="typescript"]').first().waitFor();
+    // Navigation can leave the sidebar visible. The View action is a toggle.
+    const liveChecks = page.getByLabel('Live JS/TS diagnostics');
+    if (!await liveChecks.isVisible()) {
+        await page.getByText('View', { exact: true }).click();
+        await page.getByRole('menuitem', { name: 'Languages', exact: true }).click();
+    }
+    await page.getByLabel('Live JS/TS diagnostics').uncheck();
+    await page.locator('.nx-icons summary').click();
+    await page.getByLabel('Icon language').selectOption('ts');
+    await page.getByLabel('Icon label').fill('TX');
+    await page.getByRole('button', { name: 'Save icon', exact: true }).click();
+    await page.getByText('TypeScript icon saved.', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Reset icon', exact: true }).click();
+    await page.getByText('TypeScript icon reset.', { exact: true }).waitFor();
+    await page.locator('.nx-icons summary').click();
     await page.getByRole('textbox', { name: 'Source paths' }).fill('main.ts\nmodel.ts');
+    await page.getByLabel('Cursor offset', { exact: true }).fill('47');
     await page.getByRole('button', { name: 'Analyze saved sources' }).click();
     await page.getByText(/main\.ts:1:\d+ TS2345/).waitFor({ timeout: 30_000 });
+    await page.getByLabel('Filter code locations').fill('function total');
+    await page.getByRole('button', { name: /function total — model.ts/ }).click();
+    await page.locator('.lm-TabBar-tabLabel').filter({ hasText: 'model.ts' }).waitFor({ timeout: 30_000 });
 });
 
 test('finds matching text in workspace files', { timeout: 90_000 }, async t => {
@@ -1399,13 +1579,18 @@ test('finds matching text in workspace files', { timeout: 90_000 }, async t => {
     await trustPrompt.waitFor({ timeout: 30_000 });
     await trustPrompt.click();
 
+    // Active editor names can prefix the title. Require the actual fixture in the Explorer.
+    await page.keyboard.press('Control+Shift+E');
+    await page.getByText('search-sample.txt', { exact: true }).first().waitFor({ timeout: 30_000 });
     await page.keyboard.press('Control+Shift+F');
     const searchInput = page.locator('#search-input-field');
     await searchInput.waitFor({ timeout: 30_000 });
     // Theia's search-on-type updates its query on a debounced keyup;
     // Enter immediately after typing can submit the previous query.
-    await searchInput.fill('UNIQUE_NEXCODE_SEARCH_MARKER');
-    await searchInput.press('End');
+    await searchInput.click();
+    await searchInput.fill('');
+    await searchInput.pressSequentially('UNIQUE_NEXCODE_SEARCH_MARKER');
+    assert.equal(await searchInput.inputValue(), 'UNIQUE_NEXCODE_SEARCH_MARKER');
     const fileResult = page.locator('.result-head .file-name').filter({ hasText: /^search-sample\.txt$/ });
     try {
         await fileResult.waitFor({ timeout: 30_000 });
@@ -1553,6 +1738,8 @@ test('cancels a pending Ollama plan request', { timeout: 90_000 }, async t => {
     await page.getByRole('menuitem', { name: 'Agent', exact: true }).click();
     await page.getByRole('heading', { name: 'Agent Studio' }).waitFor({ timeout: 30_000 });
     await page.getByLabel('Agent endpoint').fill(`http://127.0.0.1:${address.port}`);
+    assert.equal(await page.getByLabel('Agent model', { exact: true }).inputValue(), '');
+    await page.getByLabel('Agent model', { exact: true }).fill('qwen2.5-coder:7b');
     await page.getByLabel('Agent task').fill('Create a plan that can be cancelled.');
     await page.getByRole('button', { name: 'Generate Plan', exact: true }).click();
     await requestStarted;
@@ -1616,6 +1803,8 @@ test('cancels a pending file-change request without leaving applicable edits', {
     await page.getByRole('menuitem', { name: 'Agent', exact: true }).click();
     await page.getByRole('heading', { name: 'Agent Studio' }).waitFor({ timeout: 30_000 });
     await page.getByLabel('Agent endpoint').fill(`http://127.0.0.1:${address.port}`);
+    assert.equal(await page.getByLabel('Agent model', { exact: true }).inputValue(), '');
+    await page.getByLabel('Agent model', { exact: true }).fill('qwen2.5-coder:7b');
     await page.getByLabel('Agent task').fill('Propose a change that can be cancelled.');
     await page.getByRole('button', { name: 'Generate Plan', exact: true }).click();
     await page.getByText('Plan ready for review. Nothing was applied.', { exact: true }).waitFor({ timeout: 30_000 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -179,4 +179,23 @@ test('lists local branches and switches only with explicit confirmation', async 
     await execFileAsync('git', ['commit', '-qm', 'main change'], { cwd: workspace });
     await assert.rejects(service.deleteBranch(workspace, 'unmerged', true));
     assert.ok((await service.inspect(workspace)).branches.includes('unmerged'));
+});
+
+test('reviews nested untracked files with spaces without changing the index', async t => {
+    const workspace = await mkdtemp(path.join(os.tmpdir(), 'nexcode git review '));
+    t.after(() => rm(workspace, { recursive: true, force: true }));
+    await execFileAsync('git', ['init', '-q'], { cwd: workspace });
+    await mkdir(path.join(workspace, 'new folder'));
+    const name = 'new folder/file [1].ts';
+    await writeFile(path.join(workspace, name), 'export const value = 42;\n');
+    await writeFile(path.join(workspace, 'new folder/file 1.ts'), 'different file\n');
+    const service = new GitServiceImpl();
+    const before = await service.inspect(workspace);
+    assert.ok(before.status.some(entry => entry.path === name && entry.status === '??'));
+    const patch = await service.diffFile(workspace, name, false);
+    assert.match(patch, /new file mode/);
+    assert.match(patch, /\+export const value = 42;/);
+    assert.doesNotMatch(patch, /different file/);
+    assert.equal(await service.diffFile(workspace, name, true), '');
+    assert.deepEqual((await service.inspect(workspace)).status, before.status);
 });

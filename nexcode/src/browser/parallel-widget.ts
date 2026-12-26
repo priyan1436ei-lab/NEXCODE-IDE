@@ -1,3 +1,4 @@
+import { WorkspaceTrustService } from '@theia/workspace/lib/browser/workspace-trust-service';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget } from '@theia/core/lib/browser';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
@@ -11,6 +12,7 @@ export class ParallelWidget extends BaseWidget {
     constructor(
         @inject(ParallelService) private readonly parallel: ParallelService,
         @inject(WorkspaceService) private readonly workspaceService: WorkspaceService,
+        @inject(WorkspaceTrustService) private readonly trust: WorkspaceTrustService,
         @inject(PermissionService) private readonly permissions: PermissionService
     ) {
         super();
@@ -99,10 +101,11 @@ export class ParallelWidget extends BaseWidget {
             }
             compare.disabled = true;
             try {
+                if (!await this.trust.getWorkspaceTrust()) { throw new Error('This action requires a trusted workspace.'); }
                 await this.workspaceService.ready;
                 const roots = await this.workspaceService.roots;
-                if (!roots.length) {
-                    throw new Error('Open a Git workspace first.');
+                if (this.isDisposed || roots.length !== 1) {
+                    throw new Error('Open one Git workspace folder first.');
                 }
                 const comparisons = await this.parallel.compareRealities(roots[0].resource.path.fsPath(), paths, testFile.value);
                 this.renderResults(comparisons, results);
@@ -123,6 +126,7 @@ export class ParallelWidget extends BaseWidget {
         status.textContent = 'Creating and comparing realities...';
         results.replaceChildren();
         try {
+            if (!await this.trust.getWorkspaceTrust()) { throw new Error('This action requires a trusted workspace.'); }
             if (this.permissions.get('shell') === 'deny') {
                 throw new Error('Shell access is denied by the Permission Dashboard.');
             }
@@ -132,8 +136,8 @@ export class ParallelWidget extends BaseWidget {
             }
             await this.workspaceService.ready;
             const roots = await this.workspaceService.roots;
-            if (roots.length === 0) {
-                status.textContent = 'Open a Git workspace first.';
+            if (this.isDisposed || roots.length !== 1) {
+                status.textContent = 'Open one Git workspace folder first.';
                 return;
             }
             const names = namesText.split(',').map(name => name.trim()).filter(Boolean);
@@ -159,8 +163,8 @@ export class ParallelWidget extends BaseWidget {
             }
             await this.workspaceService.ready;
             const roots = await this.workspaceService.roots;
-            if (roots.length === 0) {
-                throw new Error('Open a Git workspace first.');
+            if (this.isDisposed || roots.length !== 1) {
+                throw new Error('Open one Git workspace folder first.');
             }
             const realities = await this.parallel.listRealities(roots[0].resource.path.fsPath());
             select.replaceChildren();
@@ -196,13 +200,14 @@ export class ParallelWidget extends BaseWidget {
         status.textContent = 'Removing reality worktree...';
         remove.disabled = true;
         try {
+            if (!await this.trust.getWorkspaceTrust()) { throw new Error('This action requires a trusted workspace.'); }
             if (this.permissions.get('shell') === 'deny') {
                 throw new Error('Shell access is denied by the Permission Dashboard.');
             }
             await this.workspaceService.ready;
             const roots = await this.workspaceService.roots;
-            if (roots.length === 0) {
-                throw new Error('Open a Git workspace first.');
+            if (this.isDisposed || roots.length !== 1) {
+                throw new Error('Open one Git workspace folder first.');
             }
             await this.parallel.removeReality(roots[0].resource.path.fsPath(), realityPath);
             const refreshed = await this.refreshRealities(select, remove, status);

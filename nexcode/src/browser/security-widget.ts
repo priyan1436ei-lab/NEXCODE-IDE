@@ -1,3 +1,4 @@
+import { SecurityAuditReader } from '../common/security-audit';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget } from '@theia/core/lib/browser';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
@@ -11,7 +12,8 @@ export class SecurityWidget extends BaseWidget {
     constructor(
         @inject(SecurityService) private readonly security: SecurityService,
         @inject(WorkspaceService) private readonly workspaceService: WorkspaceService,
-        @inject(PermissionService) private readonly permissions: PermissionService
+        @inject(PermissionService) private readonly permissions: PermissionService,
+        @inject(SecurityAuditReader) private readonly audit: SecurityAuditReader
     ) {
         super();
         this.id = SecurityWidget.ID;
@@ -36,7 +38,31 @@ export class SecurityWidget extends BaseWidget {
         status.setAttribute('role', 'status');
         const findings = document.createElement('ul');
         findings.className = 'nexcode-security-findings';
-        content.append(heading, note, scan, status, findings);
+        const auditTitle = document.createElement('h3');
+        auditTitle.textContent = 'Security activity';
+        const refreshAudit = document.createElement('button');
+        refreshAudit.className = 'theia-button';
+        refreshAudit.textContent = 'Refresh audit history';
+        refreshAudit.type = 'button';
+        const auditStatus = document.createElement('p');
+        auditStatus.setAttribute('role', 'status');
+        const auditList = document.createElement('ul');
+        auditList.className = 'nexcode-audit-history';
+        auditList.setAttribute('aria-label', 'Recent security events');
+        this.addEventListener(refreshAudit, 'click', async () => {
+            refreshAudit.disabled = true;
+            try {
+                const events = await this.audit.recent();
+                auditList.replaceChildren(...events.map(event => {
+                    const item = document.createElement('li');
+                    item.textContent = new Date(event.timestamp).toLocaleString() + ' — ' + event.action + ': ' + event.outcome;
+                    return item;
+                }));
+                auditStatus.textContent = events.length ? events.length + ' recent events (local, not tamper-proof).' : 'No security events recorded.';
+            } catch { auditStatus.textContent = 'Audit history unavailable.'; }
+            finally { refreshAudit.disabled = false; }
+        });
+        content.append(heading, note, scan, status, findings, auditTitle, refreshAudit, auditStatus, auditList);
         this.node.append(content);
 
         this.addEventListener(scan, 'click', () => {

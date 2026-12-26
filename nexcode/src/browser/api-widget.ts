@@ -1,3 +1,4 @@
+import { WorkspaceSession } from './workspace-session';
 import { validateApiRequest, readBoundedResponse } from './api-policy';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget } from '@theia/core/lib/browser/widgets/widget';
@@ -24,11 +25,13 @@ export class ApiWidget extends BaseWidget {
     private activeRequest?: AbortController;
 
     constructor(
+        @inject(WorkspaceSession) private readonly session: WorkspaceSession,
         @inject(PermissionService) private readonly permissions: PermissionService,
         @inject(WorkspaceService) private readonly workspaceService: WorkspaceService
     ) {
         super();
         this.id = ApiWidget.ID;
+        this.toDispose.push({ dispose: () => this.activeRequest?.abort() });
         this.title.label = 'API';
         this.title.caption = 'Create and test HTTP requests';
         this.title.iconClass = 'codicon codicon-radio-tower';
@@ -134,14 +137,16 @@ export class ApiWidget extends BaseWidget {
         const responseBody = document.createElement('pre');
         responseBody.className = 'nexcode-api-response-body';
 
-        form.append(requestRow, headers, body);
+        const notice = document.createElement('small');
+        notice.textContent = 'In Ask mode, Send authorizes one local request. Remote destinations require confirmation.';
+        form.append(requestRow, headers, body, notice);
         content.append(heading, form, collection, responseStatus, responseHeaders, responseBody);
         this.node.append(content);
 
         this.addEventListener(form, 'submit', event => {
             event.preventDefault();
-            void this.sendRequest(method.value, url.value, headers.value, body.value,
-                responseStatus, responseHeaders, responseBody, send, cancel);
+            void this.session.track('API request', () => this.sendRequest(method.value, url.value, headers.value, body.value,
+                responseStatus, responseHeaders, responseBody, send, cancel));
         });
         this.addEventListener(cancel, 'click', () => this.activeRequest?.abort());
         this.addEventListener(refreshRequests, 'click', () => {
@@ -267,8 +272,8 @@ export class ApiWidget extends BaseWidget {
     private async collectionStorageKey(): Promise<string> {
         await this.workspaceService.ready;
         const roots = await this.workspaceService.roots;
-        if (roots.length === 0) {
-            throw new Error('Open a workspace before saving API requests.');
+        if (this.isDisposed || roots.length !== 1) {
+            throw new Error('Open exactly one workspace folder before saving API requests.');
         }
         return `nexcode.api.requests.v1:${encodeURIComponent(roots[0].resource.path.fsPath())}`;
     }
@@ -371,6 +376,11 @@ export class ApiWidget extends BaseWidget {
             }
 
             const parsedUrl = validateApiRequest(url, headers);
+            if (this.permissions.get('network') === 'ask' && !['127.0.0.1', 'localhost', '[::1]'].includes(parsedUrl.hostname)
+                && !window.confirm('Send ' + method + ' to ' + parsedUrl.origin + ' including configured headers and body?')) {
+                responseStatus.textContent = 'Request cancelled.';
+                return;
+            }
             const options: RequestInit = { method, headers, redirect: 'error', credentials: 'omit' };
             if (method !== 'GET' && body) {
                 options.body = body;

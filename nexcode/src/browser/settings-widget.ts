@@ -1,6 +1,9 @@
+import { attachSavedProfiles } from './saved-profiles';
+import { editorControls } from './editor-controls';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget } from '@theia/core/lib/browser';
-import { profileFields, parseWorkbenchProfile, workbenchPresets } from './workbench-profile';
+import { applyGlass, defaultGlass, glassFields, glassStorageKey, loadGlass, nexcodeThemes, themeOptions } from './nexcode-themes';
+import { profileFields, parseWorkbenchProfile, serializeWorkbenchProfile, workbenchPresets } from './workbench-profile';
 import { PreferenceScope, PreferenceService } from '@theia/core/lib/common';
 
 @injectable()
@@ -24,17 +27,46 @@ export class SettingsWidget extends BaseWidget {
         themeLabel.textContent = 'Theme';
         const theme = document.createElement('select');
         theme.setAttribute('aria-label', 'Theme');
-        for (const value of ['theia-dark', 'theia-light', 'hc-theia']) {
+        for (const { id: value, label } of themeOptions) {
             const option = document.createElement('option');
             option.value = value;
-            option.textContent = value === 'theia-dark' ? 'Dark' : value === 'theia-light' ? 'Light' : 'High Contrast';
+            option.textContent = label;
             theme.append(option);
         }
-        theme.value = this.preferences.get('workbench.colorTheme', 'theia-dark');
+        theme.value = this.preferences.get('workbench.colorTheme', 'nexcode-glass-midnight');
         this.addEventListener(theme, 'change', () => {
             void this.preferences.set('workbench.colorTheme', theme.value, PreferenceScope.User);
         });
         themeLabel.append(theme);
+        const gallery = document.createElement('section');
+        gallery.className = 'nexcode-theme-gallery';
+        gallery.setAttribute('aria-label', 'NEXCODE theme previews');
+        for (const candidate of nexcodeThemes) {
+            const tile = document.createElement('button');
+            tile.type = 'button';
+            tile.setAttribute('aria-label', 'Use ' + candidate.label);
+            const preview = document.createElement('span');
+            preview.className = 'nexcode-theme-preview';
+            preview.setAttribute('aria-hidden', 'true');
+            const palette = candidate.json.colors;
+            for (const [key, value] of Object.entries({
+                editor: palette['editor.background'], sidebar: palette['sideBar.background'],
+                border: palette['sideBar.border'], accent: palette['textLink.foreground'],
+                muted: palette['descriptionForeground']
+            })) { preview.style.setProperty('--preview-' + key, value); }
+            preview.append(document.createElement('i'), document.createElement('b'));
+            const caption = document.createElement('span');
+            caption.textContent = candidate.label;
+            tile.append(preview, caption);
+            const sync = (): void => tile.setAttribute('aria-pressed',
+                String(this.preferences.get('workbench.colorTheme', 'nexcode-glass-midnight') === candidate.id));
+            sync();
+            this.toDispose.push(this.preferences.onPreferenceChanged(sync));
+            this.addEventListener(tile, 'click', () => {
+                void this.preferences.set('workbench.colorTheme', candidate.id, PreferenceScope.User);
+            });
+            gallery.append(tile);
+        }
 
         const fontLabel = document.createElement('label');
         fontLabel.textContent = 'Editor font size';
@@ -64,7 +96,7 @@ export class SettingsWidget extends BaseWidget {
         });
         fontFamilyLabel.append(fontFamily);
         this.toDispose.push(this.preferences.onPreferenceChanged(() => {
-            theme.value = this.preferences.get('workbench.colorTheme', 'theia-dark');
+            theme.value = this.preferences.get('workbench.colorTheme', 'nexcode-glass-midnight');
             fontSize.value = String(this.preferences.get('editor.fontSize', 14));
             fontFamily.value = this.preferences.get('editor.fontFamily', 'JetBrains Mono');
         }));
@@ -86,9 +118,135 @@ export class SettingsWidget extends BaseWidget {
         }
         shortcuts.append(shortcutsHeading, list);
 
-        content.append(heading, themeLabel, fontLabel, fontFamilyLabel, this.buildProfiles(), shortcuts);
+        content.append(heading, gallery, themeLabel, this.buildGlass(), fontLabel, fontFamilyLabel, this.buildEditorControls(), this.buildProfiles(), shortcuts);
         this.node.append(content);
     }
+    private buildGlass(): HTMLElement {
+        const section = document.createElement('section');
+        section.className = 'nx-glass-controls';
+        const heading = document.createElement('h3');
+        heading.textContent = 'Liquid Glass';
+        const hint = document.createElement('p');
+        hint.textContent = 'Choose Glass Midnight or Glass Dawn above. These controls are saved locally, separately from editor profiles.';
+        const status = document.createElement('p');
+        status.setAttribute('role', 'status');
+        section.append(heading, hint);
+        const settings = loadGlass();
+        const inputs = new Map<keyof typeof settings, HTMLSelectElement>();
+        const save = (): void => {
+            applyGlass(settings);
+            try {
+                localStorage.setItem(glassStorageKey, JSON.stringify(settings));
+                status.textContent = 'Glass preferences saved.';
+            } catch {
+                status.textContent = 'Local storage unavailable. Changes apply until you reload.';
+            }
+        };
+        for (const { key, label, options } of glassFields) {
+            const row = document.createElement('label');
+            row.textContent = label;
+            const select = document.createElement('select');
+            select.setAttribute('aria-label', label);
+            for (const [value, title] of options) select.append(new Option(title, value));
+            select.value = settings[key];
+            this.addEventListener(select, 'change', () => {
+                settings[key] = select.value;
+                save();
+            });
+            inputs.set(key, select);
+            row.append(select);
+            section.append(row);
+        }
+        const reset = document.createElement('button');
+        reset.type = 'button';
+        reset.className = 'theia-button secondary';
+        reset.textContent = 'Reset glass controls';
+        this.addEventListener(reset, 'click', () => {
+            Object.assign(settings, defaultGlass);
+            for (const [key, select] of inputs) select.value = settings[key];
+            save();
+        });
+        section.append(reset, status);
+        return section;
+    }
+
+    private buildEditorControls(): HTMLElement {
+        const panel = document.createElement('section');
+        panel.className = 'nx-editor-controls';
+        const heading = document.createElement('h3');
+        heading.textContent = 'Editor behavior';
+        const hint = document.createElement('p');
+        hint.textContent = 'Changes save to your user settings. Reset removes only the selected override. Workspace and language settings can take priority.';
+        const search = document.createElement('input');
+        search.type = 'search';
+        search.placeholder = 'Filter by name or preference key';
+        search.setAttribute('aria-label', 'Filter editor controls');
+        const status = document.createElement('p');
+        status.setAttribute('role', 'status');
+        panel.append(heading, hint, search, status);
+        const rows = new Map<string, HTMLDivElement>();
+        const updates = new Map<string, () => void>();
+        for (const { key, label, fallback, choices } of editorControls) {
+            const row = document.createElement('div');
+            row.className = 'nx-editor-option';
+            const field = document.createElement('label');
+            field.textContent = label;
+            const control = choices ? document.createElement('select') : document.createElement('input');
+            if (control instanceof HTMLSelectElement) {
+                for (const [value, caption] of choices!) control.append(new Option(caption, value));
+            } else control.type = 'checkbox';
+            control.setAttribute('aria-label', label);
+            control.title = key;
+            field.append(control);
+            const reset = document.createElement('button');
+            reset.type = 'button';
+            reset.className = 'theia-button secondary';
+            reset.textContent = 'Reset';
+            reset.setAttribute('aria-label', 'Reset ' + label);
+            row.append(field, reset);
+            panel.append(row);
+            rows.set((key + ' ' + label).toLowerCase(), row);
+            const sync = (): void => {
+                const user = this.preferences.inspectInScope<string | boolean>(key, PreferenceScope.User);
+                const value = user ?? this.preferences.inspectInScope<string | boolean>(key, PreferenceScope.Default) ?? fallback;
+                if (control instanceof HTMLInputElement) control.checked = value === true;
+                else control.value = String(value);
+                reset.disabled = control.disabled || user === undefined;
+            };
+            updates.set(key, sync);
+            sync();
+            const save = async (value: boolean | string | undefined): Promise<void> => {
+                if (control.disabled) return;
+                control.disabled = reset.disabled = true;
+                try {
+                    await this.preferences.set(key, value, PreferenceScope.User);
+                    status.textContent = label + (value === undefined ? ' reset.' : ' saved.');
+                } catch {
+                    status.textContent = 'Could not update ' + label + '. Check your user settings file.';
+                } finally {
+                    control.disabled = false;
+                    sync();
+                }
+            };
+            this.addEventListener(control, 'change', () => {
+                if (control instanceof HTMLInputElement) void save(control.checked);
+                else if (choices?.some(([value]) => value === control.value)) void save(control.value);
+            });
+            this.addEventListener(reset, 'click', () => { void save(undefined); });
+        }
+        this.toDispose.push(this.preferences.onPreferenceChanged(event => updates.get(event.preferenceName)?.()));
+        this.addEventListener(search, 'input', () => {
+            const query = search.value.trim().toLowerCase();
+            let count = 0;
+            for (const [name, row] of rows) {
+                row.hidden = !name.includes(query);
+                if (!row.hidden) count++;
+            }
+            status.textContent = count ? count + ' of ' + rows.size + ' controls shown.' : 'No matching editor controls.';
+        });
+        return panel;
+    }
+
     private buildProfiles(): HTMLElement {
         const section = document.createElement('section');
         section.className = 'nexcode-profile-section';
@@ -121,8 +279,8 @@ export class SettingsWidget extends BaseWidget {
         const fields = document.createElement('div');
         const inputs = new Map<string, HTMLInputElement | HTMLSelectElement>();
         const display = (text: string): void => {
-            json.value = text;
             const profile = parseWorkbenchProfile(text);
+            json.value = text;
             for (const [key, field] of Object.entries(profileFields)) {
                 const input = inputs.get(key)!;
                 const value = profile.preferences[key] ?? this.preferences.get(key, field.fallback);
@@ -152,7 +310,7 @@ export class SettingsWidget extends BaseWidget {
                     const value = input instanceof HTMLInputElement && input.type === 'checkbox' ? input.checked
                         : typeof field.fallback === 'number' ? Number(input.value) : input.value;
                     profile.preferences[key] = value;
-                    const text = JSON.stringify(profile, null, 2);
+                    const text = serializeWorkbenchProfile(profile);
                     parseWorkbenchProfile(text);
                     json.value = text;
                     status.textContent = 'Draft updated. Apply to save.';
@@ -161,9 +319,9 @@ export class SettingsWidget extends BaseWidget {
         }
         const captureCurrent = (): void => {
             try {
-                display(JSON.stringify({ schemaVersion: 1, name: 'My workbench',
+                display(serializeWorkbenchProfile({ schemaVersion: 1, name: 'My workbench',
                     preferences: Object.fromEntries(Object.entries(profileFields).map(([key, field]) =>
-                        [key, this.preferences.get(key, field.fallback)])) }, null, 2));
+                        [key, this.preferences.get(key, field.fallback)])) }));
                 status.textContent = 'Current effective settings captured. Copy the JSON to export.';
             } catch (error) { status.textContent = 'Current settings cannot be exported: ' + String(error); }
         };
@@ -196,12 +354,13 @@ export class SettingsWidget extends BaseWidget {
                     }
                     throw new Error(String(error) + (rollbackErrors.length ? ' Rollback failed: ' + rollbackErrors.join(', ') : ' Applied preferences restored.'));
                 }
-                display(JSON.stringify(profile, null, 2));
+                display(serializeWorkbenchProfile(profile));
                 status.textContent = 'Applied profile: ' + profile.name + '. Workspace overrides may take precedence.';
             } catch (error) { status.textContent = String(error); }
             finally { apply.disabled = false; }
         });
         section.append(heading, info, select, controls, fields, json, status);
+        attachSavedProfiles(section, json, display, status);
         captureCurrent();
         return section;
     }

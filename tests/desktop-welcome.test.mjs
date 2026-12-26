@@ -25,7 +25,20 @@ async function openWorkbench(t, location) {
         timeout: 60_000
     });
     t.after(async () => {
-        await app.close();
+        // An unsaved editor may hold Electron open after an assertion fails.
+        // Terminate only this test's isolated child, and still fail the test.
+        let timer;
+        const child = app.process();
+        try {
+            await Promise.race([app.close(), new Promise((_, reject) => {
+                timer = setTimeout(() => {
+                    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+                    reject(new Error('Desktop fixture failed to close within 15 seconds'));
+                }, 15000);
+            })]);
+        } finally {
+            clearTimeout(timer);
+        }
         await new Promise(resolve => setTimeout(resolve, 500));
         await cleanupDirectory(userDataDir);
     });
@@ -1329,7 +1342,8 @@ test('opens, edits, and saves a file with external network access blocked', { ti
     const recovery = page.locator('dialog.nx-recovery');
     await recovery.getByLabel('Recovery passphrase').fill('desktop fixture only');
     await recovery.getByText('Save snapshot', { exact: true }).click();
-    await recovery.getByText(/Encrypted snapshot saved/).waitFor({ timeout: 15000 });
+    await recovery.getByRole('status').filter({ hasText: /saved|failed|Open |Enter /i }).waitFor({ timeout: 15000 });
+    assert.match(await recovery.getByRole('status').innerText(), /Encrypted snapshot saved/);
     await recovery.getByLabel('Recovery passphrase').fill('desktop fixture only');
     await recovery.getByText('Recover', { exact: true }).click();
     await recovery.getByLabel('Recovered text').waitFor({ timeout: 15000 });

@@ -22,7 +22,7 @@ interface RootRequirements {
     historyError?: string;
 }
 
-async function readWorkspaceFile(fileService: FileService, root: FileStat, relativePath: string): Promise<string> {
+async function readWorkspaceFile(fileService: FileService, root: FileStat, relativePath: string, ensureCurrent: () => void): Promise<string> {
     const segments = relativePath.split('/');
     if (relativePath.startsWith('/') || relativePath.includes('\\')
         || segments.some(segment => segment === '' || segment === '.' || segment === '..')) {
@@ -32,6 +32,7 @@ async function readWorkspaceFile(fileService: FileService, root: FileStat, relat
     let resource = root.resource;
     for (let index = 0; index < segments.length; index += 1) {
         resource = resource.resolve(segments[index]);
+        ensureCurrent();
         const stat = await fileService.resolve(resource);
         if (stat.isSymbolicLink) {
             throw new Error(`Refusing to read a symbolic link while resolving ${relativePath}.`);
@@ -44,6 +45,7 @@ async function readWorkspaceFile(fileService: FileService, root: FileStat, relat
         }
     }
 
+    ensureCurrent();
     return (await fileService.read(resource)).value;
 }
 
@@ -102,6 +104,15 @@ export class RequirementsWidget extends BaseWidget {
             this.runningTestRoots.clear();
             void this.refresh();
         }));
+        this.toDispose.push(this.permissions.onDidChange(() => {
+            if (this.permissions.get('workspace-read') === 'deny') {
+                this.testRunStatuses.clear();
+                for (const id of this.runningTestRoots.values()) {
+                    void this.testExecution.cancelRun(id).catch(() => undefined);
+                }
+            }
+            void this.refresh();
+        }));
         this.toDispose.push(this.session.onDidChangeFiles(() => void this.refresh()));
         this.toDispose.push({ dispose: () => { this.refreshRequest++; } });
         // Git metadata may be ignored by file watchers. While the studio is
@@ -117,6 +128,14 @@ export class RequirementsWidget extends BaseWidget {
 
     async refresh(): Promise<void> {
         const request = ++this.refreshRequest;
+        if (this.permissions.get('workspace-read') === 'deny') {
+            this.showMessage('Workspace reads are denied by the Permission Dashboard.', true);
+            return;
+        }
+        if (this.hasOpenRequirementForm()) return;
+        const ensureCurrent = (): void => {
+            if (this.isDisposed || request !== this.refreshRequest) throw new Error('Requirements refresh superseded.');
+        };
         if (!this.content.hasChildNodes()) {
             this.showMessage('Loading requirements...');
         }
@@ -133,11 +152,12 @@ export class RequirementsWidget extends BaseWidget {
 
             const projects: RootRequirements[] = [];
             for (const root of roots) {
+                ensureCurrent();
                 if (!await this.fileService.exists(root.resource.resolve('.nexcode/requirements.json'))) {
                     continue;
                 }
 
-                const manifestContent = await readWorkspaceFile(this.fileService, root, '.nexcode/requirements.json');
+                const manifestContent = await readWorkspaceFile(this.fileService, root, '.nexcode/requirements.json', ensureCurrent);
                 const manifest = parseRequirementsManifest(manifestContent);
                 const filePaths = new Set([
                     ...manifest.requirements.flatMap(requirement => requirement.sourceFiles),
@@ -145,20 +165,24 @@ export class RequirementsWidget extends BaseWidget {
                 ]);
                 const fileSha256: Record<string, string> = {};
                 for (const filePath of filePaths) {
+                    ensureCurrent();
                     if (!await this.fileService.exists(root.resource.resolve(filePath))) {
                         continue;
                     }
-                    fileSha256[filePath] = await sha256(await readWorkspaceFile(this.fileService, root, filePath));
+                    fileSha256[filePath] = await sha256(await readWorkspaceFile(this.fileService, root, filePath, ensureCurrent));
                 }
 
                 const evidencePath = '.nexcode/evidence.json';
+                ensureCurrent();
                 const evidence = await this.fileService.exists(root.resource.resolve(evidencePath))
-                    ? parseEvidenceReport(await readWorkspaceFile(this.fileService, root, evidencePath))
+                    ? parseEvidenceReport(await readWorkspaceFile(this.fileService, root, evidencePath, ensureCurrent))
                     : undefined;
+                ensureCurrent();
                 let context: EvidenceContext | undefined;
                 try {
                     context = await this.testExecution.getEvidenceContext(root.resource.path.fsPath());
                 } catch { /* fail closed: no current verification */ }
+                ensureCurrent();
                 let history: EvidenceHistory | undefined;
                 let historyError: string | undefined;
                 try {
@@ -207,7 +231,7 @@ export class RequirementsWidget extends BaseWidget {
         const epoch = this.session.epoch;
         const projectKey = project.root.resource.path.fsPath();
         const updateStatus = (message: string): void => {
-            if (this.isDisposed || this.session.epoch !== epoch) return;
+            if (this.isDisposed || this.session.epoch !== epoch || this.permissions.get('workspace-read') === 'deny') return;
             this.testRunStatuses.set(projectKey, message);
             this.content.querySelectorAll<HTMLElement>('.nexcode-requirements-test-run-status').forEach(currentStatus => {
                 if (currentStatus.dataset.projectRoot === projectKey) {
@@ -219,7 +243,7 @@ export class RequirementsWidget extends BaseWidget {
             updateStatus('Blocked: test execution requires a trusted workspace.');
             return;
         }
-        if (this.isDisposed || this.session.epoch !== epoch) return;
+        if (this.isDisposed || this.session.epoch !== epoch || this.permissions.get('workspace-read') === 'deny') return;
         const selectors = new Set(project.manifest.requirements.flatMap(requirement => requirement.tests));
         if (selectors.size === 0) {
             updateStatus('No declared Node test selectors are available.');
@@ -248,6 +272,8 @@ export class RequirementsWidget extends BaseWidget {
             if (epoch !== this.session.epoch || this.isDisposed || !roots.some(root => root.resource.path.fsPath() === projectKey)) {
                 throw new Error('The selected workspace has been closed.');
             }
+            if (this.permissions.get('workspace-read') === 'deny' || this.permissions.get('workspace-edit') === 'deny'
+                || this.permissions.get('shell') === 'deny') throw new Error('Test permission was revoked.');
             updateStatus('Executing declared tests...');
             const result = await this.session.track('Running tests', () => this.testExecution.runDeclaredTests(projectKey, runId));
             updateStatus(`Test run finished: ${result.passed} passed, ${result.failed} failed. Evidence saved to .nexcode/evidence.json.`);
@@ -345,6 +371,7 @@ export class RequirementsWidget extends BaseWidget {
             section.append(projectHeader);
             const staleReason = evidenceContextReason(project.evidence, project.context);
             const qualification = document.createElement('p');
+            qualification.className = 'nexcode-requirements-qualification';
             qualification.textContent = staleReason ?? (project.context?.revisionState === 'local'
                 ? 'Local evidence (non-Git folder).' : 'Evidence revision: ' + project.context?.revision?.slice(0, 12));
             section.append(qualification);
@@ -537,7 +564,17 @@ export class RequirementsWidget extends BaseWidget {
         form.append(status, actions);
         section.insertBefore(form, section.children[1] ?? null);
 
-        this.addEventListener(cancel, 'click', () => form.remove());
+        // Keep draft inputs intact, but never display frozen verification as current.
+        const summary = this.content.querySelector<HTMLElement>('.nexcode-requirements-summary');
+        if (summary) summary.textContent = 'Verification paused. Save or cancel all drafts to refresh evidence.';
+        this.content.querySelectorAll<HTMLElement>(
+            '.nexcode-requirement-status, .nexcode-requirement-card .nexcode-requirements-note, '
+            + '.nexcode-requirements-evidence, .nexcode-requirements-qualification'
+        ).forEach(element => { element.hidden = true; });
+        this.addEventListener(cancel, 'click', () => {
+            form.remove();
+            void this.refresh();
+        });
         this.addEventListener(form, 'submit', event => {
             event.preventDefault();
             const requirement: Requirement = {
@@ -587,6 +624,8 @@ export class RequirementsWidget extends BaseWidget {
                 return;
             }
 
+            const epoch = this.session.epoch;
+            if (this.permissions.get('workspace-read') === 'deny') throw new Error('Workspace read denied.');
             const manifestUri = project.root.resource.resolve('.nexcode/requirements.json');
             const current = await this.fileService.read(manifestUri);
             if (await sha256(current.value) !== project.manifestSha256) {
@@ -599,6 +638,10 @@ export class RequirementsWidget extends BaseWidget {
                     : [...project.manifest.requirements, requirement]
             }, null, 2);
             parseRequirementsManifest(updatedContent);
+            if (this.isDisposed || this.session.epoch !== epoch || !this.content.contains(status)
+                || this.permissions.get('workspace-read') === 'deny' || this.permissions.get('workspace-edit') === 'deny') {
+                throw new Error('Workspace or permissions changed. Reload the requirements.');
+            }
             await this.fileService.write(manifestUri, updatedContent, { etag: current.etag });
             status.closest('.nexcode-requirement-form')?.remove();
             void this.refresh();
@@ -626,6 +669,8 @@ export class RequirementsWidget extends BaseWidget {
                 return;
             }
 
+            const epoch = this.session.epoch;
+            if (this.permissions.get('workspace-read') === 'deny') throw new Error('Workspace read denied.');
             const manifestUri = project.root.resource.resolve('.nexcode/requirements.json');
             const current = await this.fileService.read(manifestUri);
             if (await sha256(current.value) !== project.manifestSha256) {
@@ -636,6 +681,10 @@ export class RequirementsWidget extends BaseWidget {
                 requirements: project.manifest.requirements.filter(requirement => requirement.id !== requirementId)
             }, null, 2);
             parseRequirementsManifest(updatedContent);
+            if (this.isDisposed || this.session.epoch !== epoch || !this.content.contains(status)
+                || this.permissions.get('workspace-read') === 'deny' || this.permissions.get('workspace-edit') === 'deny') {
+                throw new Error('Workspace or permissions changed. Reload the requirements.');
+            }
             await this.fileService.write(manifestUri, updatedContent, { etag: current.etag });
             void this.refresh();
         } catch (error) {
@@ -671,6 +720,7 @@ export class RequirementsWidget extends BaseWidget {
 
     private async openRequirementFile(root: FileStat, filePath: string): Promise<void> {
         try {
+            if (this.permissions.get('workspace-read') === 'deny') throw new Error('Workspace read denied.');
             await open(this.openerService, root.resource.resolve(filePath));
         } catch (error) {
             await this.messageService.error(`Could not open requirement reference "${filePath}": ${error instanceof Error ? error.message : String(error)}`);

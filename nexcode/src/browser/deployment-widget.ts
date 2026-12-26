@@ -59,11 +59,15 @@ export class DeploymentWidget extends BaseWidget {
         return button;
     }
 
+    private canBuild(): boolean {
+        return !this.isDisposed && this.permissions.get('deploy') !== 'deny' && this.permissions.get('shell') !== 'deny';
+    }
+
     private async runAction(action: DeploymentAction, imageName: string, status: HTMLElement): Promise<void> {
         try {
             if (!await this.trust.getWorkspaceTrust()) { throw new Error('This action requires a trusted workspace.'); }
-            if (this.permissions.get('deploy') === 'deny') {
-                status.textContent = 'Blocked: deploy permission is denied.';
+            if (!this.canBuild()) {
+                status.textContent = 'Blocked: both deployment and shell permissions are required.';
                 return;
             }
             if (!window.confirm(`Run ${action === 'localhost' ? 'the local npm build' : 'a Docker image build'} in the active workspace?`)) {
@@ -77,15 +81,24 @@ export class DeploymentWidget extends BaseWidget {
                 status.textContent = 'Open one workspace folder before deploying.';
                 return;
             }
+            if (!this.canBuild()) throw new Error('Build permission was revoked.');
             const cwd = roots[0].resource.path.fsPath();
             const terminal = await this.terminalService.newTerminal({
                 title: action === 'localhost' ? 'NEXCODE Local Build' : 'NEXCODE Docker Build',
                 cwd
             });
-            if (this.isDisposed) { terminal.dispose(); return; }
-            await this.terminalService.open(terminal);
-            await terminal.start();
-            if (this.isDisposed || !await this.trust.getWorkspaceTrust() || this.isDisposed) { terminal.dispose(); return; }
+            try {
+                if (!this.canBuild()) throw new Error('Build permission was revoked.');
+                await this.terminalService.open(terminal);
+                if (!this.canBuild()) throw new Error('Build permission was revoked.');
+                await terminal.start();
+                if (!await this.trust.getWorkspaceTrust() || !this.canBuild()) {
+                    throw new Error('Workspace trust or build permission was revoked.');
+                }
+            } catch (error) {
+                terminal.dispose();
+                throw error;
+            }
             await terminal.executeCommand({ cwd, args: command });
             status.textContent = `${action === 'localhost' ? 'Local build' : 'Docker build'} started in the integrated terminal.`;
         } catch (error) {

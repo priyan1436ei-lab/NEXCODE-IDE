@@ -115,6 +115,10 @@ export class GitWidget extends BaseWidget {
         let writing = false;
         let outcome = '';
         let preview = false;
+        let rowKey = '';
+        let inspecting = false;
+        let queued = false;
+        let readMode = this.permissions.get('workspace-read');
         const errorText = (error: unknown): string => error instanceof Error ? error.message : String(error);
         const unlocked = (): void => {
             for (const control of [createBranch, switchBranch, deleteBranch, stage, unstage, resolveOurs,
@@ -130,6 +134,8 @@ export class GitWidget extends BaseWidget {
             ready = writing = preview = false;
             outcome = '';
             scope = undefined;
+            inspecting = queued = false;
+            rowKey = '';
             filePath.value = commitInput.value = newBranchName.value = '';
             stagedDiff.checked = false;
             branch.replaceChildren();
@@ -143,7 +149,7 @@ export class GitWidget extends BaseWidget {
             const folder = scope;
             return () => !this.isDisposed && epoch === session.epoch && folder === scope && id === action;
         };
-        const review = async (): Promise<void> => {
+        const review = async (background = false): Promise<void> => {
             if (!ready || writing || !scope) return;
             const access = this.permissions.get('workspace-read');
             if (access === 'deny' || (access === 'ask' && !window.confirm('Read this file diff?'))) return;
@@ -151,8 +157,10 @@ export class GitWidget extends BaseWidget {
             const path = filePath.value;
             const staged = stagedDiff.checked;
             const mode = staged ? 'staged' : 'unstaged';
-            result.textContent = '';
-            feedback.textContent = 'Loading diff…';
+            if (!background) {
+                result.textContent = '';
+                feedback.textContent = 'Loading diff…';
+            }
             preview = true;
             try {
                 const diff = await this.git.diffFile(scope, path, staged);
@@ -160,7 +168,10 @@ export class GitWidget extends BaseWidget {
                 result.textContent = diff || `No ${mode} diff for ${path}.`;
                 feedback.textContent = `Reviewed ${mode} diff for ${path}.`;
             } catch (error) {
-                if (current()) feedback.textContent = 'Diff review failed: ' + errorText(error);
+                if (current()) {
+                    result.textContent = '';
+                    feedback.textContent = 'Diff review failed: ' + errorText(error);
+                }
             }
         };
         const appendRow = (fragment: DocumentFragment, path: string, kind: string): void => {
@@ -187,6 +198,9 @@ export class GitWidget extends BaseWidget {
                 if (automatic && !outcome) return;
                 if (!window.confirm('Inspect Git status and history for this workspace?')) { clear(); return; }
             }
+            // Keep one trailing event so slow Git reads can finish during event storms.
+            if (automatic && inspecting) { queued = true; return; }
+            inspecting = true;
             const epoch = session.epoch;
             const ticket = ++generation;
             const current = (): boolean => !this.isDisposed && epoch === session.epoch && generation === ticket;
@@ -209,16 +223,20 @@ export class GitWidget extends BaseWidget {
                 branch.replaceChildren(...git.branches.map(name => new Option(name, name)));
                 branch.value = git.branches.includes(selected) ? selected : git.branch;
                 const conflicts = new Set(git.conflicts.map(entry => entry.path));
-                const fragment = document.createDocumentFragment();
-                for (const entry of git.status) {
-                    if (conflicts.has(entry.path)) appendRow(fragment, entry.path, 'conflict');
-                    else if (entry.status === '??') appendRow(fragment, entry.path, 'untracked');
-                    else {
-                        if (entry.status[0] !== ' ') appendRow(fragment, entry.path, 'staged');
-                        if (entry.status[1] !== ' ') appendRow(fragment, entry.path, 'unstaged');
+                const nextKey = JSON.stringify(git.status);
+                if (rowKey !== nextKey) {
+                    rowKey = nextKey;
+                    const fragment = document.createDocumentFragment();
+                    for (const entry of git.status) {
+                        if (conflicts.has(entry.path)) appendRow(fragment, entry.path, 'conflict');
+                        else if (entry.status === '??') appendRow(fragment, entry.path, 'untracked');
+                        else {
+                            if (entry.status[0] !== ' ') appendRow(fragment, entry.path, 'staged');
+                            if (entry.status[1] !== ' ') appendRow(fragment, entry.path, 'unstaged');
+                        }
                     }
+                    rows.replaceChildren(fragment);
                 }
-                rows.replaceChildren(fragment);
                 if (filePath.value && !git.status.some(entry => entry.path === filePath.value)
                     && document.activeElement !== filePath && initialAction === action) {
                     filePath.value = '';
@@ -231,7 +249,8 @@ export class GitWidget extends BaseWidget {
                         '', 'DIFF STAT', git.diff || 'no unstaged diff', '', 'RECENT COMMITS',
                         git.log.join('\n') || 'no commits'].join('\n');
                 } else if (automatic && initialAction === action) {
-                    void review();
+                    await review(true);
+                    if (!current()) return;
                 }
                 const suffix = conflicts.size ? ` • ${conflicts.size} conflict${conflicts.size === 1 ? '' : 's'}` : '';
                 status.textContent = `On ${git.branch} • ${git.status.length} changed path${git.status.length === 1 ? '' : 's'}${suffix}`;
@@ -245,6 +264,11 @@ export class GitWidget extends BaseWidget {
                 if (!current()) return;
                 clear();
                 status.textContent = 'Git inspection failed: ' + errorText(error);
+            } finally {
+                if (current()) {
+                    inspecting = false;
+                    if (queued) { queued = false; void refreshGit(true); }
+                }
             }
         };
         const mutate = async (question: string, failure: string, run: (root: string, current: () => boolean) => Promise<string>): Promise<void> => {
@@ -256,6 +280,7 @@ export class GitWidget extends BaseWidget {
             const current = request();
             if (!window.confirm(question)) { feedback.textContent = 'Git action cancelled.'; return; }
             generation++;
+            inspecting = queued = false;
             writing = true;
             feedback.textContent = 'Updating Git…';
             preview = false;
@@ -283,6 +308,8 @@ export class GitWidget extends BaseWidget {
         command(reviewDiff, review);
         command(openFile, async () => {
             if (!ready || writing || !scope) return;
+            const access = this.permissions.get('workspace-read');
+            if (access === 'deny' || (access === 'ask' && !window.confirm('Inspect Git status and open this file?'))) return;
             const current = request();
             const path = filePath.value;
             try {
@@ -358,8 +385,23 @@ export class GitWidget extends BaseWidget {
         };
         this.addEventListener(filePath, 'input', invalidate);
         this.addEventListener(stagedDiff, 'change', invalidate);
-        this.toDispose.push(session.onDidSwitch(() => { clear(); void refreshGit(); }));
+        this.toDispose.push(session.onDidSwitch(() => { readMode = this.permissions.get('workspace-read'); clear(); void refreshGit(); }));
         this.toDispose.push(session.onDidChangeFiles(() => { void refreshGit(true); }));
+        this.toDispose.push(this.permissions.onDidChange(() => {
+            const next = this.permissions.get('workspace-read');
+            if (next === readMode) return;
+            readMode = next;
+            clear();
+            if (next === 'ask') status.textContent = 'Refresh to approve workspace access.';
+            else void refreshGit(true);
+        }));
+        // External git operations may update only ignored metadata, with no file events.
+        const reconcile = window.setInterval(() => {
+            if (this.isVisible && !inspecting && !writing && this.permissions.get('workspace-read') === 'allow') {
+                void refreshGit(true);
+            }
+        }, 5000);
+        this.toDispose.push({ dispose: () => window.clearInterval(reconcile) });
         clear();
         void refreshGit();
     }

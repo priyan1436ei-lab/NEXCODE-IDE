@@ -110,6 +110,7 @@ export class AgentWidget extends BaseWidget {
 
         const model = document.createElement('input');
         model.type = 'text';
+        model.placeholder = 'Enter a model for this endpoint';
         model.value = 'qwen2.5-coder:7b';
         model.setAttribute('aria-label', 'Agent model');
 
@@ -262,23 +263,37 @@ export class AgentWidget extends BaseWidget {
         };
         window.addEventListener(selectionEvent, onSelection);
         this.toDispose.push({ dispose: () => { window.removeEventListener(selectionEvent, onSelection); reset(); } });
-        this.addEventListener(endpoint, 'input', () => { apiKey.value = ''; invalidate(); });
+        const resetDestination = (): void => {
+            apiKey.value = model.value = '';
+            invalidate();
+            status.textContent = 'Enter a model for this endpoint or load a Model Studio selection.';
+        };
+        this.addEventListener(endpoint, 'input', resetDestination);
         for (const input of [model, apiKey, task]) this.addEventListener(input, 'input', invalidate);
         this.addEventListener(role, 'change', invalidate);
         this.addEventListener(form, 'submit', event => {
             event.preventDefault();
             invalidate();
+            if (!model.value.trim()) {
+                status.textContent = 'Select or enter a model for this endpoint first.';
+                model.focus();
+                return;
+            }
             void this.generatePlan(provider.value, role.value, endpoint.value, model.value, apiKey.value, timeout.value, task.value,
                 plan, status, approve, generate, coordinate, cancel);
         });
         this.addEventListener(coordinate, 'click', () => {
             invalidate();
+            if (!model.value.trim()) {
+                status.textContent = 'Select or enter a model for this endpoint first.';
+                model.focus();
+                return;
+            }
             void this.generateCoordinatedPlan(provider.value, endpoint.value, model.value, apiKey.value, timeout.value, task.value,
                 plan, status, approve, generate, coordinate, cancel);
         });
         this.addEventListener(provider, 'change', () => {
-            apiKey.value = '';
-            invalidate();
+            resetDestination();
             apiKey.disabled = provider.value === 'ollama';
             if (Object.values(defaultAIProviderEndpoints).includes(endpoint.value)) {
                 endpoint.value = defaultAIProviderEndpoints[provider.value as keyof typeof defaultAIProviderEndpoints];
@@ -319,7 +334,8 @@ export class AgentWidget extends BaseWidget {
             void this.createCheckpoint(status);
         });
         this.addEventListener(restore, 'click', () => {
-            void this.restoreLatest(status);
+            restore.disabled = true;
+            void this.restoreLatest(status).finally(() => { restore.disabled = false; });
         });
     }
 
@@ -393,7 +409,7 @@ export class AgentWidget extends BaseWidget {
                 role: 'user',
                 content: taskText
             }], controller.signal, content => {
-                plan.textContent = `${plan.textContent ?? ''}${content}`;
+                if (this.planRequest === controller && !controller.signal.aborted) plan.textContent = `${plan.textContent ?? ''}${content}`;
             });
             controller.signal.throwIfAborted();
             if (!plan.textContent?.trim()) {
@@ -484,7 +500,7 @@ export class AgentWidget extends BaseWidget {
                     role: 'user',
                     content: `Task:\n${taskText}\n\nPrior role findings:\n${roleOutputs.length > 0 ? roleOutputs.join('\n\n') : '(none; you are first)'}`
                 }], controller.signal, content => {
-                    plan.textContent = `${plan.textContent ?? ''}${content}`;
+                    if (this.planRequest === controller && !controller.signal.aborted) plan.textContent = `${plan.textContent ?? ''}${content}`;
                 });
                 clearTimeout(timeoutId);
                 timeoutId = undefined;
@@ -556,6 +572,7 @@ export class AgentWidget extends BaseWidget {
             if (this.permissions.get('network') === 'deny') {
                 throw new Error('Network access is denied by the Permission Dashboard.');
             }
+            if (this.permissions.get('workspace-read') === 'deny') throw new Error('Workspace read permission is required to preview changes.');
             await this.workspaceService.ready;
             const roots = await this.workspaceService.roots;
             if (roots.length !== 1) {
@@ -596,6 +613,10 @@ export class AgentWidget extends BaseWidget {
                 }
                 return { path: edit.path, content: edit.content };
             });
+            const read = this.permissions.get('workspace-read');
+            if (read === 'deny' || (read === 'ask' && !window.confirm('Read the proposed files to display the change preview?'))) {
+                throw new Error('Workspace read permission is required to preview changes.');
+            }
             const previews = await this.workspaceEdits.previewFiles(
                 roots[0].resource.path.fsPath(),
                 edits
@@ -606,6 +627,7 @@ export class AgentWidget extends BaseWidget {
                 status.textContent = 'File change generation cancelled.';
                 return;
             }
+            if (this.permissions.get('workspace-read') === 'deny') throw new Error('Workspace read permission was revoked.');
             this.pendingEdits = previews;
             this.pendingWorkspace = roots[0].resource.path.fsPath();
             previewElement.textContent = previews.flatMap((preview, index) => [
@@ -691,6 +713,12 @@ export class AgentWidget extends BaseWidget {
         }
     }
 
+    private requireCheckpointAccess(): void {
+        if (this.permissions.get('workspace-read') === 'deny' || this.permissions.get('workspace-edit') === 'deny') {
+            throw new Error('Checkpoints require workspace read and edit permissions.');
+        }
+    }
+
     private async applyFileChange(
         status: HTMLElement,
         previewElement: HTMLElement,
@@ -707,7 +735,7 @@ export class AgentWidget extends BaseWidget {
             return;
         }
         const paths = previews.map(preview => preview.path).join('\n');
-        if (!window.confirm(`Apply the reviewed changes to these files?\n\n${paths}\n\nNEXCODE will create a workspace checkpoint first.`)) {
+        if (!window.confirm(`Apply the reviewed changes to these files?\n\n${paths}\n\nNEXCODE will copy workspace files, potentially including secrets, into a local unencrypted checkpoint first.`)) {
             status.textContent = 'File changes application cancelled.';
             return;
         }
@@ -728,10 +756,11 @@ export class AgentWidget extends BaseWidget {
                 throw new Error('Workspace changed since review. Generate a new preview.');
             }
             if (this.pendingEdits !== previews) return;
+            this.requireCheckpointAccess();
             const checkpoint = await this.checkpoints.createCheckpoint(root, `agent-${Date.now()}`);
             if (epoch !== this.session.epoch) return;
             if (this.pendingEdits !== previews) return;
-            if (this.permissions.get('workspace-edit') === 'deny') throw new Error('Workspace edit permission was revoked.');
+            this.requireCheckpointAccess();
             await this.workspaceEdits.applyFiles(root, previews, true);
             if (epoch !== this.session.epoch) return;
             if (this.pendingEdits !== previews) return;
@@ -762,6 +791,11 @@ export class AgentWidget extends BaseWidget {
                 status.textContent = 'Open one workspace folder before creating a checkpoint.';
                 return;
             }
+            this.requireCheckpointAccess();
+            if (!window.confirm('Copy workspace files, potentially including secrets, into an unencrypted local checkpoint?')) {
+                status.textContent = 'Checkpoint cancelled.';
+                return;
+            }
             const id = `checkpoint-${Date.now()}`;
             const checkpoint = await this.checkpoints.createCheckpoint(roots[0].resource.path.fsPath(), id);
             if (epoch !== this.session.epoch) return;
@@ -790,6 +824,11 @@ export class AgentWidget extends BaseWidget {
                 return;
             }
             const root = roots[0].resource.path.fsPath();
+            this.requireCheckpointAccess();
+            if (this.permissions.get('workspace-read') === 'ask' && !window.confirm('Read the list of workspace checkpoints?')) {
+                status.textContent = 'Restore cancelled.';
+                return;
+            }
             const checkpoints = await this.checkpoints.listCheckpoints(root);
             if (epoch !== this.session.epoch) return;
             if (checkpoints.length === 0) {
@@ -797,13 +836,21 @@ export class AgentWidget extends BaseWidget {
                 return;
             }
             const latest = checkpoints[checkpoints.length - 1];
-            if (!window.confirm(`Restore workspace checkpoint "${latest.id}"?`)) {
+            if (!window.confirm(`Restore "${latest.id}" from ${latest.createdAt}? A local unencrypted backup of current disk files will be created first. Matching files will be overwritten. New files will remain. Save editor changes first.`)) {
                 status.textContent = 'Restore cancelled.';
                 return;
             }
-            await this.checkpoints.restoreCheckpoint(root, latest.id);
+            this.requireCheckpointAccess();
+            const backup = await this.checkpoints.createCheckpoint(root, `recovery-${Date.now()}`);
             if (epoch !== this.session.epoch) return;
-            status.textContent = `Restored checkpoint: ${latest.id}`;
+            this.requireCheckpointAccess();
+            try {
+                await this.checkpoints.restoreCheckpoint(root, latest.id);
+            } catch (error) {
+                throw new Error(`${error instanceof Error ? error.message : String(error)}. Pre-restore backup: ${backup.id}`);
+            }
+            if (epoch !== this.session.epoch) return;
+            status.textContent = `Restored checkpoint: ${latest.id}. Pre-restore backup: ${backup.id}`;
         } catch (error) {
             if (epoch !== this.session.epoch) return;
             status.textContent = `Could not restore checkpoint: ${error instanceof Error ? error.message : String(error)}`;

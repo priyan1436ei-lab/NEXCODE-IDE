@@ -68,3 +68,23 @@ test('preflight refuses restoring through an existing junction', async t => {
     await assert.rejects(service.restoreCheckpoint(workspace, 'before'), /Unsafe checkpoint restore destination/);
     assert.equal(await readFile(path.join(outside, 'app.txt'), 'utf8'), 'outside');
 });
+
+test('Restore Latest respects creation order across manual and agent checkpoints', async t => {
+    const workspace = await mkdtemp(path.join(os.tmpdir(), 'checkpoint order '));
+    t.after(() => rm(workspace, { recursive: true, force: true }));
+    const service = new CheckpointServiceImpl();
+    const file = path.join(workspace, 'data.txt');
+    await writeFile(file, 'older');
+    const first = await service.createCheckpoint(workspace, 'checkpoint-100');
+    await writeFile(file, 'newer');
+    const second = await service.createCheckpoint(workspace, 'agent-200');
+    await writeFile(file, 'modified');
+    const ordered = await service.listCheckpoints(workspace);
+    assert.deepEqual(ordered, [first, second]);
+    const backup = await service.createCheckpoint(workspace, 'recovery-300');
+    await service.restoreCheckpoint(workspace, ordered.at(-1).id);
+    assert.equal(await readFile(file, 'utf8'), 'newer');
+    assert.equal((await service.listCheckpoints(workspace)).at(-1).id, backup.id);
+    await service.restoreCheckpoint(workspace, backup.id);
+    assert.equal(await readFile(file, 'utf8'), 'modified');
+});

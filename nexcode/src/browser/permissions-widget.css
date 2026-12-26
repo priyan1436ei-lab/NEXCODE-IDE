@@ -32,3 +32,18 @@
     color: var(--theia-input-foreground);
     padding: 5px;
 }
+
+.nexcode-permissions-content {
+    container-type: inline-size;
+    overflow-wrap: anywhere;
+}
+
+@container (max-width: 230px) {
+    .nexcode-permission-row {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .nexcode-permission-row select {
+        width: 100%;
+        min-width: 0;
+    }
+}

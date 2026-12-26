@@ -1533,8 +1533,10 @@ test('analyzes saved cross-file TypeScript sources through the Languages view', 
     await issue.waitFor({ timeout: 30000 });
     await issue.click();
     await page.locator('[data-mode-id="typescript"]').first().waitFor();
-    await page.getByText('View', { exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Languages', exact: true }).click();
+    if (!await page.getByLabel('Live JS/TS diagnostics').isVisible()) {
+        await page.getByText('View', { exact: true }).click();
+        await page.getByRole('menuitem', { name: 'Languages', exact: true }).click();
+    }
     await page.getByLabel('Live JS/TS diagnostics').uncheck();
     await page.locator('.nx-icons summary').click();
     await page.getByLabel('Icon language').selectOption('ts');

@@ -1,3 +1,5 @@
+import { EditorCheck } from './editor-check';
+import { ProblemContribution } from '@theia/markers/lib/browser/problem/problem-contribution';
 import { LanguageIcons } from './language-icons';
 import { CommandRegistry } from '@theia/core/lib/common';
 import { inject, injectable } from '@theia/core/shared/inversify';
@@ -14,6 +16,8 @@ export class LanguageWidget extends BaseWidget {
     constructor(
         @inject(CommandRegistry) commands: CommandRegistry,
         @inject(LanguageIcons) icons: LanguageIcons,
+        @inject(EditorCheck) checks: EditorCheck,
+        @inject(ProblemContribution) problems: ProblemContribution,
         @inject(WorkspaceService) private readonly workspace: WorkspaceService,
         @inject(FileService) private readonly fileService: FileService,
         @inject(OpenerService) private readonly opener: OpenerService,
@@ -175,7 +179,44 @@ export class LanguageWidget extends BaseWidget {
         const check = document.createElement('button');
         check.textContent = 'Check open JS/TS editors in Problems';
         check.onclick = () => { void commands.executeCommand('nexcode.checkOpenEditors'); };
-        content.append(heading, note, icons.controls(), check, analyzer, table);
+        const livePanel = document.createElement('section');
+        livePanel.className = 'nx-live-checks';
+        const liveLabel = document.createElement('label');
+        const live = document.createElement('input');
+        live.type = 'checkbox';
+        live.onchange = () => checks.setLive(live.checked);
+        liveLabel.append(live, ' Live JS/TS diagnostics');
+        const hint = document.createElement('small');
+        hint.textContent = 'Checks open files, including unsaved edits, after 650 ms of inactivity. Limited to 64 files and 1 MiB. Only compiler libraries and open sources are included. Switching folders turns live checks off.';
+        const actions = document.createElement('div');
+        const show = document.createElement('button');
+        show.textContent = 'Show Problems';
+        show.className = check.className = 'theia-button';
+        const summary = document.createElement('div');
+        summary.setAttribute('role', 'status');
+        summary.setAttribute('aria-label', 'Open editor diagnostics');
+        show.onclick = () => {
+            void problems.openView({ activate: true }).catch(error => { summary.textContent = String(error); });
+        };
+        actions.append(check, show);
+        const issues = document.createElement('div');
+        issues.className = 'nx-code-locations nx-live-locations';
+        const refresh = (): void => {
+            live.checked = checks.live;
+            summary.textContent = checks.status;
+            issues.replaceChildren();
+            checks.diagnostics.forEach((point, index) => {
+                const link = document.createElement('button');
+                link.type = 'button';
+                link.textContent = point.path + ':' + point.line + ':' + point.column + ' TS' + point.code + ' ' + point.message;
+                link.onclick = () => { void checks.navigate(index); };
+                issues.append(link);
+            });
+        };
+        this.toDispose.push(checks.onChange(refresh));
+        refresh();
+        livePanel.append(liveLabel, hint, actions, summary, issues);
+        content.append(heading, note, icons.controls(), livePanel, analyzer, table);
         this.node.append(content);
     }
 }

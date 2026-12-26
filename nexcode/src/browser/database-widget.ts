@@ -1,3 +1,4 @@
+import { WorkspaceSession } from './workspace-session';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget } from '@theia/core/lib/browser';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
@@ -7,9 +8,11 @@ import { DatabaseService } from '../common/database-service';
 @injectable()
 export class DatabaseWidget extends BaseWidget {
     static readonly ID = 'nexcode.database';
+    private request = 0;
     private readonly database: DatabaseService;
 
     constructor(
+        @inject(WorkspaceSession) private readonly session: WorkspaceSession,
         @inject(DatabaseService) database: DatabaseService,
         @inject(WorkspaceService) private readonly workspaceService: WorkspaceService,
         @inject(PermissionService) private readonly permissions: PermissionService
@@ -46,19 +49,22 @@ export class DatabaseWidget extends BaseWidget {
 
         content.append(heading, sql, run, status, table);
         this.node.append(content);
-        this.addEventListener(run, 'click', () => void this.executeSql(sql.value, status, table));
+        this.addEventListener(run, 'click', () => void this.session.track('SQLite query', () => this.executeSql(sql.value, status, table)));
     }
 
     private async executeSql(sql: string, status: HTMLElement, table: HTMLTableElement): Promise<void> {
+        const request = ++this.request;
         table.replaceChildren();
         status.textContent = 'Executing query...';
         try {
             await this.workspaceService.ready;
             const roots = await this.workspaceService.roots;
-            if (roots.length === 0) {
-                status.textContent = 'Open a workspace to use SQLite.';
+            if (this.isDisposed || roots.length !== 1) {
+                status.textContent = 'Open one workspace folder to use SQLite.';
                 return;
             }
+            if (request !== this.request) return;
+            if (this.permissions.get('workspace-read') === 'deny') throw new Error('Workspace read denied.');
             const databasePath = roots[0].resource.resolve('.nexcode/nexcode.sqlite').path.fsPath();
 
             const requiresApproval = !/^(?:SELECT|EXPLAIN|PRAGMA\s+table_info)\b/i.test(sql.trim());
@@ -75,6 +81,7 @@ export class DatabaseWidget extends BaseWidget {
             }
 
             const result = await this.database.execute(databasePath, sql, allowMutation);
+            if (this.isDisposed || request !== this.request) return;
             if (result.columns.length > 0) {
                 const head = document.createElement('thead');
                 const headRow = document.createElement('tr');
@@ -101,6 +108,7 @@ export class DatabaseWidget extends BaseWidget {
                 status.textContent = `Command completed • ${result.changes} change${result.changes === 1 ? '' : 's'}`;
             }
         } catch (error) {
+            if (this.isDisposed || request !== this.request) return;
             status.textContent = `Database error: ${error instanceof Error ? error.message : String(error)}`;
         }
     }

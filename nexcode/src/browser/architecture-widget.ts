@@ -1,3 +1,4 @@
+import { WorkspaceSession } from './workspace-session';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget, open, OpenerService } from '@theia/core/lib/browser';
 import { MessageService } from '@theia/core/lib/common/message-service';
@@ -51,9 +52,9 @@ export class ArchitectureWidget extends BaseWidget {
     static readonly ID = 'nexcode.architecture';
     private readonly content = document.createElement('div');
     private refreshRequest = 0;
-    private refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
     constructor(
+        @inject(WorkspaceSession) private readonly session: WorkspaceSession,
         @inject(WorkspaceService) private readonly workspaceService: WorkspaceService,
         @inject(FileService) private readonly fileService: FileService,
         @inject(OpenerService) private readonly openerService: OpenerService,
@@ -67,23 +68,12 @@ export class ArchitectureWidget extends BaseWidget {
         this.addClass('nexcode-architecture-widget');
         this.node.append(this.content);
 
-        this.toDispose.push(this.workspaceService.onWorkspaceChanged(() => void this.refresh()));
-        this.toDispose.push(this.fileService.onDidFilesChange(() => {
-            if (this.refreshTimer) {
-                clearTimeout(this.refreshTimer);
-            }
-            this.refreshTimer = setTimeout(() => {
-                this.refreshTimer = undefined;
-                void this.refresh();
-            }, 250);
+        this.toDispose.push(this.session.onDidSwitch(() => {
+            this.content.replaceChildren();
+            void this.refresh();
         }));
-        this.toDispose.push({
-            dispose: () => {
-                if (this.refreshTimer) {
-                    clearTimeout(this.refreshTimer);
-                }
-            }
-        });
+        this.toDispose.push(this.session.onDidChangeFiles(() => void this.refresh()));
+        this.toDispose.push({ dispose: () => { this.refreshRequest++; } });
         void this.refresh();
     }
 

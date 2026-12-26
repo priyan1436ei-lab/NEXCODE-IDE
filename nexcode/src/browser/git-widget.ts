@@ -1,3 +1,4 @@
+import { WorkspaceSession } from './workspace-session';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget, open, OpenerService } from '@theia/core/lib/browser';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
@@ -13,6 +14,7 @@ export class GitWidget extends BaseWidget {
 
     constructor(
         @inject(RemoteConnectionProvider) provider: ServiceConnectionProvider,
+        @inject(WorkspaceSession) session: WorkspaceSession,
         @inject(WorkspaceService) private readonly workspaceService: WorkspaceService,
         @inject(OpenerService) private readonly openerService: OpenerService,
         @inject(PermissionService) private readonly permissions: PermissionService,
@@ -95,289 +97,276 @@ export class GitWidget extends BaseWidget {
         status.setAttribute('role', 'status');
         const result = document.createElement('pre');
         result.className = 'nexcode-git-result';
-        content.append(heading, newBranchName, createBranch, branch, switchBranch, deleteBranch, refresh, filePath, stagedDiffLabel, reviewDiff, openFile, resolveOurs, resolveTheirs, stage, unstage, commitInput, commit, status, result);
+        const rows = document.createElement('div');
+        rows.className = 'nexcode-git-paths';
+        rows.setAttribute('role', 'group');
+        rows.setAttribute('aria-label', 'Changed files');
+        const feedback = document.createElement('p');
+        feedback.setAttribute('role', 'status');
+        content.append(heading, newBranchName, createBranch, branch, switchBranch, deleteBranch, refresh,
+            status, rows, filePath, stagedDiffLabel, reviewDiff, openFile, resolveOurs, resolveTheirs,
+            stage, unstage, commitInput, commit, feedback, result);
         this.node.append(content);
 
-        this.addEventListener(refresh, 'click', () => void this.refreshGit(status, result, branch));
-        this.addEventListener(createBranch, 'click', () => void this.createBranch(newBranchName.value, status, result, branch));
-        this.addEventListener(switchBranch, 'click', () => void this.switchBranch(branch.value, status, result, branch));
-        this.addEventListener(deleteBranch, 'click', () => void this.deleteBranch(branch.value, status, result, branch));
-        this.addEventListener(reviewDiff, 'click', () => void this.reviewFileDiff(filePath.value, stagedDiff.checked, status, result));
-        this.addEventListener(openFile, 'click', () => void this.openSelectedFile(filePath.value, status));
-        this.addEventListener(resolveOurs, 'click', () => void this.resolveMergeConflict(filePath.value, 'ours', status, result, branch));
-        this.addEventListener(resolveTheirs, 'click', () => void this.resolveMergeConflict(filePath.value, 'theirs', status, result, branch));
-        this.addEventListener(stage, 'click', () => void this.stageFile(filePath.value, status, result));
-        this.addEventListener(unstage, 'click', () => void this.unstageFile(filePath.value, status, result));
-        this.addEventListener(commit, 'click', () => void this.commitStaged(commitInput.value, status, result));
-        void this.refreshGit(status, result, branch);
+        let generation = 0;
+        let action = 0;
+        let scope: string | undefined;
+        let ready = false;
+        let writing = false;
+        let outcome = '';
+        let preview = false;
+        const errorText = (error: unknown): string => error instanceof Error ? error.message : String(error);
+        const unlocked = (): void => {
+            for (const control of [createBranch, switchBranch, deleteBranch, stage, unstage, resolveOurs,
+                resolveTheirs, commit, reviewDiff, openFile, filePath, branch, newBranchName, commitInput, stagedDiff]) {
+                control.disabled = !ready || writing;
+            }
+            refresh.disabled = writing;
+            rows.inert = writing;
+        };
+        const clear = (): void => {
+            generation++;
+            action++;
+            ready = writing = preview = false;
+            outcome = '';
+            scope = undefined;
+            filePath.value = commitInput.value = newBranchName.value = '';
+            stagedDiff.checked = false;
+            branch.replaceChildren();
+            rows.replaceChildren();
+            result.textContent = status.textContent = feedback.textContent = '';
+            unlocked();
+        };
+        const request = (): (() => boolean) => {
+            const id = ++action;
+            const epoch = session.epoch;
+            const folder = scope;
+            return () => !this.isDisposed && epoch === session.epoch && folder === scope && id === action;
+        };
+        const review = async (): Promise<void> => {
+            if (!ready || writing || !scope) return;
+            const access = this.permissions.get('workspace-read');
+            if (access === 'deny' || (access === 'ask' && !window.confirm('Read this file diff?'))) return;
+            const current = request();
+            const path = filePath.value;
+            const staged = stagedDiff.checked;
+            const mode = staged ? 'staged' : 'unstaged';
+            result.textContent = '';
+            feedback.textContent = 'Loading diff…';
+            preview = true;
+            try {
+                const diff = await this.git.diffFile(scope, path, staged);
+                if (!current()) return;
+                result.textContent = diff || `No ${mode} diff for ${path}.`;
+                feedback.textContent = `Reviewed ${mode} diff for ${path}.`;
+            } catch (error) {
+                if (current()) feedback.textContent = 'Diff review failed: ' + errorText(error);
+            }
+        };
+        const appendRow = (fragment: DocumentFragment, path: string, kind: string): void => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'nexcode-git-path';
+            button.textContent = kind + ' · ' + path;
+            button.setAttribute('aria-label', 'Review ' + kind + ' diff for ' + path);
+            button.onclick = () => {
+                filePath.value = path;
+                stagedDiff.checked = kind === 'staged';
+                void review();
+            };
+            fragment.append(button);
+        };
+        const refreshGit = async (automatic = false): Promise<void> => {
+            if (writing) return;
+            if (this.permissions.get('workspace-read') === 'deny') {
+                clear();
+                status.textContent = 'Workspace read permission denied.';
+                return;
+            }
+            if (this.permissions.get('workspace-read') === 'ask') {
+                if (automatic && !outcome) return;
+                if (!window.confirm('Inspect Git status and history for this workspace?')) { clear(); return; }
+            }
+            const epoch = session.epoch;
+            const ticket = ++generation;
+            const current = (): boolean => !this.isDisposed && epoch === session.epoch && generation === ticket;
+            if (!automatic) {
+                action++;
+                preview = false;
+                feedback.textContent = '';
+                status.textContent = 'Reading Git state...';
+            }
+            const initialAction = action;
+            try {
+                const root = await this.root();
+                if (!current()) return;
+                if (!root) { clear(); status.textContent = 'Open one Git workspace folder.'; return; }
+                if (scope && scope !== root) { clear(); void refreshGit(); return; }
+                scope = root;
+                const git = await this.git.inspect(root);
+                if (!current() || scope !== root) return;
+                const selected = branch.value;
+                branch.replaceChildren(...git.branches.map(name => new Option(name, name)));
+                branch.value = git.branches.includes(selected) ? selected : git.branch;
+                const conflicts = new Set(git.conflicts.map(entry => entry.path));
+                const fragment = document.createDocumentFragment();
+                for (const entry of git.status) {
+                    if (conflicts.has(entry.path)) appendRow(fragment, entry.path, 'conflict');
+                    else if (entry.status === '??') appendRow(fragment, entry.path, 'untracked');
+                    else {
+                        if (entry.status[0] !== ' ') appendRow(fragment, entry.path, 'staged');
+                        if (entry.status[1] !== ' ') appendRow(fragment, entry.path, 'unstaged');
+                    }
+                }
+                rows.replaceChildren(fragment);
+                if (filePath.value && !git.status.some(entry => entry.path === filePath.value)
+                    && document.activeElement !== filePath && initialAction === action) {
+                    filePath.value = '';
+                    preview = false;
+                    action++;
+                }
+                if (!preview) {
+                    result.textContent = ['BRANCH', git.branch, '', 'CONFLICTS',
+                        git.conflicts.map(entry => entry.status + ' ' + entry.path).join('\n') || 'none',
+                        '', 'DIFF STAT', git.diff || 'no unstaged diff', '', 'RECENT COMMITS',
+                        git.log.join('\n') || 'no commits'].join('\n');
+                } else if (automatic && initialAction === action) {
+                    void review();
+                }
+                const suffix = conflicts.size ? ` • ${conflicts.size} conflict${conflicts.size === 1 ? '' : 's'}` : '';
+                status.textContent = `On ${git.branch} • ${git.status.length} changed path${git.status.length === 1 ? '' : 's'}${suffix}`;
+                if (outcome) {
+                    feedback.textContent = outcome;
+                    outcome = '';
+                }
+                ready = true;
+                unlocked();
+            } catch (error) {
+                if (!current()) return;
+                clear();
+                status.textContent = 'Git inspection failed: ' + errorText(error);
+            }
+        };
+        const mutate = async (question: string, failure: string, run: (root: string, current: () => boolean) => Promise<string>): Promise<void> => {
+            if (!scope || !ready || writing) return;
+            if (this.permissions.get('workspace-edit') === 'deny') {
+                feedback.textContent = 'Blocked: workspace edit permission is denied.';
+                return;
+            }
+            const current = request();
+            if (!window.confirm(question)) { feedback.textContent = 'Git action cancelled.'; return; }
+            generation++;
+            writing = true;
+            feedback.textContent = 'Updating Git…';
+            preview = false;
+            unlocked();
+            try {
+                if (await this.root() !== scope || !current()) return;
+                const root = scope;
+                const message = await session.track('Updating Git', () => run(root, current));
+                if (current()) outcome = message;
+            } catch (error) {
+                if (current()) outcome = failure + ' failed: ' + errorText(error);
+            } finally {
+                if (current()) {
+                    writing = false;
+                    ready = false;
+                    unlocked();
+                    await refreshGit(true);
+                }
+            }
+        };
+        const command = (button: HTMLButtonElement, callback: () => Promise<void>): void => {
+            this.addEventListener(button, 'click', () => void callback());
+        };
+        command(refresh, () => refreshGit());
+        command(reviewDiff, review);
+        command(openFile, async () => {
+            if (!ready || writing || !scope) return;
+            const current = request();
+            const path = filePath.value;
+            try {
+                const git = await this.git.inspect(scope);
+                if (!current()) return;
+                if (!git.status.some(entry => entry.path === path) || /(^[\\/]|^[a-z]:|(?:^|[\\/])\.\.(?:[\\/]|$))/i.test(path)) {
+                    throw new Error('Choose a path currently reported by Git status.');
+                }
+                const roots = await this.workspaceService.roots;
+                if (!current() || roots[0]?.resource.path.fsPath() !== scope) return;
+                await open(this.openerService, roots[0].resource.resolve(path));
+                if (current()) feedback.textContent = git.conflicts.some(entry => entry.path === path)
+                    ? `Opened conflicted file ${path}. Resolve conflict markers, then stage the file.`
+                    : `Opened ${path} in the editor.`;
+            } catch (error) {
+                if (current()) feedback.textContent = 'Could not open Git file: ' + errorText(error);
+            }
+        });
+        command(createBranch, () => {
+            const name = newBranchName.value;
+            return mutate('Create and switch to this Git branch?\n\n' + name, 'Branch creation', async (root, current) => {
+                const created = await this.git.createBranch(root, name, true);
+                if (current()) { branch.selectedIndex = -1; newBranchName.value = ''; }
+                return `Created and switched to ${created}.`;
+            });
+        });
+        command(switchBranch, () => {
+            const name = branch.value;
+            return mutate('Switch to Git branch?\n\n' + name, 'Branch switch',
+                async root => `Switched to ${await this.git.switchBranch(root, name, true)}.`);
+        });
+        command(deleteBranch, () => {
+            const name = branch.value;
+            return mutate('Delete this merged local Git branch? Unmerged branches will be kept.\n\n' + name, 'Branch deletion',
+                async root => `Deleted branch ${await this.git.deleteBranch(root, name, true)}.`);
+        });
+        for (const side of ['ours', 'theirs'] as const) {
+            command(side === 'ours' ? resolveOurs : resolveTheirs, () => {
+                const path = filePath.value;
+                const version = side === 'ours' ? 'current' : 'incoming';
+                return mutate(`Replace the entire conflicted file with the ${version} branch version and stage it?\n\n${path}\n\nA workspace checkpoint will be created first.`,
+                    'Conflict resolution', async (root, current) => {
+                        const checkpoint = await this.checkpoints.createCheckpoint(root, 'git-conflict-' + Date.now());
+                        if (!current() || this.permissions.get('workspace-edit') === 'deny') throw new Error('Workspace or permissions changed.');
+                        const resolved = await this.git.resolveMergeConflict(root, path, side, true);
+                        return `Resolved ${resolved} with the ${version} branch version and staged it. Checkpoint: ${checkpoint.id}`;
+                    });
+            });
+        }
+        command(stage, () => {
+            const path = filePath.value;
+            return mutate('Stage this workspace-relative file in Git?\n\n' + path, 'Staging',
+                async root => `Staged ${await this.git.stageFile(root, path, true)}.`);
+        });
+        command(unstage, () => {
+            const path = filePath.value;
+            return mutate('Remove this file from the Git index without changing its working-tree contents?\n\n' + path, 'Unstaging',
+                async root => `Unstaged ${await this.git.unstageFile(root, path, true)}.`);
+        });
+        command(commit, () => {
+            const message = commitInput.value;
+            return mutate('Commit staged files with message:\n\n' + message, 'Commit', async (root, current) => {
+                await this.git.commit(root, message, true);
+                if (current()) commitInput.value = '';
+                return 'Commit completed.';
+            });
+        });
+        const invalidate = (): void => {
+            if (writing) return;
+            action++;
+            if (preview) result.textContent = feedback.textContent = '';
+            preview = false;
+        };
+        this.addEventListener(filePath, 'input', invalidate);
+        this.addEventListener(stagedDiff, 'change', invalidate);
+        this.toDispose.push(session.onDidSwitch(() => { clear(); void refreshGit(); }));
+        this.toDispose.push(session.onDidChangeFiles(() => { void refreshGit(true); }));
+        clear();
+        void refreshGit();
     }
 
     private async root(): Promise<string | undefined> {
         await this.workspaceService.ready;
         const roots = await this.workspaceService.roots;
-        return roots[0]?.resource.path.fsPath();
-    }
-
-    private async refreshGit(status: HTMLElement, result: HTMLElement, branch: HTMLSelectElement): Promise<void> {
-        status.textContent = 'Reading Git state...';
-        try {
-            const root = await this.root();
-            if (!root) {
-                status.textContent = 'Open a Git workspace.';
-                return;
-            }
-            const git = await this.git.inspect(root);
-            const selectedBranch = branch.value;
-            branch.replaceChildren(...git.branches.map(name => {
-                const option = document.createElement('option');
-                option.value = name;
-                option.textContent = name;
-                return option;
-            }));
-            branch.value = git.branches.includes(selectedBranch) ? selectedBranch : git.branch;
-            const statusLines = git.status.map(entry => `${entry.status} ${entry.path}`);
-            const sections = [
-                'BRANCH',
-                git.branch,
-                '',
-                'STATUS',
-                statusLines.length > 0 ? statusLines.join('\n') : 'clean',
-                '',
-                'CONFLICTS',
-                git.conflicts.length > 0
-                    ? git.conflicts.map(entry => `${entry.status} ${entry.path}`).join('\n')
-                    : 'none',
-                '',
-                'DIFF STAT',
-                git.diff || 'no unstaged diff',
-                '',
-                'RECENT COMMITS',
-                git.log.length > 0 ? git.log.join('\n') : 'no commits'
-            ];
-            result.textContent = sections.join('\n');
-            const conflictSummary = git.conflicts.length > 0
-                ? ` • ${git.conflicts.length} conflict${git.conflicts.length === 1 ? '' : 's'}`
-                : '';
-            status.textContent = `On ${git.branch} • ${git.status.length} changed path${git.status.length === 1 ? '' : 's'}${conflictSummary}`;
-        } catch (error) {
-            status.textContent = `Git inspection failed: ${error instanceof Error ? error.message : String(error)}`;
-            result.textContent = '';
-        }
-    }
-
-    private async switchBranch(branchName: string, status: HTMLElement, result: HTMLElement, branch: HTMLSelectElement): Promise<void> {
-        if (this.permissions.get('workspace-edit') === 'deny') {
-            status.textContent = 'Blocked: workspace edit permission is denied.';
-            return;
-        }
-        if (!branchName || !window.confirm(`Switch to Git branch?\n\n${branchName}\n\nGit may refuse if local changes would be overwritten.`)) {
-            status.textContent = 'Branch switch cancelled.';
-            return;
-        }
-        try {
-            const root = await this.root();
-            if (!root) {
-                status.textContent = 'Open a Git workspace.';
-                return;
-            }
-            const switched = await this.git.switchBranch(root, branchName, true);
-            await this.refreshGit(status, result, branch);
-            status.textContent = `Switched to ${switched}.`;
-        } catch (error) {
-            status.textContent = `Branch switch failed: ${error instanceof Error ? error.message : String(error)}`;
-        }
-    }
-
-    private async createBranch(branchName: string, status: HTMLElement, result: HTMLElement, branch: HTMLSelectElement): Promise<void> {
-        if (this.permissions.get('workspace-edit') === 'deny') {
-            status.textContent = 'Blocked: workspace edit permission is denied.';
-            return;
-        }
-        if (!branchName || !window.confirm(`Create and switch to this Git branch?\n\n${branchName}`)) {
-            status.textContent = 'Branch creation cancelled.';
-            return;
-        }
-        try {
-            const root = await this.root();
-            if (!root) {
-                status.textContent = 'Open a Git workspace.';
-                return;
-            }
-            const created = await this.git.createBranch(root, branchName, true);
-            await this.refreshGit(status, result, branch);
-            branch.value = created;
-            status.textContent = `Created and switched to ${created}.`;
-        } catch (error) {
-            status.textContent = `Branch creation failed: ${error instanceof Error ? error.message : String(error)}`;
-        }
-    }
-
-    private async deleteBranch(branchName: string, status: HTMLElement, result: HTMLElement, branch: HTMLSelectElement): Promise<void> {
-        if (this.permissions.get('workspace-edit') === 'deny') {
-            status.textContent = 'Blocked: workspace edit permission is denied.';
-            return;
-        }
-        if (!branchName || !window.confirm(`Delete this merged local Git branch?\n\n${branchName}\n\nUnmerged branches will be kept.`)) {
-            status.textContent = 'Branch deletion cancelled.';
-            return;
-        }
-        try {
-            const root = await this.root();
-            if (!root) {
-                status.textContent = 'Open a Git workspace.';
-                return;
-            }
-            const deleted = await this.git.deleteBranch(root, branchName, true);
-            await this.refreshGit(status, result, branch);
-            status.textContent = `Deleted branch ${deleted}.`;
-        } catch (error) {
-            status.textContent = `Branch deletion failed: ${error instanceof Error ? error.message : String(error)}`;
-        }
-    }
-
-    private async commitStaged(message: string, status: HTMLElement, result: HTMLElement): Promise<void> {
-        if (this.permissions.get('workspace-edit') === 'deny') {
-            status.textContent = 'Blocked: workspace edit permission is denied.';
-            return;
-        }
-        if (!window.confirm(`Commit staged files with message:\n\n${message}`)) {
-            status.textContent = 'Commit cancelled.';
-            return;
-        }
-        try {
-            const root = await this.root();
-            if (!root) {
-                status.textContent = 'Open a Git workspace.';
-                return;
-            }
-            const output = await this.git.commit(root, message, true);
-            status.textContent = 'Commit completed.';
-            result.textContent = output;
-        } catch (error) {
-            status.textContent = `Commit failed: ${error instanceof Error ? error.message : String(error)}`;
-        }
-    }
-
-    private async reviewFileDiff(filePath: string, staged: boolean, status: HTMLElement, result: HTMLElement): Promise<void> {
-        try {
-            const root = await this.root();
-            if (!root) {
-                status.textContent = 'Open a Git workspace.';
-                return;
-            }
-            const diff = await this.git.diffFile(root, filePath, staged);
-            result.textContent = diff || `No ${staged ? 'staged' : 'unstaged'} diff for ${filePath}.`;
-            status.textContent = `Reviewed ${staged ? 'staged' : 'unstaged'} diff for ${filePath}.`;
-        } catch (error) {
-            status.textContent = `Diff review failed: ${error instanceof Error ? error.message : String(error)}`;
-            result.textContent = '';
-        }
-    }
-
-    private async openSelectedFile(filePath: string, status: HTMLElement): Promise<void> {
-        try {
-            const root = await this.root();
-            if (!root) {
-                status.textContent = 'Open a Git workspace.';
-                return;
-            }
-            const git = await this.git.inspect(root);
-            if (!git.status.some(entry => entry.path === filePath)) {
-                throw new Error('Choose a path currently reported by Git status.');
-            }
-            const roots = await this.workspaceService.roots;
-            const workspaceRoot = roots.find(entry => entry.resource.path.fsPath() === root);
-            if (!workspaceRoot) {
-                throw new Error('The Git folder is not an open workspace folder.');
-            }
-            await open(this.openerService, workspaceRoot.resource.resolve(filePath));
-            status.textContent = git.conflicts.some(entry => entry.path === filePath)
-                ? `Opened conflicted file ${filePath}. Resolve conflict markers, then stage the file.`
-                : `Opened ${filePath} in the editor.`;
-        } catch (error) {
-            status.textContent = `Could not open Git file: ${error instanceof Error ? error.message : String(error)}`;
-        }
-    }
-
-    private async resolveMergeConflict(
-        filePath: string,
-        side: 'ours' | 'theirs',
-        status: HTMLElement,
-        result: HTMLElement,
-        branch: HTMLSelectElement
-    ): Promise<void> {
-        if (this.permissions.get('workspace-edit') === 'deny') {
-            status.textContent = 'Blocked: workspace edit permission is denied.';
-            return;
-        }
-        if (!window.confirm(`Replace the entire conflicted file with the ${side === 'ours' ? 'current branch' : 'incoming branch'} version and stage it?\n\n${filePath}\n\nA workspace checkpoint will be created first.`)) {
-            status.textContent = 'Conflict resolution cancelled.';
-            return;
-        }
-        try {
-            const root = await this.root();
-            if (!root) {
-                status.textContent = 'Open a Git workspace.';
-                return;
-            }
-            const checkpoint = await this.checkpoints.createCheckpoint(root, `git-conflict-${Date.now()}`);
-            const resolvedPath = await this.git.resolveMergeConflict(root, filePath, side, true);
-            await this.refreshGit(status, result, branch);
-            status.textContent = `Resolved ${resolvedPath} with the ${side === 'ours' ? 'current' : 'incoming'} branch version and staged it. Checkpoint: ${checkpoint.id}`;
-        } catch (error) {
-            status.textContent = `Conflict resolution failed: ${error instanceof Error ? error.message : String(error)}`;
-        }
-    }
-
-    private async stageFile(filePath: string, status: HTMLElement, result: HTMLElement): Promise<void> {
-        if (this.permissions.get('workspace-edit') === 'deny') {
-            status.textContent = 'Blocked: workspace edit permission is denied.';
-            return;
-        }
-        if (!window.confirm(`Stage this workspace-relative file in Git?\n\n${filePath}`)) {
-            status.textContent = 'Staging cancelled.';
-            return;
-        }
-        try {
-            const root = await this.root();
-            if (!root) {
-                status.textContent = 'Open a Git workspace.';
-                return;
-            }
-            const stagedPath = await this.git.stageFile(root, filePath, true);
-            const branch = this.node.querySelector<HTMLSelectElement>('select[aria-label="Git branch"]');
-            if (branch) {
-                await this.refreshGit(status, result, branch);
-            }
-            status.textContent = `Staged ${stagedPath}.`;
-        } catch (error) {
-            status.textContent = `Staging failed: ${error instanceof Error ? error.message : String(error)}`;
-        }
-    }
-
-    private async unstageFile(filePath: string, status: HTMLElement, result: HTMLElement): Promise<void> {
-        if (this.permissions.get('workspace-edit') === 'deny') {
-            status.textContent = 'Blocked: workspace edit permission is denied.';
-            return;
-        }
-        if (!window.confirm(`Remove this file from the Git index without changing its working-tree contents?\n\n${filePath}`)) {
-            status.textContent = 'Unstaging cancelled.';
-            return;
-        }
-        try {
-            const root = await this.root();
-            if (!root) {
-                status.textContent = 'Open a Git workspace.';
-                return;
-            }
-            const unstagedPath = await this.git.unstageFile(root, filePath, true);
-            const branch = this.node.querySelector<HTMLSelectElement>('select[aria-label="Git branch"]');
-            if (branch) {
-                await this.refreshGit(status, result, branch);
-            }
-            status.textContent = `Unstaged ${unstagedPath}.`;
-        } catch (error) {
-            status.textContent = `Unstaging failed: ${error instanceof Error ? error.message : String(error)}`;
-        }
+        return roots.length === 1 ? roots[0].resource.path.fsPath() : undefined;
     }
 }

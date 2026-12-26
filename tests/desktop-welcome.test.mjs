@@ -47,6 +47,13 @@ async function runPaletteCommand(page, input, label) {
     await input.waitFor({ state: 'hidden', timeout: 30000 });
 }
 
+async function savedModel(page) {
+    return page.evaluate(() => {
+        const key = Object.keys(localStorage).find(k => k.startsWith('nexcode.ai-model-selection.v1:'));
+        return key ? localStorage.getItem(key) : null;
+    });
+}
+
 async function cleanupDirectory(directory) {
     for (let attempt = 0; attempt < 10; attempt++) {
         try {
@@ -582,7 +589,7 @@ test('discovers Ollama, OpenAI-compatible, Gemini, and Anthropic models', { time
     await page.getByRole('button', { name: 'Use Selected Model in Agent', exact: true }).click();
     await page.getByText('Saved openai-compatible model "gpt-test" for Agent Studio. API keys are not saved.', { exact: true })
         .waitFor({ timeout: 30_000 });
-    const savedSelection = await page.evaluate(key => window.localStorage.getItem(key), 'nexcode.ai-model-selection.v1');
+    const savedSelection = await savedModel(page);
     assert.deepEqual(JSON.parse(savedSelection), {
         provider: 'openai-compatible',
         endpoint: `http://127.0.0.1:${address.port}/v1`,
@@ -595,6 +602,10 @@ test('discovers Ollama, OpenAI-compatible, Gemini, and Anthropic models', { time
     assert.doesNotMatch(storedValues, /NEXCODE_MODEL_DISCOVERY_KEY/);
 
     const modelPanel = page.locator('.nexcode-model-widget:visible').last();
+    await modelPanel.getByLabel('Model endpoint', { exact: true }).fill('http://localhost:12345');
+    assert.equal(await modelPanel.getByLabel('Model API key', { exact: true }).inputValue(), '');
+    assert.equal(await modelPanel.getByLabel('Available models').locator('option').count(), 0);
+    assert.ok(await modelPanel.getByRole('button', { name: 'Use Selected Model in Agent' }).isDisabled());
     await modelPanel.getByLabel('Model provider', { exact: true }).selectOption('gemini');
     await modelPanel.getByLabel('Model endpoint', { exact: true }).fill(`http://127.0.0.1:${address.port}/v1beta`);
     await modelPanel.getByLabel('Model API key', { exact: true }).fill('NEXCODE_GEMINI_DISCOVERY_KEY');
@@ -605,7 +616,7 @@ test('discovers Ollama, OpenAI-compatible, Gemini, and Anthropic models', { time
     await modelPanel.getByRole('button', { name: 'Use Selected Model in Agent', exact: true }).click();
     await page.getByText('Saved gemini model "gemini-test" for Agent Studio. API keys are not saved.', { exact: true })
         .waitFor({ timeout: 30_000 });
-    const geminiProfile = await page.evaluate(key => window.localStorage.getItem(key), 'nexcode.ai-model-selection.v1');
+    const geminiProfile = await savedModel(page);
     assert.deepEqual(JSON.parse(geminiProfile), {
         provider: 'gemini',
         endpoint: `http://127.0.0.1:${address.port}/v1beta`,
@@ -623,7 +634,7 @@ test('discovers Ollama, OpenAI-compatible, Gemini, and Anthropic models', { time
     await modelPanel.getByRole('button', { name: 'Use Selected Model in Agent', exact: true }).click();
     await page.getByText('Saved anthropic model "claude-test" for Agent Studio. API keys are not saved.', { exact: true })
         .waitFor({ timeout: 30_000 });
-    const anthropicProfile = await page.evaluate(key => window.localStorage.getItem(key), 'nexcode.ai-model-selection.v1');
+    const anthropicProfile = await savedModel(page);
     assert.deepEqual(JSON.parse(anthropicProfile), {
         provider: 'anthropic',
         endpoint: `http://127.0.0.1:${address.port}/v1`,
@@ -650,6 +661,7 @@ test('discovers Ollama, OpenAI-compatible, Gemini, and Anthropic models', { time
     await page.getByRole('menuitem', { name: 'Agent', exact: true }).click();
     await page.getByRole('heading', { name: 'Agent Studio' }).waitFor({ timeout: 30_000 });
     const agentPanel = page.locator('.nexcode-agent-widget:visible').last();
+    assert.equal(await agentPanel.getByLabel('Agent model', { exact: true }).inputValue(), 'claude-test');
     await agentPanel.getByRole('button', { name: 'Load Model Studio Selection', exact: true }).click();
     await page.getByText('Loaded saved Anthropic Claude model "claude-test". Enter an API key to use it.', { exact: true })
         .waitFor({ timeout: 30_000 });
@@ -1398,7 +1410,8 @@ test('shows Git branch and commits changes through the workbench', { timeout: 90
     assert.ok((await page.locator('.nexcode-git-result').textContent()).includes('BRANCH\nmain'));
     assert.ok((await page.locator('.nexcode-git-result').textContent()).includes('CONFLICTS\nnone'));
 
-    await page.getByLabel('Git file path', { exact: true }).fill('sample.txt');
+    await page.getByRole('button', { name: 'Review unstaged diff for sample.txt', exact: true }).click();
+    assert.equal(await page.getByLabel('Git file path', { exact: true }).inputValue(), 'sample.txt');
     await page.getByRole('button', { name: 'Review Diff', exact: true }).click();
     await page.getByText('Reviewed unstaged diff for sample.txt.', { exact: true }).waitFor({ timeout: 30_000 });
     assert.match(await page.locator('.nexcode-git-result').textContent(), /-initial[\s\S]*\+changed/);
@@ -1419,6 +1432,7 @@ test('shows Git branch and commits changes through the workbench', { timeout: 90
     await page.getByRole('button', { name: 'Stage File', exact: true }).click();
     await page.getByText('Staged sample.txt.', { exact: true }).waitFor({ timeout: 30_000 });
     await writeFile(path.join(workspaceDir, 'untouched.txt'), 'leave this file uncommitted\n');
+    await page.getByRole('button', { name: 'Review untracked diff for untouched.txt' }).waitFor({ timeout: 15000 });
     await page.getByLabel('Commit message', { exact: true }).fill('NEXCODE desktop smoke');
     await page.getByRole('button', { name: 'Commit Staged', exact: true }).click();
     await page.getByText('Commit completed.', { exact: true }).waitFor({ timeout: 30_000 });
@@ -1508,8 +1522,20 @@ test('analyzes saved cross-file TypeScript sources through the Languages view', 
     const trust = page.getByRole('button', { name: "No, I don't trust the authors" });
     await trust.waitFor({ timeout: 30_000 });
     await trust.click();
+    await page.keyboard.press('Control+Shift+E');
+    await page.getByText('main.ts', { exact: true }).first().dblclick();
+    await page.locator('[data-mode-id="typescript"]').first().waitFor();
     await page.getByText('View', { exact: true }).click();
     await page.getByRole('menuitem', { name: 'Languages', exact: true }).click();
+    await page.getByLabel('Live JS/TS diagnostics').check();
+    // Only main.ts is open, so its local import should surface as TS2307.
+    const issue = page.locator('.nx-live-locations button').filter({ hasText: 'TS2307' }).first();
+    await issue.waitFor({ timeout: 30000 });
+    await issue.click();
+    await page.locator('[data-mode-id="typescript"]').first().waitFor();
+    await page.getByText('View', { exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Languages', exact: true }).click();
+    await page.getByLabel('Live JS/TS diagnostics').uncheck();
     await page.locator('.nx-icons summary').click();
     await page.getByLabel('Icon language').selectOption('ts');
     await page.getByLabel('Icon label').fill('TX');

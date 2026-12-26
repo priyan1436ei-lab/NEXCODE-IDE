@@ -1,3 +1,4 @@
+import { WorkspaceSession } from './workspace-session';
 import { WorkspaceTrustService } from '@theia/workspace/lib/browser/workspace-trust-service';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget, open, OpenerService } from '@theia/core/lib/browser';
@@ -56,11 +57,11 @@ export class RequirementsWidget extends BaseWidget {
     static readonly ID = 'nexcode.requirements';
     private readonly content = document.createElement('div');
     private refreshRequest = 0;
-    private refreshTimer: ReturnType<typeof setTimeout> | undefined;
     private readonly testRunStatuses = new Map<string, string>();
     private readonly runningTestRoots = new Map<string, string>();
 
     constructor(
+        @inject(WorkspaceSession) private readonly session: WorkspaceSession,
         @inject(TestExecutionService) private readonly testExecution: TestExecutionService,
         @inject(WorkspaceService) private readonly workspaceService: WorkspaceService,
         @inject(WorkspaceTrustService) private readonly trust: WorkspaceTrustService,
@@ -95,25 +96,14 @@ export class RequirementsWidget extends BaseWidget {
         this.content.className = 'nexcode-requirements-content';
         this.node.append(header, this.content);
 
-        this.toDispose.push(this.workspaceService.onWorkspaceChanged(() => {
+        this.toDispose.push(this.session.onDidSwitch(() => {
+            this.content.replaceChildren();
+            this.testRunStatuses.clear();
+            this.runningTestRoots.clear();
             void this.refresh();
         }));
-        this.toDispose.push(this.fileService.onDidFilesChange(() => {
-            if (this.refreshTimer) {
-                clearTimeout(this.refreshTimer);
-            }
-            this.refreshTimer = setTimeout(() => {
-                this.refreshTimer = undefined;
-                void this.refresh();
-            }, 250);
-        }));
-        this.toDispose.push({
-            dispose: () => {
-                if (this.refreshTimer) {
-                    clearTimeout(this.refreshTimer);
-                }
-            }
-        });
+        this.toDispose.push(this.session.onDidChangeFiles(() => void this.refresh()));
+        this.toDispose.push({ dispose: () => { this.refreshRequest++; } });
         // Git metadata may be ignored by file watchers. While the studio is
         // visible, re-evaluate revision/configuration without disturbing forms.
         const revisionTimer = setInterval(() => {
@@ -214,8 +204,10 @@ export class RequirementsWidget extends BaseWidget {
     }
 
     private async runDeclaredTests(project: RootRequirements, button: HTMLButtonElement): Promise<void> {
+        const epoch = this.session.epoch;
         const projectKey = project.root.resource.path.fsPath();
         const updateStatus = (message: string): void => {
+            if (this.isDisposed || this.session.epoch !== epoch) return;
             this.testRunStatuses.set(projectKey, message);
             this.content.querySelectorAll<HTMLElement>('.nexcode-requirements-test-run-status').forEach(currentStatus => {
                 if (currentStatus.dataset.projectRoot === projectKey) {
@@ -227,6 +219,7 @@ export class RequirementsWidget extends BaseWidget {
             updateStatus('Blocked: test execution requires a trusted workspace.');
             return;
         }
+        if (this.isDisposed || this.session.epoch !== epoch) return;
         const selectors = new Set(project.manifest.requirements.flatMap(requirement => requirement.tests));
         if (selectors.size === 0) {
             updateStatus('No declared Node test selectors are available.');
@@ -252,17 +245,18 @@ export class RequirementsWidget extends BaseWidget {
         try {
             await this.workspaceService.ready;
             const roots = await this.workspaceService.roots;
-            if (!roots.some(root => root.resource.path.fsPath() === projectKey)) {
+            if (epoch !== this.session.epoch || this.isDisposed || !roots.some(root => root.resource.path.fsPath() === projectKey)) {
                 throw new Error('The selected workspace has been closed.');
             }
             updateStatus('Executing declared tests...');
-            const result = await this.testExecution.runDeclaredTests(projectKey, runId);
+            const result = await this.session.track('Running tests', () => this.testExecution.runDeclaredTests(projectKey, runId));
             updateStatus(`Test run finished: ${result.passed} passed, ${result.failed} failed. Evidence saved to .nexcode/evidence.json.`);
             void this.refresh();
         } catch (error) {
             const message = `Test run failed: ${error instanceof Error ? error.message : String(error)}`;
             updateStatus(message);
         } finally {
+            if (this.isDisposed || this.runningTestRoots.get(projectKey) !== runId) return;
             this.runningTestRoots.delete(projectKey);
             void this.refresh();
             button.disabled = false;

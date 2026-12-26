@@ -62,3 +62,24 @@ test('legacy grants cannot follow a developer between projects and corrupt polic
     map.set(policyKey(a),'{broken');
     assert.ok(Object.values(readPolicy(storage,a)).every(v => v === 'deny'));
 });
+
+import { draftKey, sealDrafts, openDrafts } from '../nexcode/lib/browser/draft-codec.js';
+const passphrase = 'fixture unlock phrase';
+const drafts = [{path:'private-file.ts', text:'unsaved தமிழ் edits'}];
+test('recovery encrypts names and text and randomizes repeat snapshots', async () => {
+    const key = await draftKey(passphrase);
+    const raw = await sealDrafts('project', key, drafts);
+    assert.doesNotMatch(raw, /private-file|unsaved/);
+    assert.notEqual(raw, await sealDrafts('project', key, drafts));
+    assert.deepEqual(await openDrafts('project', passphrase, raw), drafts);
+});
+test('recovery rejects cross-project reads, tampering, wrong passwords and oversize snapshots', async () => {
+    const key = await draftKey(passphrase);
+    const raw = await sealDrafts('project', key, drafts);
+    await assert.rejects(openDrafts('other', passphrase, raw));
+    await assert.rejects(openDrafts('project', 'different password', raw));
+    const modified = JSON.parse(raw);
+    modified.body = (modified.body[0] === 'A' ? 'B' : 'A') + modified.body.slice(1);
+    await assert.rejects(openDrafts('project', passphrase, JSON.stringify(modified)));
+    await assert.rejects(sealDrafts('project', key, [{path:'x',text:'x'.repeat(1048577)}]));
+});

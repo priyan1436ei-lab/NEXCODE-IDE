@@ -149,6 +149,40 @@ export class GitWidget extends BaseWidget {
             const folder = scope;
             return () => !this.isDisposed && epoch === session.epoch && folder === scope && id === action;
         };
+        const renderPatch = (diff: string): void => {
+            // Retain keyboard focus and scroll position when polling unchanged patches.
+            if (result.textContent === diff) return;
+            const fragment = document.createDocumentFragment();
+            const headers = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@[^\n]*/gm;
+            let match: RegExpExecArray | null;
+            let cursor = 0;
+            let count = 0;
+            // Keep the remaining patch as text for exceptionally large diffs.
+            while (count < 500 && (match = headers.exec(diff))) {
+                fragment.append(diff.slice(cursor, match.index));
+                cursor = headers.lastIndex;
+                let line = Math.max(1, Number(match[1]));
+                // The hunk header includes unchanged leading context.
+                let offset = cursor + 1;
+                while (diff[offset] === ' ') {
+                    const end = diff.indexOf('\n', offset);
+                    if (end < 0) break;
+                    offset = end + 1;
+                    line++;
+                }
+                const jump = document.createElement('button');
+                jump.type = 'button';
+                jump.className = 'nexcode-git-hunk';
+                jump.textContent = match[0];
+                jump.title = 'Open working file near line ' + line;
+                jump.setAttribute('aria-label', 'Change ' + (++count) + ' — ' + jump.title);
+                jump.onclick = () => { void openSelected(line); };
+                fragment.append(jump);
+            }
+            fragment.append(diff.slice(cursor));
+            result.replaceChildren(fragment);
+            result.scrollTop = 0;
+        };
         const review = async (background = false): Promise<void> => {
             if (!ready || writing || !scope) return;
             const access = this.permissions.get('workspace-read');
@@ -165,7 +199,7 @@ export class GitWidget extends BaseWidget {
             try {
                 const diff = await this.git.diffFile(scope, path, staged);
                 if (!current()) return;
-                result.textContent = diff || `No ${mode} diff for ${path}.`;
+                renderPatch(diff || `No ${mode} diff for ${path}.`);
                 feedback.textContent = `Reviewed ${mode} diff for ${path}.`;
             } catch (error) {
                 if (current()) {
@@ -306,7 +340,7 @@ export class GitWidget extends BaseWidget {
         };
         command(refresh, () => refreshGit());
         command(reviewDiff, review);
-        command(openFile, async () => {
+        const openSelected = async (line?: number): Promise<void> => {
             if (!ready || writing || !scope) return;
             const access = this.permissions.get('workspace-read');
             if (access === 'deny' || (access === 'ask' && !window.confirm('Inspect Git status and open this file?'))) return;
@@ -320,14 +354,19 @@ export class GitWidget extends BaseWidget {
                 }
                 const roots = await this.workspaceService.roots;
                 if (!current() || roots[0]?.resource.path.fsPath() !== scope) return;
-                await open(this.openerService, roots[0].resource.resolve(path));
+                const options = line === undefined ? undefined : {
+                    selection: { start: { line: line - 1, character: 0 } },
+                    revealOption: 'centerIfOutsideViewport'
+                };
+                await open(this.openerService, roots[0].resource.resolve(path), options);
                 if (current()) feedback.textContent = git.conflicts.some(entry => entry.path === path)
                     ? `Opened conflicted file ${path}. Resolve conflict markers, then stage the file.`
                     : `Opened ${path} in the editor.`;
             } catch (error) {
                 if (current()) feedback.textContent = 'Could not open Git file: ' + errorText(error);
             }
-        });
+        };
+        command(openFile, () => openSelected());
         command(createBranch, () => {
             const name = newBranchName.value;
             return mutate('Create and switch to this Git branch?\n\n' + name, 'Branch creation', async (root, current) => {

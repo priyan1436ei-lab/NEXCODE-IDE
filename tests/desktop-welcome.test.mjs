@@ -752,6 +752,8 @@ test('generates and approves an agent plan before test execution', { timeout: 90
     await page.getByRole('heading', { name: 'Agent Studio' }).waitFor({ timeout: 30_000 });
     await page.getByLabel('Agent role', { exact: true }).selectOption('testing');
     await page.getByLabel('Agent endpoint').fill(`http://127.0.0.1:${address.port}`);
+    assert.equal(await page.getByLabel('Agent model', { exact: true }).inputValue(), '');
+    await page.getByLabel('Agent model', { exact: true }).fill('qwen2.5-coder:7b');
     await page.getByLabel('Agent task').fill('Verify the attendance fixture without changing source files.');
     await page.getByRole('button', { name: 'Generate Plan', exact: true }).click();
     await page.getByText(/Make no file changes/).waitFor({ timeout: 30_000 });
@@ -850,6 +852,8 @@ test('times out stalled Agent Studio requests and discards partial or applicable
     await page.getByRole('menuitem', { name: 'Agent', exact: true }).click();
     await page.getByRole('heading', { name: 'Agent Studio' }).waitFor({ timeout: 30_000 });
     await page.getByLabel('Agent endpoint').fill(`http://127.0.0.1:${address.port}`);
+    assert.equal(await page.getByLabel('Agent model', { exact: true }).inputValue(), '');
+    await page.getByLabel('Agent model', { exact: true }).fill('qwen2.5-coder:7b');
     await page.getByLabel('Agent generation timeout (seconds)').fill('5');
     await page.getByLabel('Agent task').fill('Create a minimal reviewable plan.');
 
@@ -931,6 +935,8 @@ test('coordinates sequential role passes and discards a cancelled workflow', { t
     await page.getByRole('menuitem', { name: 'Agent', exact: true }).click();
     await page.getByRole('heading', { name: 'Agent Studio' }).waitFor({ timeout: 30_000 });
     await page.getByLabel('Agent endpoint').fill(`http://127.0.0.1:${address.port}`);
+    assert.equal(await page.getByLabel('Agent model', { exact: true }).inputValue(), '');
+    await page.getByLabel('Agent model', { exact: true }).fill('qwen2.5-coder:7b');
     await page.getByLabel('Agent task').fill('Review a safe, testable attendance feature proposal.');
 
     await page.getByRole('button', { name: 'Run Coordinated Plan', exact: true }).click();
@@ -1533,8 +1539,12 @@ test('analyzes saved cross-file TypeScript sources through the Languages view', 
     await issue.waitFor({ timeout: 30000 });
     await issue.click();
     await page.locator('[data-mode-id="typescript"]').first().waitFor();
-    await page.getByText('View', { exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Languages', exact: true }).click();
+    // Navigation can leave the sidebar visible. The View action is a toggle.
+    const liveChecks = page.getByLabel('Live JS/TS diagnostics');
+    if (!await liveChecks.isVisible()) {
+        await page.getByText('View', { exact: true }).click();
+        await page.getByRole('menuitem', { name: 'Languages', exact: true }).click();
+    }
     await page.getByLabel('Live JS/TS diagnostics').uncheck();
     await page.locator('.nx-icons summary').click();
     await page.getByLabel('Icon language').selectOption('ts');
@@ -1728,6 +1738,8 @@ test('cancels a pending Ollama plan request', { timeout: 90_000 }, async t => {
     await page.getByRole('menuitem', { name: 'Agent', exact: true }).click();
     await page.getByRole('heading', { name: 'Agent Studio' }).waitFor({ timeout: 30_000 });
     await page.getByLabel('Agent endpoint').fill(`http://127.0.0.1:${address.port}`);
+    assert.equal(await page.getByLabel('Agent model', { exact: true }).inputValue(), '');
+    await page.getByLabel('Agent model', { exact: true }).fill('qwen2.5-coder:7b');
     await page.getByLabel('Agent task').fill('Create a plan that can be cancelled.');
     await page.getByRole('button', { name: 'Generate Plan', exact: true }).click();
     await requestStarted;
@@ -1791,6 +1803,8 @@ test('cancels a pending file-change request without leaving applicable edits', {
     await page.getByRole('menuitem', { name: 'Agent', exact: true }).click();
     await page.getByRole('heading', { name: 'Agent Studio' }).waitFor({ timeout: 30_000 });
     await page.getByLabel('Agent endpoint').fill(`http://127.0.0.1:${address.port}`);
+    assert.equal(await page.getByLabel('Agent model', { exact: true }).inputValue(), '');
+    await page.getByLabel('Agent model', { exact: true }).fill('qwen2.5-coder:7b');
     await page.getByLabel('Agent task').fill('Propose a change that can be cancelled.');
     await page.getByRole('button', { name: 'Generate Plan', exact: true }).click();
     await page.getByText('Plan ready for review. Nothing was applied.', { exact: true }).waitFor({ timeout: 30_000 });

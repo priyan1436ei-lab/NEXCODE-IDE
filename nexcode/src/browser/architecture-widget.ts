@@ -1,3 +1,4 @@
+import { PermissionService } from './permission-service';
 import { WorkspaceSession } from './workspace-session';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget, open, OpenerService } from '@theia/core/lib/browser';
@@ -54,6 +55,7 @@ export class ArchitectureWidget extends BaseWidget {
     private refreshRequest = 0;
 
     constructor(
+        @inject(PermissionService) private readonly permissions: PermissionService,
         @inject(WorkspaceSession) private readonly session: WorkspaceSession,
         @inject(WorkspaceService) private readonly workspaceService: WorkspaceService,
         @inject(FileService) private readonly fileService: FileService,
@@ -72,6 +74,7 @@ export class ArchitectureWidget extends BaseWidget {
             this.content.replaceChildren();
             void this.refresh();
         }));
+        this.toDispose.push(this.permissions.onDidChange(() => void this.refresh()));
         this.toDispose.push(this.session.onDidChangeFiles(() => void this.refresh()));
         this.toDispose.push({ dispose: () => { this.refreshRequest++; } });
         void this.refresh();
@@ -79,6 +82,13 @@ export class ArchitectureWidget extends BaseWidget {
 
     async refresh(): Promise<void> {
         const request = ++this.refreshRequest;
+        if (this.permissions.get('workspace-read') === 'deny') {
+            this.showMessage('Workspace reads are denied by the Permission Dashboard.', true);
+            return;
+        }
+        const ensureCurrent = (): void => {
+            if (this.isDisposed || request !== this.refreshRequest) throw new Error('Architecture refresh superseded.');
+        };
         this.showMessage('Loading architecture...');
         try {
             await this.workspaceService.ready;
@@ -86,13 +96,16 @@ export class ArchitectureWidget extends BaseWidget {
             const projects: ArchitectureProject[] = [];
 
             for (const root of roots) {
+                ensureCurrent();
                 const manifestUri = root.resource.resolve('.nexcode/requirements.json');
                 if (!await this.fileService.exists(manifestUri)) {
                     continue;
                 }
+                ensureCurrent();
                 const manifestContent = (await this.fileService.read(manifestUri)).value;
+                ensureCurrent();
                 const manifest = parseRequirementsManifest(manifestContent);
-                projects.push(await this.buildGraph(root, manifest.project, manifest.requirements));
+                projects.push(await this.buildGraph(root, manifest.project, manifest.requirements, ensureCurrent));
             }
 
             if (request !== this.refreshRequest) {
@@ -114,7 +127,8 @@ export class ArchitectureWidget extends BaseWidget {
     private async buildGraph(
         root: FileStat,
         projectName: string,
-        requirements: Requirement[]
+        requirements: Requirement[],
+        ensureCurrent: () => void
     ): Promise<ArchitectureProject> {
         const nodes: ArchitectureNode[] = [{ id: 'project', label: projectName, kind: 'project' }];
         const edges: ArchitectureEdge[] = [];
@@ -178,12 +192,14 @@ export class ArchitectureWidget extends BaseWidget {
         const omittedEdges = new Set<string>();
         const queued = new Set(fileEntries.map(([path]) => path));
         for (let index = 0; index < fileEntries.length && index < MAX_ANALYZED_FILES; index++) {
+            ensureCurrent();
             const [filePath, owners] = fileEntries[index];
             const fileUri = root.resource.resolve(filePath);
             if (!await this.fileService.exists(fileUri)) {
                 coverage.missingFiles++;
                 continue;
             }
+            ensureCurrent();
             const source = (await this.fileService.read(fileUri, {
                 length: MAX_SOURCE_BYTES,
                 acceptTextOnly: true
@@ -193,7 +209,7 @@ export class ArchitectureWidget extends BaseWidget {
             coverage.relativeImportsFound += imports.length;
             coverage.importLimitOmissions += Math.max(0, imports.length - MAX_IMPORTS_PER_FILE);
             for (const specifier of imports.slice(0, MAX_IMPORTS_PER_FILE)) {
-                const importedPath = await this.resolveImport(root, filePath, specifier);
+                const importedPath = await this.resolveImport(root, filePath, specifier, ensureCurrent);
                 if (!importedPath) {
                     coverage.relativeImportsUnresolved++;
                     continue;
@@ -235,7 +251,7 @@ export class ArchitectureWidget extends BaseWidget {
         return { root, nodes, edges, coverage };
     }
 
-    private async resolveImport(root: FileStat, fromFile: string, specifier: string): Promise<string | undefined> {
+    private async resolveImport(root: FileStat, fromFile: string, specifier: string, ensureCurrent: () => void): Promise<string | undefined> {
         const resolved = resolveRelativeImport(fromFile, specifier);
         if (!resolved) {
             return undefined;
@@ -249,6 +265,7 @@ export class ArchitectureWidget extends BaseWidget {
                 `${resolved}/index.ts`, `${resolved}/index.tsx`, `${resolved}/index.js`, `${resolved}/index.jsx`
             ];
         for (const candidate of candidates) {
+            ensureCurrent();
             if (await this.fileService.exists(root.resource.resolve(candidate))) {
                 return candidate;
             }
@@ -312,6 +329,7 @@ export class ArchitectureWidget extends BaseWidget {
                     group.setAttribute('role', 'button');
                     group.setAttribute('aria-label', `Open ${node.filePath}`);
                     const openFile = () => {
+                        if (this.permissions.get('workspace-read') === 'deny') return;
                         void open(this.openerService, project.root.resource.resolve(node.filePath!)).catch(async error => {
                             await this.messageService.error(`Could not open ${node.filePath}: ${error instanceof Error ? error.message : String(error)}`);
                         });

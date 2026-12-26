@@ -1,6 +1,6 @@
 import { injectable } from '@theia/core/shared/inversify';
 import { DatabaseSync, constants } from 'node:sqlite';
-import { mkdirSync, lstatSync } from 'node:fs';
+import { existsSync, mkdirSync, lstatSync } from 'node:fs';
 import { dirname, isAbsolute, normalize, parse, resolve, sep } from 'node:path';
 import { DatabaseResult, DatabaseService } from '../common/database-service';
 
@@ -21,20 +21,23 @@ export class DatabaseServiceImpl implements DatabaseService {
         if (typeof sql !== 'string' || sql.length > 65536) {
             throw new Error('SQL must be a string no longer than 64 KiB.');
         }
+        const trimmed = sql.trim();
+        if (!trimmed) {
+            throw new Error('SQL cannot be empty.');
+        }
+        const requiresApproval = /^(?:SELECT|EXPLAIN|PRAGMA\s+table_info)\b/i.test(trimmed) === false;
+        if (requiresApproval && !allowMutation) {
+            throw new Error('SQL is not on the read-only allowlist. Confirm it and workspace edit permission.');
+        }
+        // Never create a directory or borrow a writable handle for a read.
+        // Scalar queries (e.g. sqlite_version) also work before the first write.
         const alreadyOpen = this.databases.has(safePath);
-        await this.openDatabase(safePath);
-        const database = this.databases.get(safePath)!;
+        if (allowMutation) await this.openDatabase(safePath);
+        const database = allowMutation ? this.databases.get(safePath)!
+            : new DatabaseSync(existsSync(safePath) ? safePath : ':memory:', {
+                readOnly: true, allowExtension: false, defensive: true, timeout: 5000
+            });
         try {
-            const trimmed = sql.trim();
-            if (!trimmed) {
-                throw new Error('SQL cannot be empty.');
-            }
-
-            const requiresApproval = /^(?:SELECT|EXPLAIN|PRAGMA\s+table_info)\b/i.test(trimmed) === false;
-            if (requiresApproval && !allowMutation) {
-                throw new Error('SQL is not on the read-only allowlist. Confirm it and workspace edit permission.');
-            }
-
             // This policy is enforced by SQLite during statement compilation,
             // not just by the leading SQL keyword in the renderer.
             database.setAuthorizer((action, argument) => {
@@ -76,7 +79,9 @@ export class DatabaseServiceImpl implements DatabaseService {
             return { columns: [], rows: [], changes };
         } finally {
             database.setAuthorizer(null);
-            if (!alreadyOpen) {
+            if (!allowMutation) {
+                database.close();
+            } else if (!alreadyOpen) {
                 await this.closeDatabase(safePath);
             }
         }

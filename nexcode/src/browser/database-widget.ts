@@ -47,7 +47,16 @@ export class DatabaseWidget extends BaseWidget {
         const table = document.createElement('table');
         table.className = 'nexcode-database-table';
 
-        content.append(heading, sql, run, status, table);
+        const note = document.createElement('p');
+        note.textContent = 'Before the first approved write, queries run against an empty in-memory database.';
+        content.append(heading, note, sql, run, status, table);
+        this.toDispose.push(this.permissions.onDidChange(() => {
+            if (this.permissions.get('workspace-read') === 'deny') {
+                this.request++;
+                table.replaceChildren();
+                status.textContent = 'Workspace read denied.';
+            }
+        }));
         this.node.append(content);
         this.addEventListener(run, 'click', () => void this.session.track('SQLite query', () => this.executeSql(sql.value, status, table)));
     }

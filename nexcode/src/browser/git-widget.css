@@ -81,3 +81,28 @@
     background: var(--theia-list-hoverBackground);
     border-color: var(--theia-focusBorder);
 }
+
+.nexcode-git-content {
+    container-type: inline-size;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.nexcode-git-content .theia-button {
+    box-sizing: border-box;
+    max-width: 100%;
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+@container (max-width: 360px) {
+    .nexcode-git-content input:not([type="checkbox"]),
+    .nexcode-git-content select,
+    .nexcode-git-content .theia-button {
+        display: block;
+        width: 100%;
+        min-width: 0;
+        margin: 4px 0;
+    }
+}

@@ -39,3 +39,26 @@
     min-height: 20px;
     color: var(--theia-descriptionForeground);
 }
+
+.nexcode-model-content {
+    container-type: inline-size;
+    overflow-wrap: anywhere;
+}
+
+.nexcode-model-form > * {
+    min-width: 0;
+}
+
+@container (max-width: 380px) {
+    .nexcode-model-form {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .nexcode-model-form > * {
+        grid-column: 1 / -1;
+    }
+    .nexcode-model-content button {
+        white-space: normal;
+        height: auto;
+        max-width: 100%;
+    }
+}

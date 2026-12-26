@@ -176,7 +176,8 @@ export class GitWidget extends BaseWidget {
             };
             fragment.append(button);
         };
-        const refreshGit = async (automatic = false): Promise<void> => {
+        let lastInspection = 0;
+        const refreshGit = async (automatic = false, reconcile = false): Promise<void> => {
             if (writing) return;
             if (this.permissions.get('workspace-read') === 'deny') {
                 clear();
@@ -188,6 +189,7 @@ export class GitWidget extends BaseWidget {
                 if (!window.confirm('Inspect Git status and history for this workspace?')) { clear(); return; }
             }
             const epoch = session.epoch;
+            lastInspection = Date.now();
             const ticket = ++generation;
             const current = (): boolean => !this.isDisposed && epoch === session.epoch && generation === ticket;
             if (!automatic) {
@@ -230,7 +232,7 @@ export class GitWidget extends BaseWidget {
                         git.conflicts.map(entry => entry.status + ' ' + entry.path).join('\n') || 'none',
                         '', 'DIFF STAT', git.diff || 'no unstaged diff', '', 'RECENT COMMITS',
                         git.log.join('\n') || 'no commits'].join('\n');
-                } else if (automatic && initialAction === action) {
+                } else if (automatic && !reconcile && initialAction === action) {
                     void review();
                 }
                 const suffix = conflicts.size ? ` • ${conflicts.size} conflict${conflicts.size === 1 ? '' : 's'}` : '';
@@ -359,6 +361,16 @@ export class GitWidget extends BaseWidget {
         this.addEventListener(filePath, 'input', invalidate);
         this.addEventListener(stagedDiff, 'change', invalidate);
         this.toDispose.push(session.onDidSwitch(() => { clear(); void refreshGit(); }));
+        // Some Windows file providers miss external writes. Reconcile only a visible,
+        // idle Git view with read access and no overlapping polls.
+        let polling = false;
+        const timer = setInterval(async () => {
+            if (polling || !this.isVisible || !ready || writing || Date.now() - lastInspection < 6000
+                || this.permissions.get('workspace-read') !== 'allow') return;
+            polling = true;
+            try { await refreshGit(true, true); } finally { polling = false; }
+        }, 2000);
+        this.toDispose.push({ dispose: () => clearInterval(timer) });
         this.toDispose.push(session.onDidChangeFiles(() => { void refreshGit(true); }));
         clear();
         void refreshGit();

@@ -49,3 +49,9 @@ On a dedicated trusted Windows runner use PowerShell 7 from the repository root.
 - [VS Code agent architecture](https://code.visualstudio.com/blogs/2026/10/28/vscode-wrapped/) distinguishes independent agent processes and worktree isolation. NEXCODE's role passes alone do not provide that boundary.
 - [JetBrains release notes](https://www.jetbrains.com/idea/whatsnew/) were checked, but detailed version-specific agent claims could not be verified from the accessible page.
 - [Windows signing](https://www.electron.build/docs/features/code-signing/) describes the certificate setup for electron-builder.
+
+## Integrated desktop checks
+
+- Project Pulse shows elapsed seconds for the first six active operations and a count for the rest. Recent operations retains the last 12 completion times for this window. Finished means the handler returned, including handlers that display an application error. Rejected means it threw. Neither label certifies a successful build or test. Only tool labels and timing are kept in memory. Clear history removes these rows. Root or trust changes also discard them.
+- The burst test registers 10,000 tracking entries. It checks display bounds and isolation, without launching 10,000 processes.
+- The combined profile smoke test applies the Large project preset, captures a Focus profile, saves and reloads a draft, then rejects an insecure sync URL. See [workflow verification](WORKFLOW-VERIFICATION.md) for adapter, WSL and network prerequisites. Live account sync, native debuggers and OS process isolation still require separate testing.

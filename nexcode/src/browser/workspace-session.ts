@@ -17,6 +17,11 @@ export class WorkspaceSession {
     get epoch(): number { return this.state.epoch; }
     get tasks(): readonly string[] { return this.state.tasks; }
 
+    get count(): number { return this.state.count; }
+    get history(): readonly string[] { return this.state.history; }
+    clearHistory(): void { this.state.clearHistory(); }
+    summary(): string[] { return this.state.summary(); }
+
     constructor(@inject(WorkspaceService) workspace: WorkspaceService,
         @inject(WorkspaceTrustService) trust: WorkspaceTrustService,
         @inject(FileService) files: FileService,
@@ -57,16 +62,20 @@ export class WorkspaceSession {
     async track<T>(label: string, run: () => Promise<T>): Promise<T> {
         const finish = this.state.start(label);
         this.render();
-        try { return await run(); }
-        finally { if (finish()) this.render(); }
+        let rejected = true;
+        try {
+            const value = await run();
+            rejected = false;
+            return value;
+        } finally { if (finish(rejected)) this.render(); }
     }
 
     private render(): void {
-        const tasks = this.state.tasks;
+        const tasks = this.state.summary();
         const id = 'nexcode.workspace.operations';
         if (!tasks.length) { void this.status.removeElement(id); return; }
         void this.status.setElement(id, { alignment: StatusBarAlignment.LEFT, priority: 10,
-            text: '$(sync~spin) ' + (tasks.length === 1 ? tasks[0] : tasks.length + ' active tasks'),
+            text: '$(sync~spin) ' + (tasks.length === 1 ? tasks[0] : this.count + ' active tasks'),
             tooltip: tasks.join(' • ') });
     }
 }

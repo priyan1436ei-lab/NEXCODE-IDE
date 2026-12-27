@@ -387,3 +387,6 @@ dialog.nx-pulse {
 .nx-pulse button { border-radius:12px; color:var(--theia-button-foreground); background:var(--theia-button-background); padding:7px 12px; border:none; cursor:pointer; }
 .nx-pulse button:hover { background:var(--theia-button-hoverBackground); }
 .nx-pulse button:disabled { opacity:.6; cursor:default; }
+.nx-pulse details { margin: 8px 0 16px; }
+.nx-pulse summary { cursor: pointer; }
+.nx-pulse ol { max-height: 9em; overflow: auto; line-height: 1.6; font-variant-numeric: tabular-nums; }

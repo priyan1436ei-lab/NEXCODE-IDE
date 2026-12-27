@@ -352,15 +352,15 @@ export class SettingsWidget extends BaseWidget {
         const load = button('Load preset');
         const capture = button('Capture current settings');
         const apply = button('Apply profile');
-        const summary = document.createElement('p');
-        summary.setAttribute('aria-live', 'polite');
+        const draftSummary = document.createElement('p');
+        draftSummary.setAttribute('aria-live', 'polite');
         const fields = document.createElement('div');
         const inputs = new Map<string, HTMLInputElement | HTMLSelectElement>();
         const display = (text: string): void => {
             const profile = parseWorkbenchProfile(text);
             json.value = text;
             const count = Object.keys(profile.preferences).length;
-            summary.textContent = profile.name + ' · ' + count + ' settings in draft. Fields marked “unchanged” are excluded until edited.';
+            draftSummary.textContent = profile.name + ' · ' + count + ' settings in draft. Fields marked “unchanged” are excluded until edited.';
             for (const [key, field] of Object.entries(portableFields)) {
                 const input = inputs.get(key)!;
                 input.parentElement!.classList.toggle('nx-omitted', !(key in profile.preferences));
@@ -440,7 +440,7 @@ export class SettingsWidget extends BaseWidget {
             } catch (error) { status.textContent = String(error); }
             finally { apply.disabled = false; }
         });
-        section.append(heading, info, select, controls, summary, status, fields, json);
+        section.append(heading, info, select, controls, draftSummary, status, fields, json);
         attachSavedProfiles(section, json, display, status);
         const panel = document.createElement('details');
         const summary = document.createElement('summary');

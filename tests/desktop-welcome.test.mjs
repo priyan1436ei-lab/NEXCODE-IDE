@@ -1556,6 +1556,11 @@ test('shows Git branch and commits changes through the workbench', { timeout: 90
     assert.ok(changedPaths.includes(' M sample.txt'));
     assert.equal(await summary.textContent(), 'main · ' + changedPaths.length + ' changed · 0 conflicts');
     await page.screenshot({path:'release-evidence/desktop/project-pulse.png'});
+    const recent = pulse.locator('summary');
+    await recent.click();
+    await pulse.locator('li').filter({ hasText: 'Updating Git' }).first().waitFor({ timeout: 10000 });
+    await pulse.getByRole('button', {name:'Clear history'}).click();
+    assert.equal(await recent.textContent(), 'Recent operations (0)');
     await pulse.getByText('Close',{exact:true}).click();
     await page.getByRole('button', { name: 'Review unstaged diff for sample.txt', exact: true }).click();
     assert.equal(await page.getByLabel('Git file path', { exact: true }).inputValue(), 'sample.txt');

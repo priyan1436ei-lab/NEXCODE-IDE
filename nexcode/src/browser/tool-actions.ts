@@ -1,3 +1,5 @@
+import URI from '@theia/core/lib/common/uri';
+import { wslPath } from './tool-plans';
 import { editor, Uri, Range } from '@theia/monaco-editor-core';
 import { TestViewContribution } from '@theia/test/lib/browser/view/test-view-contribution';
 import { injectable, inject } from '@theia/core/shared/inversify';
@@ -101,6 +103,21 @@ export class ToolActions implements CommandContribution {
                 await launch({ label: mode, args, gates: ['workspace-edit'] }, folder);
             });
         }
+        if (isWindows) register('wslFolder', 'Open WSL Workspace Folder', async () => {
+            const epoch = this.session.epoch;
+            const valid = () => epoch === this.session.epoch && this.permissions.get('workspace-read') !== 'deny'
+                && this.permissions.get('network') !== 'deny';
+            const distro = await input('WSL distribution name');
+            const path = distro && await input('Absolute Linux folder, for example /home/user/project');
+            if (!distro || !path) return;
+            const uri = new URI(wslPath(distro, path));
+            if (!valid()) throw new Error('Check workspace read and network permissions.');
+            if (!window.confirm('Open ' + uri.toString() + ' through Windows WSL sharing? Tools will still run on Windows.')) return;
+            const stat = await this.fs.resolve(uri);
+            if (!valid()) return;
+            if (!stat.isDirectory || stat.isSymbolicLink) throw new Error('Select a regular WSL directory.');
+            this.workspace.open(uri, { preserveWindow: false });
+        });
         register('ssh', 'SSH to Configured Host', async () => {
             const host = await input('Trusted SSH host alias');
             if (host) await launch({ label:'SSH', args:['ssh','-o','StrictHostKeyChecking=yes',argument(host)], gates:['network','secret'] });

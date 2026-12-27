@@ -78,3 +78,10 @@ test('native DAP launches fixed adapter commands and rejects attach', async () =
         assert.equal(adapter.provideDebugConfigurations()[0].type, adapter.type);
     }
 });
+
+test('WSL folder links are limited to the WSL sharing host', async () => {
+    const {wslPath} = await import('../nexcode/lib/browser/tool-plans.js');
+    assert.equal(wslPath('Ubuntu-24.04','/home/user/My repo'),'file://wsl.localhost/Ubuntu-24.04/home/user/My%20repo');
+    for (const path of ['/home/../repo','//other','/home/back\\slash','/a:foo','/home/.']) assert.throws(()=>wslPath('Debian',path));
+    assert.throws(()=>wslPath('bad/host','/home/user'));
+});

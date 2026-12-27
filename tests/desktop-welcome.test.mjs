@@ -330,6 +330,12 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
     assert.equal(JSON.parse(await page.getByLabel('Workbench profile JSON').inputValue()).name, 'Review setup');
     await page.getByRole('button', { name: 'Delete saved profile' }).click();
     assert.ok(await page.getByLabel('Saved profiles', { exact: true }).isDisabled());
+    await page.getByText('Sync profile over HTTPS', { exact: true }).click();
+    await page.getByLabel('Profile storage URL').fill('http://example.invalid/profile.json');
+    await page.getByLabel('Profile bearer token').fill('dummy');
+    await page.getByRole('button', { name: 'Download draft', exact: true }).click();
+    await page.getByText(/Use an HTTPS .json URL/).waitFor({ timeout: 5000 });
+    assert.equal(await page.getByLabel('Profile bearer token').inputValue(), '');
 });
 
 test('opens a selected folder from Welcome without trusting its contents', { timeout: 90_000 }, async t => {

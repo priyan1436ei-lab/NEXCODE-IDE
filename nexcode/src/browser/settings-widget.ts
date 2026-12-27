@@ -1,3 +1,6 @@
+import { ProfileSync, profileEndpoint } from './profile-sync';
+import { PermissionService } from './permission-service';
+import { WorkspaceSession } from './workspace-session';
 import { attachSavedProfiles } from './saved-profiles';
 import { editorControls } from './editor-controls';
 import { inject, injectable } from '@theia/core/shared/inversify';
@@ -10,7 +13,9 @@ import { PreferenceScope, PreferenceService } from '@theia/core/lib/common';
 export class SettingsWidget extends BaseWidget {
     static readonly ID = 'nexcode.settings';
 
-    constructor(@inject(PreferenceService) private readonly preferences: PreferenceService) {
+    constructor(@inject(PermissionService) private readonly permissions: PermissionService,
+        @inject(WorkspaceSession) private readonly session: WorkspaceSession,
+        @inject(PreferenceService) private readonly preferences: PreferenceService) {
         super();
         this.id = SettingsWidget.ID;
         this.title.label = 'NEXCODE Settings';
@@ -437,6 +442,62 @@ export class SettingsWidget extends BaseWidget {
         });
         section.append(heading, info, select, controls, summary, status, fields, json);
         attachSavedProfiles(section, json, display, status);
+        const panel = document.createElement('details');
+        const summary = document.createElement('summary');
+        summary.textContent = 'Sync profile over HTTPS';
+        const url = document.createElement('input');
+        url.type = 'url';
+        url.placeholder = 'https://your-server/profile.json';
+        url.setAttribute('aria-label', 'Profile storage URL');
+        const token = document.createElement('input');
+        token.type = 'password';
+        token.autocomplete = 'off';
+        token.placeholder = 'Optional one-use bearer token';
+        token.setAttribute('aria-label', 'Profile bearer token');
+        const pull = button('Download draft');
+        const push = button('Upload draft');
+        panel.append(summary, url, token, pull, push);
+        section.append(panel);
+        let sync = new ProfileSync();
+        let pending: AbortController | undefined;
+        const reset = () => {
+            pending?.abort();
+            token.value = '';
+            sync = new ProfileSync();
+        };
+        this.toDispose.push(this.permissions.onDidChange(reset));
+        this.toDispose.push(this.session.onDidSwitch(reset));
+        this.toDispose.push({ dispose: reset });
+        url.oninput = reset;
+        const transfer = async (upload: boolean) => {
+            if (pending) return;
+            const controller = new AbortController();
+            pending = controller;
+            const timeout = setTimeout(() => controller.abort(), 20000);
+            pull.disabled = push.disabled = true;
+            try {
+                const endpoint = profileEndpoint(url.value);
+                const before = json.value;
+                if (this.permissions.get('network') === 'deny' || (token.value && this.permissions.get('secret') === 'deny'))
+                    throw new Error('Profile sync denied by network or secret permissions.');
+                if (!window.confirm((upload ? 'Upload the visible draft to ' : 'Replace your draft from ') + endpoint +
+                    (token.value ? ' using the entered bearer token?' : '?'))) return;
+                const draft = await sync.transfer(endpoint, token.value, controller.signal, upload ? before : undefined);
+                if (draft !== undefined) {
+                    if (json.value !== before) { reset(); throw new Error('Draft changed during download. Retry.'); }
+                    display(draft);
+                }
+                status.textContent = upload ? 'Profile uploaded.' : 'Downloaded. Review the draft before applying.';
+            } catch (error) { status.textContent = String(error); }
+            finally {
+                clearTimeout(timeout);
+                pending = undefined;
+                token.value = '';
+                pull.disabled = push.disabled = false;
+            }
+        };
+        pull.onclick = () => void transfer(false);
+        push.onclick = () => void transfer(true);
         captureCurrent();
         return section;
     }

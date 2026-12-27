@@ -127,3 +127,39 @@ test('agent typography accepts local choices and ignores invalid or legacy field
         else delete globalThis.localStorage;
     }
 });
+
+import { ProfileSync, profileEndpoint } from '../nexcode/lib/browser/profile-sync.js';
+
+test('HTTPS sync rejects credentials in URLs and refuses non-profile content before upload', async t => {
+    for (const url of ['http://example.org/a.json','https://a:b@example.org/a.json','https://example.org/a.json?token=abc'])
+        assert.throws(() => profileEndpoint(url));
+    const sync = new ProfileSync();
+    const fetch = t.mock.method(globalThis,'fetch',async () => new Response('x'.repeat(24001)));
+    const signal = new AbortController().signal;
+    await assert.rejects(sync.transfer('https://example.org/a.json','',signal,'{"password":"secret"}'));
+    assert.equal(fetch.mock.callCount(),0);
+    await assert.rejects(sync.transfer('https://example.org/a.json','',signal), /24 KB/);
+});
+
+test('profile uploads use conditional writes and never reuse a token', async t => {
+    const sync = new ProfileSync();
+    const signal = new AbortController().signal;
+    const url = 'https://example.org/a.json';
+    const draft = serializeWorkbenchProfile(workbenchPresets[0]);
+    const requests = [];
+    t.mock.method(globalThis,'fetch',async (_, opts) => {
+        requests.push(opts);
+        if (requests.length === 3) return new Response('',{status:412});
+        return new Response(draft,{headers: {ETag:'"v1"'}});
+    });
+    await sync.transfer(url,'once',signal,draft);
+    assert.equal(requests[0].headers.get('If-None-Match'),'*');
+    assert.equal(requests[0].headers.get('Authorization'),'Bearer once');
+    assert.equal(requests[0].redirect,'error');
+    assert.equal(await sync.transfer(url,'',signal),draft);
+    assert.equal(requests[1].headers.has('Authorization'),false);
+    await assert.rejects(sync.transfer(url,'',signal,draft), /changed/);
+    assert.equal(requests[2].headers.get('If-Match'),'"v1"');
+    await sync.transfer('https://example.org/b.json','',signal,draft);
+    assert.equal(requests[3].headers.get('If-None-Match'),'*');
+});

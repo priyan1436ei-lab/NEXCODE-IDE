@@ -52,7 +52,8 @@ export class GitWidget extends BaseWidget {
         refresh.textContent = 'Refresh';
         const filePath = document.createElement('input');
         filePath.setAttribute('aria-label', 'Git file path');
-        filePath.placeholder = 'Workspace-relative file path';
+        filePath.placeholder = 'Relative file path';
+        filePath.title = 'Path relative to the workspace root';
         const stagedDiffLabel = document.createElement('label');
         const stagedDiff = document.createElement('input');
         stagedDiff.type = 'checkbox';
@@ -110,9 +111,36 @@ export class GitWidget extends BaseWidget {
         pager.append(range, previous, next);
         const feedback = document.createElement('p');
         feedback.setAttribute('role', 'status');
-        content.append(heading, newBranchName, createBranch, branch, switchBranch, deleteBranch, refresh,
-            status, rows, pager, filePath, stagedDiffLabel, reviewDiff, openFile, resolveOurs, resolveTheirs,
-            stage, unstage, commitInput, commit, feedback, result);
+        const branches = document.createElement('details');
+        const branchTitle = document.createElement('summary');
+        branchTitle.textContent = 'Manage branches';
+        deleteBranch.title = deleteBranch.textContent;
+        deleteBranch.setAttribute('aria-label', deleteBranch.textContent);
+        deleteBranch.textContent = 'Delete branch';
+        branches.append(branchTitle, branch, switchBranch, deleteBranch, newBranchName, createBranch);
+        const resolution = document.createElement('div');
+        resolution.hidden = true;
+        resolution.append(resolveOurs, resolveTheirs);
+        const actions = document.createElement('div');
+        actions.className = 'nx-git-actions';
+        actions.append(reviewDiff, openFile);
+        const staging = document.createElement('div');
+        staging.className = 'nx-git-actions';
+        staging.append(stage, unstage);
+        for (const [button, short] of [[openFile, 'Open file'], [resolveOurs, 'Use current'], [resolveTheirs, 'Use incoming'],
+            [stage, 'Stage'], [unstage, 'Unstage'], [reviewDiff, 'Diff']] as const) {
+            button.title = button.textContent!;
+            button.setAttribute('aria-label', button.title);
+            button.textContent = short;
+        }
+        const title = document.createElement('header');
+        title.append(heading, refresh);
+        heading.textContent = 'Changes';
+        feedback.className = 'nx-git-feedback';
+        result.tabIndex = 0;
+        result.setAttribute('aria-label', 'Git review');
+        content.append(title, status, branches, rows, pager, filePath, stagedDiffLabel,
+            actions, resolution, feedback, result, staging, commitInput, commit);
         this.node.append(content);
 
         let generation = 0;
@@ -150,6 +178,7 @@ export class GitWidget extends BaseWidget {
             rowKey = branchKey = '';
             changes = [];
             conflictPaths.clear();
+            resolution.hidden = true;
             offset = 0;
             pager.hidden = true;
             range.textContent = '';
@@ -199,7 +228,11 @@ export class GitWidget extends BaseWidget {
             }
             fragment.append(diff.slice(cursor));
             result.replaceChildren(fragment);
-            result.scrollTop = 0;
+            // Show the code before the file headers. Keep the complete patch
+            // available by scrolling up, without stealing keyboard focus.
+            const first = result.querySelector<HTMLElement>('.nexcode-git-hunk');
+            result.scrollTop = first ? first.getBoundingClientRect().top - result.getBoundingClientRect().top
+                + result.scrollTop - 8 : 0;
         };
         const review = async (background = false): Promise<void> => {
             if (!ready || writing || !scope) return;
@@ -218,7 +251,10 @@ export class GitWidget extends BaseWidget {
                 const diff = await this.git.diffFile(scope, path, staged);
                 if (!current()) return;
                 renderPatch(diff || `No ${mode} diff for ${path}.`);
-                if (!background) feedback.textContent = `Reviewed ${mode} diff for ${path}.`;
+                if (!background) {
+                    feedback.textContent = `Reviewed ${mode} diff for ${path}.`;
+                    result.scrollIntoView({ block: 'nearest' });
+                }
             } catch (error) {
                 if (current()) {
                     result.textContent = '';
@@ -230,10 +266,16 @@ export class GitWidget extends BaseWidget {
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'nexcode-git-path';
-            button.textContent = kind + ' · ' + path;
+            const name = document.createElement('strong');
+            name.textContent = path;
+            const state = document.createElement('span');
+            state.textContent = kind;
+            button.append(name, state);
+            button.title = path;
             button.setAttribute('aria-label', 'Review ' + kind + ' diff for ' + path);
             button.onclick = () => {
                 filePath.value = path;
+                resolution.hidden = !conflictPaths.has(path);
                 stagedDiff.checked = kind === 'staged';
                 void review();
             };
@@ -303,6 +345,7 @@ export class GitWidget extends BaseWidget {
                 }
                 branch.value = git.branches.includes(selected) ? selected : git.branch;
                 const conflicts = new Set(git.conflicts.map(entry => entry.path));
+                resolution.hidden = !conflicts.has(filePath.value);
                 const nextKey = JSON.stringify(git.status);
                 if (rowKey !== nextKey) {
                     changes = git.status;
@@ -458,6 +501,7 @@ export class GitWidget extends BaseWidget {
         const invalidate = (): void => {
             if (writing) return;
             action++;
+            resolution.hidden = !conflictPaths.has(filePath.value);
             if (preview) result.textContent = feedback.textContent = '';
             preview = false;
         };

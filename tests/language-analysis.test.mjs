@@ -76,3 +76,24 @@ test('incremental checks refresh dependencies, missing imports and equal-length 
     assert.deepEqual(await check(valid), []);
     assert.ok((await check()).includes(2307));
 });
+
+test('definition navigation follows a changed re-export without stale locations', async () => {
+    const session = new LanguageAnalysisImpl();
+    const text = "import { total } from './index'; total(2);";
+    const check = async target => {
+        const result = await session.analyze({
+            entry: 'main.ts', offset: text.lastIndexOf('total') + 1,
+            files: [
+                { path: 'main.ts', text },
+                { path: 'index.ts', text: "export { total } from './" + target + "';" },
+                { path: 'one.ts', text: model },
+                { path: 'two.ts', text: model }
+            ]
+        });
+        assert.deepEqual(result.diagnostics, []);
+        assert.deepEqual(result.definitions.map(location => location.path), [target + '.ts']);
+    };
+    await check('one');
+    await check('two');
+    await check('one');
+});

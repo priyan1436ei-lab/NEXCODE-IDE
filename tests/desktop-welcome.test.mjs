@@ -1229,7 +1229,7 @@ test('shows requirement status from matching workspace evidence', { timeout: 90_
     await page.getByText('2D Requirement, Evidence & Source Topology', { exact: true }).waitFor({ timeout: 30_000 });
     await page.getByText(/Coverage: analyzed \d+ files from \d+ declared files/)
         .waitFor({ timeout: 30_000 });
-    await page.getByText('src/attendance-register.js', { exact: true }).waitFor({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Open src/attendance-register.js', exact: true }).getByText('src/attendance-register.js', { exact: true }).waitFor({ timeout: 30_000 });
     await page.locator('.nexcode-architecture-edge-import').first().waitFor({ timeout: 30_000 });
 
     await page.getByText('View', { exact: true }).click();

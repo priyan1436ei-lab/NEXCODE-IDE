@@ -1,3 +1,5 @@
+import { projectMemoryControls } from './project-memory-controls';
+import { FileService } from '@theia/filesystem/lib/browser/file-service';
 import { enforceNetworkMode } from '../common/managed-network';
 import { SecurityService } from '../common/security-service';
 import { WorkspaceSession } from './workspace-session';
@@ -42,6 +44,7 @@ export class AgentWidget extends BaseWidget {
     private pendingWorkspace?: string;
 
     constructor(
+        @inject(FileService) files: FileService,
         @inject(SecurityService) private readonly securityService: SecurityService,
         @inject(WorkspaceSession) private readonly session: WorkspaceSession,
         @inject(TestExecutionService) private readonly testExecution: TestExecutionService,
@@ -225,7 +228,14 @@ export class AgentWidget extends BaseWidget {
         const changePreview = document.createElement('pre');
         changePreview.className = 'nexcode-agent-change-preview';
         changePreview.textContent = 'No file change proposed.';
-        content.append(heading, roleHint, form, plan, changePreview, status, actions);
+        const memory = projectMemoryControls(files, () => {
+            const roots = this.workspaceService.tryGetRoots();
+            return !this.isDisposed && roots.length === 1 && !roots[0].isSymbolicLink && roots[0].resource.scheme === 'file'
+                && this.trust.currentWorkspaceTrust === true && this.permissions.get('workspace-read') === 'allow'
+                && this.session.key === roots[0].resource.toString() ? this.session.key : undefined;
+        }, task, () => generateChange.disabled ? undefined : plan.textContent ?? undefined);
+        this.toDispose.push(this.permissions.onDidChange(memory.reset));
+        content.append(heading, roleHint, memory.panel, form, plan, changePreview, status, actions);
         this.node.append(content);
 
         const invalidate = (): void => {
@@ -249,6 +259,7 @@ export class AgentWidget extends BaseWidget {
             describe();
         };
         const reset = (): void => {
+            memory.reset();
             if (this.testRunId) void this.testExecution.cancelRun(this.testRunId).catch(() => undefined);
             this.testRunId = undefined;
             cancelTests.disabled = true;

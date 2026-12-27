@@ -97,3 +97,26 @@ test('definition navigation follows a changed re-export without stale locations'
     await check('two');
     await check('one');
 });
+
+test('editor snapshots update nested same-size source edits without retaining stale symbols', async () => {
+    const session = new LanguageAnalysisImpl();
+    const entry = 'nested/main.ts';
+    const main = {path:entry, text:"import {one} from './lib/a'; one.toFixed();"};
+    for (const name of ['one', 'two', 'one']) {
+        const result = await session.analyze({entry, files:[main,
+            {path:'nested/lib/a.ts', text:'export const ' + name + ' = 1;'}]});
+        assert.equal(result.diagnostics.some(d => d.code === 2305), name === 'two');
+        const symbols = result.symbols.filter(s => s.path === 'nested/lib/a.ts');
+        assert.equal(symbols.some(s => s.name === name), true);
+        assert.equal(symbols.some(s => s.name === (name === 'one' ? 'two' : 'one')), false);
+    }
+});
+
+test('diagnostic budget stops excess output and recovers after editing the same file', async () => {
+    const session = new LanguageAnalysisImpl();
+    const check = text => session.analyze({entry:'main.ts', files:[{path:'main.ts', text}]});
+    const result = await check(Array.from({length:510}, (_,i) => 'missing' + i + '();').join('\n'));
+    assert.equal(result.diagnostics.length, 500);
+    assert.ok(result.truncated);
+    assert.deepEqual((await check('Math.max(1,2);')).diagnostics, []);
+});

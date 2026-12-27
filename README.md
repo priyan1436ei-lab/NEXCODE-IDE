@@ -1,5 +1,19 @@
 # NEXCODE
 
+**Windows x64 · Desktop alpha** | [Windows builds](https://github.com/priyan1436ei-lab/NEXCODE-IDE/actions/workflows/windows-build.yml) | [Development workflows](docs/WORKFLOW-VERIFICATION.md) | [Security and performance](docs/PRODUCT-READINESS.md)
+
+## Start here
+
+Choose a successful main build and download the **nexcode-windows-x64** artifact. Extract the archive before running the installer. CI installers are for testing and may be unsigned. Keep system security protections enabled.
+
+For source development use Node 26 on Windows with Git and the native build prerequisites below. From the repository root run `npm ci`, `npm run test:fixture`, `npm run build:electron`, then `npm run start:electron`. Use `npm run dist:win` for the installer.
+
+- Open **Settings → Workbench preset** and choose **Large project** to reduce visual effects or **Visual navigation** for more editor cues. Select **Load preset**, review the changes, then **Apply profile**. Save a snapshot of your preferred settings first.
+- Open **Project Pulse** for live backend metrics and Git status. Git displays 100 changed paths per page. Use **Next paths** and **Previous paths** to navigate.
+- Open **Agent → Project memory** to save encrypted notes. Keep your passphrase safe. Review the prompt before sharing any content with a model.
+
+## Project background
+
 **Think. Design. Build. Verify. Deploy.**
 
 NEXCODE is a Windows-first, local-first development environment planned around a

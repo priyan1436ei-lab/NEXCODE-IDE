@@ -1,3 +1,4 @@
+import { metricsPath, WorkbenchMetrics } from '../common/workbench-metrics';
 import { nativeAdapters } from './native-debug';
 import { DebugAdapterContribution } from '@theia/debug/lib/common/debug-model';
 import { pythonDebug } from './python-debug';
@@ -30,6 +31,12 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     bind(DebugAdapterContribution).toConstantValue(pythonDebug);
     for (const adapter of nativeAdapters) bind(DebugAdapterContribution).toConstantValue(adapter);
     rebind(SearchInWorkspaceServer).to(NexcodeSearchServer).inTransientScope();
+    bind(ConnectionHandler).toDynamicValue(() => new RpcConnectionHandler<WorkbenchMetrics>(metricsPath, () => ({
+        async sample() {
+            const cpu = process.cpuUsage();
+            return { rssMiB: Math.round(process.memoryUsage.rss() / 1048576), cpuMicros: cpu.user + cpu.system, atMs: performance.now() };
+        }
+    }))).inSingletonScope();
     bind(SecurityAuditTrail).toSelf().inSingletonScope();
     // Expose a read-only facade so a renderer cannot manufacture audit records.
     bind(ConnectionHandler).toDynamicValue(ctx => new RpcConnectionHandler(securityAuditPath, () => ({

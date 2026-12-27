@@ -3,17 +3,15 @@ import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget, open, OpenerService } from '@theia/core/lib/browser';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
 import { PermissionService } from './permission-service';
-import { GitService, gitServicePath } from '../common/git-service';
+import { GitService, GitStatusEntry } from '../common/git-service';
 import { CheckpointService } from '../common/checkpoint-service';
-import { RemoteConnectionProvider, ServiceConnectionProvider } from '@theia/core/lib/browser/messaging/service-connection-provider';
 
 @injectable()
 export class GitWidget extends BaseWidget {
     static readonly ID = 'nexcode.git';
-    private readonly git: GitService;
 
     constructor(
-        @inject(RemoteConnectionProvider) provider: ServiceConnectionProvider,
+        @inject(GitService) private readonly git: GitService,
         @inject(WorkspaceSession) session: WorkspaceSession,
         @inject(WorkspaceService) private readonly workspaceService: WorkspaceService,
         @inject(OpenerService) private readonly openerService: OpenerService,
@@ -21,7 +19,6 @@ export class GitWidget extends BaseWidget {
         @inject(CheckpointService) private readonly checkpoints: CheckpointService
     ) {
         super();
-        this.git = provider.createProxy<GitService>(gitServicePath);
         this.id = GitWidget.ID;
         this.title.label = 'Git';
         this.title.caption = 'Status, diff, log and local commits';
@@ -101,10 +98,20 @@ export class GitWidget extends BaseWidget {
         rows.className = 'nexcode-git-paths';
         rows.setAttribute('role', 'group');
         rows.setAttribute('aria-label', 'Changed files');
+        const pager = document.createElement('div');
+        const previous = document.createElement('button');
+        const next = document.createElement('button');
+        previous.type = next.type = 'button';
+        previous.className = next.className = 'theia-button';
+        previous.textContent = 'Previous paths';
+        next.textContent = 'Next paths';
+        const range = document.createElement('p');
+        range.setAttribute('role', 'status');
+        pager.append(range, previous, next);
         const feedback = document.createElement('p');
         feedback.setAttribute('role', 'status');
         content.append(heading, newBranchName, createBranch, branch, switchBranch, deleteBranch, refresh,
-            status, rows, filePath, stagedDiffLabel, reviewDiff, openFile, resolveOurs, resolveTheirs,
+            status, rows, pager, filePath, stagedDiffLabel, reviewDiff, openFile, resolveOurs, resolveTheirs,
             stage, unstage, commitInput, commit, feedback, result);
         this.node.append(content);
 
@@ -115,6 +122,11 @@ export class GitWidget extends BaseWidget {
         let writing = false;
         let outcome = '';
         let preview = false;
+        const pageSize = 100;
+        let offset = 0;
+        let changes: GitStatusEntry[] = [];
+        let conflictPaths = new Set<string>();
+        let branchKey = '';
         let rowKey = '';
         let inspecting = false;
         let queued = false;
@@ -126,7 +138,7 @@ export class GitWidget extends BaseWidget {
                 control.disabled = !ready || writing;
             }
             refresh.disabled = writing;
-            rows.inert = writing;
+            rows.inert = pager.inert = writing;
         };
         const clear = (): void => {
             generation++;
@@ -135,7 +147,12 @@ export class GitWidget extends BaseWidget {
             outcome = '';
             scope = undefined;
             inspecting = queued = false;
-            rowKey = '';
+            rowKey = branchKey = '';
+            changes = [];
+            conflictPaths.clear();
+            offset = 0;
+            pager.hidden = true;
+            range.textContent = '';
             filePath.value = commitInput.value = newBranchName.value = '';
             stagedDiff.checked = false;
             branch.replaceChildren();
@@ -222,6 +239,28 @@ export class GitWidget extends BaseWidget {
             };
             fragment.append(button);
         };
+        // Bound DOM work even when generated files add thousands of paths.
+        const renderPage = (start: number): void => {
+            const last = Math.max(0, Math.ceil(changes.length / pageSize) - 1);
+            offset = Math.max(0, Math.min(start, last * pageSize));
+            const end = Math.min(changes.length, offset + pageSize);
+            const fragment = document.createDocumentFragment();
+            for (const entry of changes.slice(offset, end)) {
+                if (conflictPaths.has(entry.path)) appendRow(fragment, entry.path, 'conflict');
+                else if (entry.status === '??') appendRow(fragment, entry.path, 'untracked');
+                else {
+                    if (entry.status[0] !== ' ') appendRow(fragment, entry.path, 'staged');
+                    if (entry.status[1] !== ' ') appendRow(fragment, entry.path, 'unstaged');
+                }
+            }
+            rows.replaceChildren(fragment);
+            pager.hidden = changes.length <= pageSize;
+            range.textContent = pager.hidden ? '' : (offset + 1) + '–' + end + ' of ' + changes.length + ' paths';
+            previous.disabled = !offset;
+            next.disabled = end === changes.length;
+        };
+        previous.onclick = () => { renderPage(offset - pageSize); rows.scrollTop = 0; };
+        next.onclick = () => { renderPage(offset + pageSize); rows.scrollTop = 0; };
         const refreshGit = async (automatic = false): Promise<void> => {
             if (writing) return;
             if (this.permissions.get('workspace-read') === 'deny') {
@@ -255,22 +294,21 @@ export class GitWidget extends BaseWidget {
                 const git = await this.git.inspect(root);
                 if (!current() || scope !== root) return;
                 const selected = branch.value;
-                branch.replaceChildren(...git.branches.map(name => new Option(name, name)));
+                const nextBranches = JSON.stringify(git.branches);
+                if (branchKey !== nextBranches) {
+                    const options = document.createDocumentFragment();
+                    for (const name of git.branches) options.append(new Option(name, name));
+                    branch.replaceChildren(options);
+                    branchKey = nextBranches;
+                }
                 branch.value = git.branches.includes(selected) ? selected : git.branch;
                 const conflicts = new Set(git.conflicts.map(entry => entry.path));
                 const nextKey = JSON.stringify(git.status);
                 if (rowKey !== nextKey) {
+                    changes = git.status;
+                    conflictPaths = conflicts;
+                    renderPage(offset);
                     rowKey = nextKey;
-                    const fragment = document.createDocumentFragment();
-                    for (const entry of git.status) {
-                        if (conflicts.has(entry.path)) appendRow(fragment, entry.path, 'conflict');
-                        else if (entry.status === '??') appendRow(fragment, entry.path, 'untracked');
-                        else {
-                            if (entry.status[0] !== ' ') appendRow(fragment, entry.path, 'staged');
-                            if (entry.status[1] !== ' ') appendRow(fragment, entry.path, 'unstaged');
-                        }
-                    }
-                    rows.replaceChildren(fragment);
                 }
                 if (filePath.value && !git.status.some(entry => entry.path === filePath.value)
                     && document.activeElement !== filePath && initialAction === action) {

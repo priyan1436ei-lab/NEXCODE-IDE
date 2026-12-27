@@ -70,6 +70,7 @@ export class NexcodeThemeContribution implements FrontendApplicationContribution
             group.append(button);
             return [id, button] as const;
         }));
+        add('pulse', 'Project Pulse', () => this.commands.executeCommand('nexcode.pulse'));
         add('play', 'Run or compile current file', () => this.commands.executeCommand('nexcode.tools.RunorCompileCurrentFile'));
         add('extensions', 'Browse extension catalog', () => this.commands.executeCommand('nexcode.discoverExtensions'));
         const customize = add('settings', 'Customize workspace toolbar');

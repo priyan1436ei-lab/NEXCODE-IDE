@@ -199,3 +199,75 @@ test('reviews nested untracked files with spaces without changing the index', as
     assert.equal(await service.diffFile(workspace, name, true), '');
     assert.deepEqual((await service.inspect(workspace)).status, before.status);
 });
+
+test('fast status preserves unborn and detached HEAD, branch names and staged-only state', async t => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'nx-status-'));
+    t.after(() => rm(dir, {recursive:true,force:true}));
+    const git = (...args) => execFileAsync('git', args, {cwd:dir});
+    const service = new GitServiceImpl();
+    await git('init','-q','-b','main');
+    const empty = await service.inspect(dir);
+    assert.equal(empty.branch, 'main');
+    assert.deepEqual(empty.log, []);
+    await writeFile(path.join(dir,'note.txt'), 'v1');
+    await git('add','.');
+    await git('-c','user.name=Test','-c','user.email=test@example.invalid','commit','-qm','first');
+    await git('branch','a-first');
+    await writeFile(path.join(dir,'note.txt'), 'v2');
+    await git('add','.');
+    const staged = await service.inspect(dir);
+    assert.equal(staged.branch,'main');
+    assert.deepEqual(staged.branches,['a-first','main']);
+    assert.equal(staged.diff,'');
+    assert.equal(staged.status[0].status,'M ');
+    await git('switch','--detach');
+    const detached = await service.inspect(dir);
+    assert.equal(detached.branch,'(detached HEAD)');
+    assert.equal(detached.log.length,1);
+});
+
+test('coalesces Git bursts, keeps separate roots independent and refreshes after a stage', async t => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'nx-burst-'));
+    t.after(() => rm(dir, {recursive: true, force: true}));
+    const other = await mkdtemp(path.join(os.tmpdir(), 'nx-other-'));
+    t.after(() => rm(other, {recursive: true, force: true}));
+    for (const root of [dir, other]) await execFileAsync('git', ['init', '-q', '-b', 'main'], {cwd: root});
+    await writeFile(path.join(dir, 'note.txt'), 'new');
+    const service = new GitServiceImpl();
+    const snapshot = service.readSnapshot.bind(service);
+    const started = Promise.withResolvers();
+    const resume = Promise.withResolvers();
+    let reads = 0;
+    service.readSnapshot = async root => {
+        if (root !== dir || ++reads > 1) return snapshot(root);
+        const result = await snapshot(root);
+        started.resolve();
+        await resume.promise;
+        return result;
+    };
+    const burst = () => Promise.all(Array.from({length: 50}, () => service.inspect(dir)));
+    const first = burst();
+    await started.promise;
+    assert.deepEqual((await service.inspect(other)).status, []);
+    await service.stageFile(dir, 'note.txt', true);
+    const second = burst();
+    assert.equal(reads, 1);
+    resume.resolve();
+    for (const result of await first) assert.deepEqual(result.status, [{status: '??', path: 'note.txt'}]);
+    for (const result of await second) assert.deepEqual(result.status, [{status: 'A ', path: 'note.txt'}]);
+    assert.equal(reads, 2);
+    assert.equal(service.active.size, 0);
+    assert.equal(service.pending.size, 0);
+});
+
+test('Git inspection recovers from a failed burst without retaining the workspace', async t => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'nx-retry-'));
+    t.after(() => rm(root, {recursive: true, force: true}));
+    const service = new GitServiceImpl();
+    const rejected = await Promise.allSettled([service.inspect(root), service.inspect(root)]);
+    assert.ok(rejected.every(result => result.status === 'rejected'));
+    assert.equal(service.active.size, 0);
+    assert.equal(service.pending.size, 0);
+    await execFileAsync('git', ['init', '-q', '-b', 'main'], {cwd: root});
+    assert.equal((await service.inspect(root)).branch, 'main');
+});

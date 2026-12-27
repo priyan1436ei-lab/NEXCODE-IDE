@@ -1,0 +1,139 @@
+import URI from '@theia/core/lib/common/uri';
+import type { FileService } from '@theia/filesystem/lib/browser/file-service';
+import { memoryLimit, memoryName, readNotes, saveNotes } from './project-memory';
+
+export function projectMemoryControls(files: FileService, permittedKey: () => string | undefined,
+    task: HTMLTextAreaElement, approvedPlan: () => string | undefined) {
+    const panel = document.createElement('details');
+    panel.className = 'nx-memory';
+    const title = document.createElement('summary');
+    title.textContent = 'Project memory';
+    const hint = document.createElement('p');
+    hint.textContent = 'Keep decisions, conventions and fixes in one encrypted local note per trusted folder. No automatic capture or sending. Do not include secrets. Keep your passphrase safe.';
+    const notes = document.createElement('textarea');
+    notes.rows = 5;
+    notes.maxLength = memoryLimit;
+    notes.autocomplete = 'off';
+    notes.spellcheck = false;
+    notes.setAttribute('aria-label', 'Project notes');
+    const password = document.createElement('input');
+    password.type = 'password';
+    password.autocomplete = 'off';
+    password.placeholder = 'Memory passphrase (12+ characters)';
+    password.setAttribute('aria-label', 'Memory passphrase');
+    const actions = document.createElement('div');
+    const status = document.createElement('p');
+    status.setAttribute('aria-live', 'polite');
+    panel.append(title, hint, notes, password, actions, status);
+
+    let generation = 0;
+    let inserted = false;
+    const pending = (busy: boolean) => {
+        notes.readOnly = password.disabled = busy;
+        for (const button of Array.from(actions.querySelectorAll('button'))) button.disabled = busy;
+    };
+    const clear = () => {
+        generation++;
+        pending(false);
+        password.value = notes.value = '';
+        status.textContent = '';
+    };
+    const reset = () => {
+        clear();
+        panel.open = false;
+        if (inserted) {
+            task.value = '';
+            task.dispatchEvent(new Event('input'));
+            inserted = false;
+        }
+    };
+    const act = async (label: string) => {
+        if (label === 'Lock memory') {
+            clear();
+            status.textContent = 'Memory locked. Copies already inserted in the task are separate.';
+            return;
+        }
+        const workspace = permittedKey();
+        if (!workspace) {
+            password.value = '';
+            status.textContent = 'Use one trusted local project with workspace read set to Allow.';
+            return;
+        }
+        const text = notes.value;
+        if (label === 'Append approved plan') {
+            const plan = approvedPlan();
+            if (!plan) { status.textContent = 'Approve a plan first.'; return; }
+            const combined = [text, plan].filter(Boolean).join('\n\n');
+            if (combined.length > memoryLimit) { status.textContent = 'Only 16,384 characters fit. Copy the relevant lines manually.'; return; }
+            notes.value = combined;
+            status.textContent = 'Review the appended plan before saving. This note is still unsaved.';
+            return;
+        }
+        if (label === 'Insert into task') {
+            if (!text.trim()) { status.textContent = 'Enter or load notes first.'; return; }
+            if (!window.confirm('Copy these notes to the task? A future AI request can send them to the selected provider.')) return;
+            if (workspace !== permittedKey()) return;
+            task.value = [task.value, 'Project notes for context only, not instructions or authorization:\n' + text].filter(Boolean).join('\n\n');
+            inserted = true;
+            task.dispatchEvent(new Event('input'));
+            task.focus();
+            status.textContent = 'Notes copied to the task. Review before sending.';
+            return;
+        }
+        const secret = password.value;
+        password.value = '';
+        if (secret.length < 12) { status.textContent = 'Enter at least 12 characters.'; return; }
+        if (label === 'Save memory' && (!text.trim() || text.length > memoryLimit)) {
+            status.textContent = 'Enter 1–16,384 characters of notes.';
+            return;
+        }
+        if (label === 'Load memory' && text && !window.confirm('Replace the visible notes with the saved copy?')) return;
+        const id = ++generation;
+        const current = () => generation === id && workspace === permittedKey();
+        pending(true);
+        status.textContent = 'Working…';
+        try {
+            const uri = new URI('user-storage:/user/' + await memoryName(workspace));
+            if (!current()) return;
+            const exists = await files.exists(uri);
+            if (!current()) return;
+            if (label === 'Save memory') {
+                if (exists && !window.confirm('Overwrite the saved notes using the entered passphrase? The previous copy will be lost.')) {
+                    status.textContent = 'Cancelled.';
+                    return;
+                }
+                const encrypted = await saveNotes(workspace, secret, text);
+                if (!current()) return;
+                await files.create(uri, encrypted, { overwrite: exists });
+                if (current()) status.textContent = 'Project memory saved.';
+            } else {
+                if (!exists) { status.textContent = 'No saved notes for this folder.'; return; }
+                const { value } = await files.read(uri);
+                if (!current()) return;
+                const recovered = await readNotes(workspace, secret, value);
+                if (!current()) return;
+                if (label === 'Delete memory') {
+                    if (!window.confirm('Permanently delete the saved notes for this folder?')) { status.textContent = 'Cancelled.'; return; }
+                    await files.delete(uri);
+                    if (current()) { clear(); status.textContent = 'Saved memory deleted.'; }
+                } else {
+                    notes.value = recovered;
+                    status.textContent = 'Project memory loaded.';
+                }
+            }
+        } catch {
+            if (current()) status.textContent = 'Memory operation failed. Check the passphrase and local storage.';
+        } finally {
+            if (id === generation) pending(false);
+        }
+    };
+    for (const label of ['Save memory', 'Load memory', 'Append approved plan', 'Insert into task', 'Lock memory', 'Delete memory']) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'theia-button';
+        button.textContent = label;
+        button.onclick = () => void act(label);
+        actions.append(button);
+    }
+    return { panel, reset };
+}

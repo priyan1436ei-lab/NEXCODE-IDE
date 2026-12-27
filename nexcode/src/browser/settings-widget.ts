@@ -3,7 +3,7 @@ import { editorControls } from './editor-controls';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget } from '@theia/core/lib/browser';
 import { applyGlass, defaultGlass, glassFields, glassStorageKey, loadGlass, nexcodeThemes, themeOptions } from './nexcode-themes';
-import { terminalFields, profileFields, parseWorkbenchProfile, serializeWorkbenchProfile, workbenchPresets } from './workbench-profile';
+import { terminalFields, portableFields, parseWorkbenchProfile, serializeWorkbenchProfile, renderingPresets, workbenchPresets } from './workbench-profile';
 import { PreferenceScope, PreferenceService } from '@theia/core/lib/common';
 
 @injectable()
@@ -323,10 +323,11 @@ export class SettingsWidget extends BaseWidget {
         const heading = document.createElement('h3');
         heading.textContent = 'Workbench profiles';
         const info = document.createElement('p');
-        info.textContent = 'Customize editor behavior and terminal appearance. Profiles apply only to user preferences, not workspace permissions or credentials.';
+        info.textContent = 'Capture and save your current settings before switching. Large project reduces editor effects. Visual navigation enables extra cues. Both preserve fonts and theme. Profiles only change user preferences.';
         const select = document.createElement('select');
         select.setAttribute('aria-label', 'Workbench preset');
-        for (const preset of workbenchPresets) {
+        const presets = [...workbenchPresets, ...renderingPresets];
+        for (const preset of presets) {
             const option = document.createElement('option');
             option.value = preset.name;
             option.textContent = preset.name;
@@ -346,20 +347,25 @@ export class SettingsWidget extends BaseWidget {
         const load = button('Load preset');
         const capture = button('Capture current settings');
         const apply = button('Apply profile');
+        const summary = document.createElement('p');
+        summary.setAttribute('aria-live', 'polite');
         const fields = document.createElement('div');
         const inputs = new Map<string, HTMLInputElement | HTMLSelectElement>();
         const display = (text: string): void => {
             const profile = parseWorkbenchProfile(text);
             json.value = text;
-            for (const [key, field] of Object.entries(profileFields)) {
+            const count = Object.keys(profile.preferences).length;
+            summary.textContent = profile.name + ' · ' + count + ' settings in draft. Fields marked “unchanged” are excluded until edited.';
+            for (const [key, field] of Object.entries(portableFields)) {
                 const input = inputs.get(key)!;
+                input.parentElement!.classList.toggle('nx-omitted', !(key in profile.preferences));
                 const value = profile.preferences[key] ?? this.preferences.get(key, field.fallback);
                 if (input instanceof HTMLInputElement && input.type === 'checkbox') {
                     input.checked = Boolean(value);
                 } else { input.value = String(value); }
             }
         };
-        for (const [key, field] of Object.entries(profileFields)) {
+        for (const [key, field] of Object.entries(portableFields)) {
             const label = document.createElement('label'); label.textContent = field.label;
             let input: HTMLInputElement | HTMLSelectElement;
             if (field.choices) {
@@ -381,8 +387,7 @@ export class SettingsWidget extends BaseWidget {
                         : typeof field.fallback === 'number' ? Number(input.value) : input.value;
                     profile.preferences[key] = value;
                     const text = serializeWorkbenchProfile(profile);
-                    parseWorkbenchProfile(text);
-                    json.value = text;
+                    display(text);
                     status.textContent = 'Draft updated. Apply to save.';
                 } catch (error) { status.textContent = String(error); }
             });
@@ -390,13 +395,13 @@ export class SettingsWidget extends BaseWidget {
         const captureCurrent = (): void => {
             try {
                 display(serializeWorkbenchProfile({ schemaVersion: 1, name: 'My workbench',
-                    preferences: Object.fromEntries(Object.entries(profileFields).map(([key, field]) =>
+                    preferences: Object.fromEntries(Object.entries(portableFields).map(([key, field]) =>
                         [key, this.preferences.get(key, field.fallback)])) }));
                 status.textContent = 'Current effective settings captured. Copy the JSON to export.';
             } catch (error) { status.textContent = 'Current settings cannot be exported: ' + String(error); }
         };
         this.addEventListener(load, 'click', () => {
-            display(JSON.stringify(workbenchPresets.find(p => p.name === select.value), null, 2));
+            display(JSON.stringify(presets.find(p => p.name === select.value), null, 2));
             status.textContent = 'Preset loaded as a draft.';
         });
         this.addEventListener(capture, 'click', captureCurrent);
@@ -413,6 +418,7 @@ export class SettingsWidget extends BaseWidget {
                 const applied: string[] = [];
                 try {
                     for (const [key, value] of Object.entries(profile.preferences)) {
+                        if (previous.get(key) === value) continue;
                         await this.preferences.set(key, value, PreferenceScope.User);
                         applied.push(key);
                     }
@@ -429,7 +435,7 @@ export class SettingsWidget extends BaseWidget {
             } catch (error) { status.textContent = String(error); }
             finally { apply.disabled = false; }
         });
-        section.append(heading, info, select, controls, fields, json, status);
+        section.append(heading, info, select, controls, summary, status, fields, json);
         attachSavedProfiles(section, json, display, status);
         captureCurrent();
         return section;

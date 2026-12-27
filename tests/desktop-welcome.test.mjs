@@ -305,6 +305,13 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
     await page.getByLabel('Editor font family', { exact: true }).fill('JetBrains Mono');
     await page.getByLabel('Editor font family', { exact: true }).press('Enter');
     await page.getByText('Keyboard shortcuts', { exact: true }).waitFor({ timeout: 30_000 });
+    await page.getByLabel('Workbench preset', { exact: true }).selectOption('Large project');
+    await page.getByRole('button', { name: 'Load preset', exact: true }).click();
+    assert.equal(await page.getByLabel('Profile Minimap', { exact: true }).isChecked(), false);
+    assert.equal(await page.getByLabel('Profile Cursor blinking', { exact: true }).inputValue(), 'solid');
+    page.once('dialog', dialog => void dialog.accept());
+    await page.getByRole('button', { name: 'Apply profile', exact: true }).click();
+    await page.getByText('Applied profile: Large project. Workspace overrides may take precedence.', { exact: true }).waitFor();
     await page.getByLabel('Workbench preset', { exact: true }).selectOption('Focus');
     await page.getByRole('button', { name: 'Load preset', exact: true }).click();
     assert.equal(await page.getByLabel('Profile Font size', { exact: true }).inputValue(), '16');
@@ -783,6 +790,23 @@ test('generates and approves an agent plan before test execution', { timeout: 90
     await page.getByRole('heading', { name: 'Agent Studio' }).waitFor({ timeout: 30_000 });
     await mkdir('release-evidence/desktop', { recursive: true });
     await page.screenshot({ path: 'release-evidence/desktop/agent-studio.png' });
+    const memory = page.locator('.nx-memory');
+    await memory.locator('summary').click();
+    const notes = memory.getByLabel('Project notes', { exact: true });
+    const pass = memory.getByLabel('Memory passphrase', { exact: true });
+    await notes.fill('Use the attendance fixture for regression tests.');
+    await pass.fill('desktop fixture password');
+    await memory.getByText('Save memory', { exact: true }).click();
+    await memory.getByText('Project memory saved.', { exact: true }).waitFor();
+    await memory.getByText('Lock memory', { exact: true }).click();
+    assert.equal(await notes.inputValue(), '');
+    await pass.fill('desktop fixture password');
+    await memory.getByText('Load memory', { exact: true }).click();
+    await memory.getByText('Project memory loaded.', { exact: true }).waitFor();
+    assert.equal(await notes.inputValue(), 'Use the attendance fixture for regression tests.');
+    assert.ok(!(await page.getByLabel('Agent task', {exact:true}).inputValue()).includes('regression tests'));
+    await page.screenshot({path:'release-evidence/desktop/memory.png'});
+    await memory.locator('summary').click();
     await page.getByLabel('Agent role', { exact: true }).selectOption('testing');
     await page.getByLabel('Agent endpoint').fill(`http://127.0.0.1:${address.port}`);
     assert.equal(await page.getByLabel('Agent model', { exact: true }).inputValue(), '');
@@ -1515,6 +1539,18 @@ test('shows Git branch and commits changes through the workbench', { timeout: 90
     assert.ok((await page.locator('.nexcode-git-result').textContent()).includes('BRANCH\nmain'));
     assert.ok((await page.locator('.nexcode-git-result').textContent()).includes('CONFLICTS\nnone'));
 
+    await page.getByRole('button', {name:'Project Pulse', exact:true}).click();
+    const pulse = page.getByRole('dialog',{name:'Project Pulse'});
+    await pulse.getByText(/MiB$/).first().waitFor({timeout:15000});
+    await pulse.getByText('Check Git',{exact:true}).click();
+    const summary = pulse.getByLabel('Repository summary');
+    await summary.filter({hasText: /conflicts|unavailable/}).waitFor({timeout:15000});
+    const changedPaths = execFileSync('git', ['status','--porcelain=v1','--untracked-files=all','-z'],
+        {cwd: workspaceDir, encoding:'utf8'}).split('\0').filter(Boolean);
+    assert.ok(changedPaths.includes(' M sample.txt'));
+    assert.equal(await summary.textContent(), 'main · ' + changedPaths.length + ' changed · 0 conflicts');
+    await page.screenshot({path:'release-evidence/desktop/project-pulse.png'});
+    await pulse.getByText('Close',{exact:true}).click();
     await page.getByRole('button', { name: 'Review unstaged diff for sample.txt', exact: true }).click();
     assert.equal(await page.getByLabel('Git file path', { exact: true }).inputValue(), 'sample.txt');
     await page.getByRole('button', { name: 'Review Diff', exact: true }).click();
@@ -1544,6 +1580,14 @@ test('shows Git branch and commits changes through the workbench', { timeout: 90
     await page.getByRole('button', { name: 'Commit Staged', exact: true }).click();
     await page.getByText('Commit completed.', { exact: true }).waitFor({ timeout: 30_000 });
     assert.match(execFileSync('git', ['status', '--porcelain'], { cwd: workspaceDir, encoding: 'utf8' }), /^\?\? untouched\.txt$/m);
+    await Promise.all(Array.from({ length: 104 }, (_, i) =>
+        writeFile(path.join(workspaceDir, 'page-' + i + '.txt'), 'new file')));
+    await page.getByText('1–100 of 105 paths', { exact: true }).waitFor({ timeout: 30000 });
+    await page.getByRole('button', { name: 'Next paths', exact: true }).click();
+    await page.getByText('101–105 of 105 paths', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Review untracked diff for untouched.txt' }).waitFor();
+    await page.getByRole('button', { name: 'Previous paths', exact: true }).click();
+    await page.getByText('1–100 of 105 paths', { exact: true }).waitFor();
 });
 
 test('shows merge conflicts and opens a conflicted file for manual resolution', { timeout: 90_000 }, async t => {
@@ -1634,6 +1678,11 @@ test('analyzes saved cross-file TypeScript sources through the Languages view', 
     await page.locator('[data-mode-id="typescript"]').first().waitFor();
     await page.getByText('View', { exact: true }).click();
     await page.getByRole('menuitem', { name: 'Languages', exact: true }).click();
+    await page.getByLabel('Stack trace', {exact:true}).fill('TypeError: missing\n    at run (main.ts:1:3)');
+    await page.getByRole('button', {name:'Analyze stack trace',exact:true}).click();
+    await page.locator('.nx-trace-results button').filter({hasText:'main.ts:1:3'}).first().waitFor();
+    await page.getByRole('button', {name:'Clear traces',exact:true}).click();
+    assert.equal(await page.locator('.nx-trace-results button').count(),0);
     await page.getByLabel('Live JS/TS diagnostics').check();
     // The unopened dependency must resolve and report the argument type mismatch.
     const issue = page.locator('.nx-live-locations button').filter({ hasText: 'TS2345' }).first();

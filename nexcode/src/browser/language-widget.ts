@@ -1,3 +1,5 @@
+import { PermissionService } from './permission-service';
+import { analyzeTrace, TraceReport } from './trace-analysis';
 import { EditorCheck } from './editor-check';
 import { ProblemContribution } from '@theia/markers/lib/browser/problem/problem-contribution';
 import { LanguageIcons } from './language-icons';
@@ -14,6 +16,7 @@ export class LanguageWidget extends BaseWidget {
     static readonly ID = 'nexcode.language';
 
     constructor(
+        @inject(PermissionService) permissions: PermissionService,
         @inject(CommandRegistry) commands: CommandRegistry,
         @inject(LanguageIcons) icons: LanguageIcons,
         @inject(EditorCheck) checks: EditorCheck,
@@ -216,7 +219,111 @@ export class LanguageWidget extends BaseWidget {
         this.toDispose.push(checks.onChange(refresh));
         refresh();
         livePanel.append(liveLabel, hint, actions, summary, issues);
-        content.append(heading, note, icons.controls(), livePanel, analyzer, table);
+        content.append(heading, note, icons.controls(), livePanel, this.tracePanel(permissions), analyzer, table);
         this.node.append(content);
+    }
+    private tracePanel(permissions: PermissionService): HTMLElement {
+        const panel = document.createElement('section');
+        panel.className = 'nx-trace';
+        const title = document.createElement('h3');
+        title.textContent = 'Local stack trace';
+        const note = document.createElement('small');
+        note.textContent = 'Paste JavaScript or Python errors. Up to 48 unique project frames. The last 8 summaries stay in this view only. Nothing is sent to AI.';
+        const input = document.createElement('textarea');
+        input.setAttribute('aria-label', 'Stack trace');
+        input.placeholder = 'TypeError: missing value\n    at render (src/view.ts:14:5)';
+        input.rows = 4;
+        input.maxLength = 65536;
+        input.spellcheck = false;
+        input.autocomplete = 'off';
+        const actions = document.createElement('div');
+        const run = document.createElement('button');
+        const clear = document.createElement('button');
+        run.className = clear.className = 'theia-button';
+        run.textContent = 'Analyze stack trace';
+        clear.textContent = 'Clear traces';
+        actions.append(run, clear);
+        const history = document.createElement('select');
+        history.setAttribute('aria-label', 'Trace history');
+        history.hidden = true;
+        const output = document.createElement('div');
+        output.setAttribute('role', 'status');
+        output.setAttribute('aria-label', 'Trace guidance');
+        const links = document.createElement('div');
+        links.className = 'nx-code-locations nx-trace-results';
+        const reports: TraceReport[] = [];
+        let revision = 0;
+        const reset = () => {
+            revision++;
+            input.value = output.textContent = '';
+            reports.length = 0;
+            history.replaceChildren();
+            history.hidden = true;
+            links.replaceChildren();
+        };
+        clear.onclick = reset;
+        this.toDispose.push(permissions.onDidChange(reset));
+        this.toDispose.push(this.workspace.onWorkspaceChanged(reset));
+        this.toDispose.push({ dispose: reset });
+        const render = (report: TraceReport) => {
+            const ticket = ++revision;
+            links.replaceChildren();
+            output.textContent = report.category + ' · ' + report.hint
+                + (report.frames.length ? '' : ' No supported project frames found.');
+            for (const point of report.frames) {
+                const button = document.createElement('button');
+                button.textContent = point.path + ':' + point.line + ':' + point.column;
+                button.onclick = async () => {
+                    const valid = () => !this.isDisposed && revision === ticket;
+                    try {
+                        const access = permissions.get('workspace-read');
+                        if (access === 'deny') throw new Error('Workspace reads are disabled.');
+                        if (access === 'ask' && !window.confirm('Open local source ' + point.path + '?')) return;
+                        const roots = this.workspace.tryGetRoots();
+                        if (!valid() || roots.length !== 1 || roots[0].isSymbolicLink || roots[0].resource.scheme !== 'file') return;
+                        let uri = roots[0].resource;
+                        const parts = point.path.split('/');
+                        for (const [i, part] of parts.entries()) {
+                            uri = uri.resolve(part);
+                            const stat = await this.fileService.resolve(uri);
+                            if (!valid() || permissions.get('workspace-read') !== access) return;
+                            if (stat.isSymbolicLink || (i < parts.length - 1 ? !stat.isDirectory :
+                                !stat.isFile || stat.size === undefined || stat.size > MAX_LANGUAGE_BYTES)) {
+                                throw new Error('Open only ordinary project files up to 1 MiB.');
+                            }
+                        }
+                        await open(this.opener, uri.withFragment('L' + point.line + ',' + point.column));
+                    } catch (error) {
+                        if (valid()) output.textContent = error instanceof Error ? error.message : 'Unable to open the source.';
+                    }
+                };
+                links.append(button);
+            }
+        };
+        history.onchange = () => render(reports[history.selectedIndex]);
+        run.onclick = () => {
+            const roots = this.workspace.tryGetRoots();
+            if (roots.length !== 1 || roots[0].isSymbolicLink || roots[0].resource.scheme !== 'file') {
+                output.textContent = 'Open a single local project folder first.';
+                return;
+            }
+            try {
+                const report = analyzeTrace(input.value, roots[0].resource.path.fsPath());
+                input.value = '';
+                reports.unshift(report);
+                if (reports.length > 8) reports.pop();
+                history.replaceChildren(...reports.map((item, index) =>
+                    new Option((index + 1) + '. ' + item.category + ' · ' + (item.frames[0]?.path ?? 'No project frames'), String(index))));
+                history.selectedIndex = 0;
+                history.hidden = false;
+                render(report);
+            } catch (error) {
+                revision++;
+                links.replaceChildren();
+                output.textContent = error instanceof Error ? error.message : 'Check the trace format.';
+            }
+        };
+        panel.append(title, note, input, actions, history, output, links);
+        return panel;
     }
 }

@@ -8,12 +8,42 @@ const execFileAsync = promisify(execFile);
 
 @injectable()
 export class GitServiceImpl implements GitService {
+    // Only coalesce requests that have not yet started reading. A refresh after a
+    // write must never join an older snapshot, even for external filesystem edits.
+    private readonly active = new Map<string, Promise<void>>();
+    private readonly pending = new Map<string, Promise<GitResult>>();
+
     async inspect(workspacePath: string): Promise<GitResult> {
         const root = this.resolveWorkspace(workspacePath);
-        const hasHead = await this.hasHead(root);
-        const branch = await this.git(root, ['branch', '--show-current']);
-        const branchesOutput = await this.git(root, ['branch', '--format=%(refname:short)']);
-        const statusOutput = await this.git(root, ['status', '--porcelain=v1', '--untracked-files=all', '-z'], true);
+        const pending = this.pending.get(root);
+        if (pending) return pending;
+        const previous = this.active.get(root) ?? Promise.resolve();
+        const next = previous.then(() => {
+            this.pending.delete(root);
+            return this.readSnapshot(root);
+        });
+        this.pending.set(root, next);
+        // Keep one trailing read per repository. A failed read cannot poison
+        // subsequent requests or clear the tail while another read is waiting.
+        const release = () => {
+            if (this.active.get(root) === tail) this.active.delete(root);
+        };
+        const tail = next.then(release, release);
+        this.active.set(root, tail);
+        return next;
+    }
+
+    private async readSnapshot(root: string): Promise<GitResult> {
+        // Read HEAD alongside local refs. Keep the two independent reads bounded.
+        const [refs, statusOutput] = await Promise.all([
+            this.git(root, ['for-each-ref', '--format=%(HEAD)%(refname:short)', 'refs/heads/'], true),
+            this.git(root, ['--no-optional-locks', 'status', '--porcelain=v1', '--untracked-files=all', '-z'], true)
+        ]);
+        const lines = refs.split(/\r?\n/).filter(Boolean);
+        const selected = lines.find(line => line.startsWith('*'));
+        // Detached and unborn repositories have no selected local ref.
+        const branch = selected ? selected.slice(1) : await this.git(root, ['branch', '--show-current']);
+        const hasHead = Boolean(selected) || await this.hasHead(root);
         const status: Array<{ status: string; path: string }> = [];
         const records = statusOutput.split('\0');
         for (let i = 0; i < records.length; i++) {
@@ -28,11 +58,14 @@ export class GitServiceImpl implements GitService {
         const conflicts = status.filter(entry =>
             entry.status.includes('U') || entry.status === 'AA' || entry.status === 'DD'
         );
-        const diff = await this.git(root, ['diff', '--stat']);
-        const logOutput = hasHead ? await this.git(root, ['log', '-n', '10', '--pretty=%h %s']) : '';
+        const unstaged = status.some(entry => entry.status !== '??' && entry.status[1] !== ' ');
+        const [diff, logOutput] = await Promise.all([
+            unstaged ? this.git(root, ['diff', '--no-ext-diff', '--stat']) : '',
+            hasHead ? this.git(root, ['log', '-n', '10', '--pretty=%h %s']) : ''
+        ]);
         return {
             branch: branch || '(detached HEAD)',
-            branches: branchesOutput.split(/\r?\n/).filter(Boolean),
+            branches: lines.map(line => line.slice(1)),
             status,
             conflicts,
             diff,
@@ -88,7 +121,7 @@ export class GitServiceImpl implements GitService {
         }
         const root = this.resolveWorkspace(workspacePath);
         const gitPath = this.resolveGitPath(filePath);
-        const git = await this.inspect(root);
+        const git = await this.readSnapshot(root);
         if (!git.conflicts.some(conflict => conflict.path === gitPath)) {
             throw new Error('Choose a path currently reported as conflicted by Git.');
         }

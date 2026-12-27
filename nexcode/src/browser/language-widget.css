@@ -62,3 +62,14 @@
 .nx-live-checks > small { line-height: 1.5; color: var(--theia-descriptionForeground); }
 .nx-live-checks button.theia-button { margin: 0; white-space: normal; height: auto; }
 .nx-live-locations:empty { display: none; }
+
+.nx-trace { border-radius: 12px; border: 1px solid var(--theia-widget-border); padding: 12px; grid-template-columns: minmax(0, 1fr); }
+.nx-trace h3 { margin: 0; }
+.nx-trace small { color: var(--theia-descriptionForeground); line-height: 1.5; }
+.nx-trace textarea, .nx-trace select { width: 100%; min-width: 0; box-sizing: border-box; border-radius: 7px; }
+.nx-trace textarea { resize: vertical; font-family: var(--theia-code-font-family); }
+.nx-trace select { background:var(--theia-dropdown-background); color:var(--theia-dropdown-foreground); padding: 5px; }
+.nx-trace > div:first-of-type { display: flex; gap: 6px; flex-wrap: wrap; }
+.nx-trace .theia-button { margin: 0; height: auto; white-space: normal; }
+.nx-trace [role="status"] { overflow-wrap: anywhere; }
+.nx-trace :focus-visible { outline: 1px solid var(--theia-focusBorder); outline-offset: -1px; }

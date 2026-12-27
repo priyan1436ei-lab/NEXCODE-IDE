@@ -156,3 +156,27 @@ body[data-nx-agent-spacing="relaxed"] { --nx-agent-height: 1.8; }
     .nexcode-agent-content { padding: 10px; }
     .nexcode-agent-content .theia-button { flex: 1 1 145px; }
 }
+
+.nexcode-agent-content .nx-memory {
+    margin: 12px 0;
+    padding: 10px 14px;
+    background: var(--nx-chrome, var(--theia-sideBar-background));
+    border: 1px solid var(--nx-rim, var(--theia-widget-border));
+    border-radius: 14px;
+}
+.nx-memory summary { cursor: pointer; font-weight: 600; }
+.nx-memory p { color: var(--theia-descriptionForeground); margin: 8px 0; }
+.nx-memory p:empty { display: none; }
+.nx-memory div { display: flex; flex-wrap: wrap; gap: 8px; }
+.nx-memory :is(textarea, input) {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    margin: 8px 0;
+    padding: 8px;
+    border-radius: 8px;
+    border: 1px solid var(--theia-widget-border);
+    font: inherit;
+    background: var(--theia-input-background);
+    color: var(--theia-input-foreground);
+}

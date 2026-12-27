@@ -15,6 +15,7 @@ export class WorkspaceSession {
     readonly onDidChangeFiles = this.changed.event;
     get key(): string { return this.state.key; }
     get epoch(): number { return this.state.epoch; }
+    get tasks(): readonly string[] { return this.state.tasks; }
 
     constructor(@inject(WorkspaceService) workspace: WorkspaceService,
         @inject(WorkspaceTrustService) trust: WorkspaceTrustService,

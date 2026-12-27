@@ -106,3 +106,10 @@
 }
 .nx-terminal-sample { color: var(--theia-terminal-foreground); background: var(--theia-terminal-background); }
 [data-nx-glass] .nx-terminal-controls { background: var(--nx-chrome); border-color: var(--nx-rim); }
+.nexcode-profile-section label.nx-omitted::after {
+    content: 'unchanged';
+    grid-column: 1 / -1;
+    color: var(--theia-descriptionForeground);
+    font-size: .9em;
+}
+.nexcode-profile-section p { overflow-wrap: anywhere; }

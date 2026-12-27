@@ -24,3 +24,29 @@ test('publishes provider capabilities without assuming feature parity', () => {
     assert.equal(anthropic?.local, false);
     assert.equal(anthropic?.streaming, true);
 });
+
+import { analyzeTrace } from '../nexcode/lib/browser/trace-analysis.js';
+test('offline triage maps JS and Python locations, including local Windows paths and Unicode', () => {
+    const report = analyzeTrace([
+        'TypeError: private payload',
+        ' at named (C:\\Work Space\\src\\main.ts:5:2)',
+        ' at async file:///C:/Work%20Space/src/main.ts:5:2',
+        ' at ./app.js:1:3',
+        ' File "src/தமிழ்.py", line 8, in run'
+    ].join('\n'), 'C:\\Work Space');
+    assert.equal(report.category, 'Type mismatch');
+    assert.ok(!JSON.stringify(report).includes('private payload'));
+    assert.deepEqual(report.frames, [
+        { path: 'src/main.ts', line: 5, column: 2 },
+        { path: 'app.js', line: 1, column: 3 },
+        { path: 'src/தமிழ்.py', line: 8, column: 1 }
+    ]);
+});
+test('stack trace navigation rejects nonlocal, traversal, metadata and oversized input', () => {
+    const paths = ['../main.js', '/project2/main.py', 'https://x/main.ts', '//share/m.ts', 'file:///etc/y.py',
+        'C:/other/test.js', 'src/../file.js', 'src/%2e%2e/a.ts', 'aux.ts', '.git/config.js', 'q.txt:stream.ts', 'file.txt'];
+    assert.deepEqual(analyzeTrace(paths.map(p => 'at run (' + p + ':1:1)').join('\n'), '/project').frames, []);
+    assert.deepEqual(analyzeTrace('at bad.js:0:1\nat bad.js:1:0', '/project').frames, []);
+    assert.equal(analyzeTrace(Array.from({ length: 60 }, (_, i) => 'at f' + i + '.js:1:2').join('\n'), '/project').frames.length, 48);
+    assert.throws(() => analyzeTrace('x'.repeat(65537), '/project'));
+});

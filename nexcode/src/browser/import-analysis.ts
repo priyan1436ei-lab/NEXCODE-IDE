@@ -1,4 +1,4 @@
-import * as ts from 'typescript';
+import type * as TS from 'typescript';
 
 /** Extract syntactic module references without evaluating workspace code.
  * Calls to require() are heuristic: a local name can shadow the runtime loader.
@@ -7,14 +7,16 @@ export function relativeImports(content: string, fileName: string): string[] {
     if (!/\.(?:[cm]?[jt]s|[jt]sx)$/i.test(fileName)) {
         return [];
     }
+    // Leave compiler initialization off the dashboard and welcome paths.
+    const ts: typeof TS = require('typescript');
     const source = ts.createSourceFile(fileName, content, ts.ScriptTarget.Latest, true);
     const specifiers = new Set<string>();
-    const add = (node: ts.Node | undefined): void => {
+    const add = (node: TS.Node | undefined): void => {
         if (node && ts.isStringLiteralLike(node) && /^\.\.?\//.test(node.text)) {
             specifiers.add(node.text);
         }
     };
-    const visit = (node: ts.Node): void => {
+    const visit = (node: TS.Node): void => {
         if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
             add(node.moduleSpecifier);
         } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {

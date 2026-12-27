@@ -1,6 +1,6 @@
 import { projectTool, configOptions } from './project-tools';
 import { injectable } from '@theia/core/shared/inversify';
-import * as ts from 'typescript';
+import type * as TS from 'typescript';
 import * as path from 'path';
 import { LanguageAnalysis, LanguageRequest, LanguageResult, LanguageLocation, MAX_LANGUAGE_BYTES, MAX_LANGUAGE_FILES, safeSourcePath } from '../common/language-analysis';
 
@@ -32,15 +32,19 @@ export class LanguageAnalysisImpl implements LanguageAnalysis {
             throw new Error('Entry file or UTF-16 cursor offset is invalid.');
         }
 
+        const ts: typeof TS = require('typescript');
         if (request.config !== this.config || !this.session?.update(files)) {
             this.reset();
-            this.session = this.createSession(files, configOptions(request.config));
+            this.session = this.createSession(files, ts, configOptions(request.config));
             this.config = request.config;
         }
         // Hold one bounded source snapshot per connection, only while checks are active.
-        clearTimeout(this.expiry);
-        this.expiry = setTimeout(() => this.reset(), 30000);
-        this.expiry.unref();
+        if (this.expiry) {
+            this.expiry.refresh();
+        } else {
+            this.expiry = setTimeout(() => this.reset(), 15000);
+            this.expiry.unref();
+        }
         const { service } = this.session;
         const location = (name: string, offset: number): LanguageLocation | undefined => {
             if (!files.has(name)) { return undefined; }
@@ -54,10 +58,11 @@ export class LanguageAnalysisImpl implements LanguageAnalysis {
             const result: LanguageResult = { diagnostics, definitions: [], references: [], symbols: [], completions: [], truncated: false };
             if (request.action) return projectTool(request, result, service, entry, location);
             let truncated = false;
-            for (const name of files.keys()) {
+            collect: for (const name of files.keys()) {
                 for (const item of [...service.getSyntacticDiagnostics(name), ...service.getSemanticDiagnostics(name)]) {
+                    if (diagnostics.length === 500) { truncated = true; break collect; }
                     const point = location(name, item.start ?? 0);
-                    if (point && diagnostics.length < 500) {
+                    if (point) {
                         diagnostics.push({ ...point, code: item.code, category: ts.DiagnosticCategory[item.category],
                             message: ts.flattenDiagnosticMessageText(item.messageText, '\n') });
                     } else { truncated = true; }
@@ -109,16 +114,27 @@ export class LanguageAnalysisImpl implements LanguageAnalysis {
 
     private reset(): void {
         clearTimeout(this.expiry);
+        this.expiry = undefined;
         this.session?.service.dispose();
         this.session = undefined;
     }
 
-    private createSession(files: Map<string, string>, custom: ts.CompilerOptions) {
+    private createSession(files: Map<string, string>, ts: typeof TS, custom: TS.CompilerOptions) {
         const versions = new Map<string, number>();
+        // Compiler probes all standard library files on program refresh. Retain the
+        // immutable snapshots it already holds instead of reading them from disk
+        // on every keystroke. Never share a cache across connections or root lists.
+        const snapshots = new Map<string, TS.IScriptSnapshot>();
+        const directories = new Set<string>();
+        for (const name of files.keys()) {
+            for (let slash = name.lastIndexOf('/'); slash > 0; slash = name.lastIndexOf('/', slash - 1)) {
+                directories.add(name.slice(0, slash));
+            }
+        }
         let revision = 1;
         // Only the explicit source snapshot and the bundled compiler's standard library
         // are visible. External dependencies, plugins and arbitrary disk reads are excluded.
-        const options: ts.CompilerOptions = {
+        const options: TS.CompilerOptions = {
             target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext,
             moduleResolution: ts.ModuleResolutionKind.Bundler, strict: true,
             allowJs: true, checkJs: true, jsx: ts.JsxEmit.Preserve, noEmit: true,
@@ -131,21 +147,26 @@ export class LanguageAnalysisImpl implements LanguageAnalysis {
             const match = /^\/typescript-lib\/(lib(?:\.[a-z0-9.-]+)?\.d\.ts)$/.exec(key);
             return match ? ts.sys.readFile(path.join(libDir, match[1])) : undefined;
         };
-        const host: ts.LanguageServiceHost = {
+        const host: TS.LanguageServiceHost = {
             getCompilationSettings: () => options,
             getScriptFileNames: () => [...files.keys()],
             getScriptVersion: name => String(versions.get(name) ?? 0),
             getProjectVersion: () => String(revision),
             getScriptSnapshot: name => {
+                const cached = snapshots.get(name);
+                if (cached) return cached;
                 const source = read(name);
-                return source === undefined ? undefined : ts.ScriptSnapshot.fromString(source);
+                if (source === undefined) return undefined;
+                const snapshot = ts.ScriptSnapshot.fromString(source);
+                snapshots.set(name, snapshot);
+                return snapshot;
             },
             getCurrentDirectory: () => '/workspace',
             getDefaultLibFileName: () => '/typescript-lib/' + ts.getDefaultLibFileName(options),
             fileExists: name => read(name) !== undefined,
             readFile: read,
             directoryExists: name => name === '/' || name === '/typescript-lib'
-                || [...files.keys()].some(file => file.startsWith(name.replace(/\/$/, '') + '/')),
+                || directories.has(name.replace(/\/$/, '')),
             useCaseSensitiveFileNames: () => true
         };
         return {
@@ -157,6 +178,7 @@ export class LanguageAnalysisImpl implements LanguageAnalysis {
                 for (const [name, text] of next) {
                     if (files.get(name) !== text) {
                         files.set(name, text);
+                        snapshots.delete(name);
                         versions.set(name, ++revision);
                     }
                 }

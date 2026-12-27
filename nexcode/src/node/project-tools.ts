@@ -1,15 +1,16 @@
-import * as ts from 'typescript';
+import type * as TS from 'typescript';
 import { LanguageRequest, LanguageResult, LanguageLocation } from '../common/language-analysis';
 
-export function configOptions(text?: string): ts.CompilerOptions {
+export function configOptions(text?: string): TS.CompilerOptions {
     if (!text) return {};
     if (typeof text !== 'string' || text.length > 262144) throw new Error('Invalid project configuration.');
+    const ts: typeof TS = require('typescript');
     const parsed = ts.parseConfigFileTextToJson('tsconfig.json', text);
     if (parsed.error) throw new Error(ts.flattenDiagnosticMessageText(parsed.error.messageText, '\n'));
     const raw = parsed.config?.compilerOptions ?? {};
     // Resolve only within our virtual filesystem. Never execute plugins or read extends.
     const options = ts.convertCompilerOptionsFromJson(raw, '/workspace').options;
-    const selected: ts.CompilerOptions = {};
+    const selected: TS.CompilerOptions = {};
     for (const key of ['strict', 'noImplicitAny', 'strictNullChecks', 'noUnusedLocals', 'noUnusedParameters',
         'allowSyntheticDefaultImports', 'esModuleInterop', 'target', 'jsx', 'paths', 'baseUrl'] as const) {
         if (options[key] !== undefined) Object.assign(selected, { [key]: options[key] });
@@ -18,13 +19,14 @@ export function configOptions(text?: string): ts.CompilerOptions {
     return selected;
 }
 
-export function projectTool(request: LanguageRequest, result: LanguageResult, service: ts.LanguageService, file: string,
+export function projectTool(request: LanguageRequest, result: LanguageResult, service: TS.LanguageService, file: string,
     location: (file: string, offset: number) => LanguageLocation | undefined): LanguageResult {
+    const ts: typeof TS = require('typescript');
     const pos = request.offset ?? 0;
     const format = { indentSize: 4, tabSize: 4, convertTabsToSpaces: true,
         newLineCharacter: service.getProgram()?.getSourceFile(file)?.text.includes('\r\n') ? '\r\n' : '\n',
         insertSpaceAfterCommaDelimiter: true, insertSpaceBeforeAndAfterBinaryOperators: true };
-    const add = (name: string, span: ts.TextSpan, text: string) => {
+    const add = (name: string, span: TS.TextSpan, text: string) => {
         const start = location(name, span.start);
         const end = location(name, span.start + span.length);
         if (!start || !end) throw new Error('Edit outside project.');

@@ -31,6 +31,7 @@ try {
     if (Test-Path $destination) { throw 'Installation directory already exists' }
     $install = Start-Process -FilePath $installer -ArgumentList "/S /D=$destination" -Wait -PassThru
     if ($install.ExitCode -ne 0 -or !(Test-Path $exe -PathType Leaf)) { throw "Silent installation failed: $($install.ExitCode)" }
+    if (!(Test-Path (Join-Path $destination "resources/server-plugins/nexcode-language-host/pyright/dist/pyright-langserver.js"))) { throw "Missing bundled Pyright server" }
     $report.install = 'passed'
     node scripts/installed-smoke.mjs $exe
     if ($LASTEXITCODE -ne 0) { throw 'Installed application smoke failed' }

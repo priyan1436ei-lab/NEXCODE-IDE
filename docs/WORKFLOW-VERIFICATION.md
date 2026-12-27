@@ -35,3 +35,11 @@ Open NEXCODE Settings and expand Sync profile over HTTPS. Use a trusted HTTPS JS
 Capture and inspect your settings before Upload draft. On another machine use Download draft, review the preferences and choose Apply profile. Save local edits before downloading. Upload to an existing object requires a previously obtained version. If another client updates it, save the local draft separately, retrieve the new version and reconcile the changes. Only allowlisted presentation preferences and the profile name are portable.
 
 On Windows, start an installed WSL distribution. From the command palette select NEXCODE: Open WSL Workspace Folder. Enter its distribution name and a Linux directory such as /home/user/project. This opens a Windows file share. It does not install a remote execution agent. Validate saving, watching and Git on the intended Windows/WSL setup before using it for production work.
+
+## Language servers
+
+Open a trusted local project. In the command palette select **NEXCODE: Start Language Server**, choose Pyright and review the prompt. Python analysis runs locally using the bundled server. Open a Python document and use hover, F12 and Problems. Choose **NEXCODE: Stop Language Servers** before switching providers. Changes to workspace folders stop the clients.
+
+The other choices use separately installed native programs on PATH. Windows requires executable files, not command wrappers. Available integrations include clangd, rust-analyzer, gopls, jdtls, lua-language-server, zls, sourcekit-lsp, ruby-lsp, kotlin-language-server, csharp-ls and typescript-language-server. Install their SDKs separately. Avoid enabling multiple providers for the same language. Servers run with the local user's permissions. Only start trusted tools on trusted projects.
+
+The desktop build installs locked host dependencies and runs scripts/qualify-languages.mjs against the staged Pyright server. It verifies unsaved diagnostics, cross-file navigation, hover and diagnostic clearing. This protocol check is separate from the desktop startup test.

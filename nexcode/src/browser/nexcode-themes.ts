@@ -95,9 +95,18 @@ export const glassFields = [
     ] },
     { key: 'motion', label: 'Interface motion', options: [
         ['system', 'Follow system'], ['reduced', 'Reduced']
+    ] },
+    { key: 'agentFace', label: 'Agent typeface', options: [
+        ['system', 'System UI'], ['humanist', 'Segoe UI'], ['mono', 'Cascadia Mono'], ['serif', 'Georgia']
+    ] },
+    { key: 'agentSize', label: 'Agent text size', options: [
+        ['12', '12 px'], ['14', '14 px'], ['16', '16 px'], ['18', '18 px'], ['20', '20 px']
+    ] },
+    { key: 'agentSpacing', label: 'Agent line spacing', options: [
+        ['compact', 'Compact'], ['regular', 'Regular'], ['relaxed', 'Relaxed']
     ] }
 ] as const;
-export const defaultGlass = { accent: 'blue', material: 'frosted', motion: 'system' };
+export const defaultGlass = { accent: 'blue', material: 'frosted', motion: 'system', agentFace: 'system', agentSize: '14', agentSpacing: 'regular' };
 export function loadGlass(): typeof defaultGlass {
     const settings = { ...defaultGlass };
     try {
@@ -108,6 +117,7 @@ export function loadGlass(): typeof defaultGlass {
     } catch { /* An invalid or unavailable local store falls back to the defaults. */ }
     return settings;
 }
-export function applyGlass({ accent, material, motion }: typeof defaultGlass): void {
-    Object.assign(document.body.dataset, { nxAccent: accent, nxMaterial: material, nxMotion: motion });
+export function applyGlass({ accent, material, motion, agentFace, agentSize, agentSpacing }: typeof defaultGlass): void {
+    Object.assign(document.body.dataset, { nxAccent: accent, nxMaterial: material, nxMotion: motion,
+        nxAgentFace: agentFace, nxAgentSize: agentSize, nxAgentSpacing: agentSpacing });
 }

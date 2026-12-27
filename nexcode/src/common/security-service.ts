@@ -1,3 +1,4 @@
+import type { NetworkMode } from './managed-network';
 export const securityServicePath = '/services/nexcode/security';
 export const SecurityService = Symbol('SecurityService');
 
@@ -8,5 +9,6 @@ export interface SecretFinding {
 }
 
 export interface SecurityService {
+    managedNetworkMode(): Promise<NetworkMode>;
     scanSecrets(workspacePath: string): Promise<SecretFinding[]>;
 }

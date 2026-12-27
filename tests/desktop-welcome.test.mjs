@@ -250,10 +250,28 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
     await page.getByLabel('Glass material', { exact: true }).selectOption('solid');
     await page.getByLabel('Interface motion', { exact: true }).selectOption('reduced');
     await page.locator('body[data-nx-accent="mint"][data-nx-material="solid"][data-nx-motion="reduced"]').waitFor();
+    await page.getByLabel('Agent typeface', { exact: true }).selectOption('mono');
+    await page.getByLabel('Agent text size', { exact: true }).selectOption('16');
+    await page.locator('body[data-nx-agent-face="mono"][data-nx-agent-size="16"]').waitFor();
+    await page.getByLabel('Terminal cursor shape', { exact: true }).selectOption('underline');
+    await page.getByText('Terminal cursor shape saved.', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Reset Terminal cursor shape', exact: true }).click();
+    await page.getByText('Terminal cursor shape reset.', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Reset glass controls' }).click();
     assert.equal(await page.getByLabel('Glass accent', { exact: true }).inputValue(), 'blue');
     await mkdir('release-evidence/desktop', { recursive: true });
     await page.screenshot({ path: 'release-evidence/desktop/glass-settings.png' });
+    await page.keyboard.press('Control+Shift+P');
+    await runPaletteCommand(page, commandInput, 'Discover Extensions');
+    const catalog = page.locator('dialog.nx-discovery');
+    await catalog.getByLabel('Filter extensions').fill('rust-analyzer');
+    assert.equal(await catalog.locator('.nx-discovery-result:visible').count(), 1);
+    await catalog.getByLabel('Extension category').selectOption('Data');
+    assert.equal(await catalog.locator('.nx-discovery-result:visible').count(), 0);
+    await catalog.getByLabel('Filter extensions').fill('');
+    assert.ok(await catalog.locator('.nx-discovery-result:visible').count() > 0);
+    await page.screenshot({ path: 'release-evidence/desktop/extension-discovery.png' });
+    await catalog.getByRole('button', { name: 'Close', exact: true }).click();
     await page.getByRole('button', { name: 'Customize workspace toolbar' }).click();
     const toolbar = page.getByRole('dialog', { name: 'Workspace toolbar' });
     await toolbar.getByLabel('Toolbar density').selectOption('compact');
@@ -1790,6 +1808,20 @@ test('runs a command in the integrated terminal', { timeout: 90_000 }, async t =
 
     await terminalInput.pressSequentially('exit');
     await terminalInput.press('Enter');
+    await page.locator('.xterm').last().waitFor({ state: 'hidden', timeout: 15000 });
+    page.once('dialog', dialog => void dialog.accept());
+    await page.keyboard.press('Control+Shift+P');
+    await runPaletteCommand(page, page.locator('.quick-input-widget input'), 'New Command Prompt in Project');
+    const cmd = page.locator('.xterm-helper-textarea').last();
+    await cmd.focus();
+    await cmd.pressSequentially('echo PROJECT_OK>profile-check.txt');
+    await cmd.press('Enter');
+    const proof = path.join(workspaceDir, 'profile-check.txt');
+    await waitForPath(proof);
+    assert.equal((await readFile(proof, 'utf8')).trim(), 'PROJECT_OK');
+    await cmd.pressSequentially('exit');
+    await cmd.press('Enter');
+
 });
 
 test('cancels a pending Ollama plan request', { timeout: 90_000 }, async t => {

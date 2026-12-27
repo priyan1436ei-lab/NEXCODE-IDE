@@ -1,3 +1,4 @@
+import { readNetworkMode } from './managed-network';
 import { SecurityAuditTrail } from './security-audit';
 import { inject, injectable, optional } from '@theia/core/shared/inversify';
 import { readdir, readFile, stat } from 'node:fs/promises';
@@ -7,6 +8,10 @@ import { SecretFinding, SecurityService } from '../common/security-service';
 @injectable()
 export class SecurityServiceImpl implements SecurityService {
     constructor(@inject(SecurityAuditTrail) @optional() private readonly audit?: SecurityAuditTrail) {}
+
+    managedNetworkMode() {
+        return readNetworkMode();
+    }
 
     async scanSecrets(workspacePath: string): Promise<SecretFinding[]> {
         if (!isAbsolute(workspacePath)) {

@@ -1,3 +1,5 @@
+import { ExtensionDiscovery } from './extension-discovery';
+import { WorkspaceTerminal } from './workspace-terminal';
 import { Recovery } from './recovery';
 import { WorkspaceSession } from './workspace-session';
 // Register Monaco syntax definitions against the editor already provided by Theia.
@@ -82,8 +84,17 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
         const permissions = ctx.container.get(PermissionService);
         const server = ctx.container.get(WebSocketConnectionProvider).createProxy<PluginServer>(pluginServerJsonRpcPath);
         const install: PluginServer['install'] = async (entry, type, options) => {
+            const session = ctx.container.get(WorkspaceSession);
+            const epoch = session.epoch;
+            const verify = async () => {
+                const mode = await ctx.container.get<SecurityService>(SecurityService).managedNetworkMode();
+                if (mode !== 'unmanaged' || session.epoch !== epoch) throw new Error('Extension installation blocked by administrator policy or project change.');
+            };
+            await verify();
             await approveExtension(entry, key => permissions.get(key), msg =>
                 new ConfirmDialog({ title: 'Install extension', msg, ok: 'Install', cancel: 'Cancel' }).open());
+            await verify();
+            if (permissions.get('install') === 'deny' || permissions.get('network') === 'deny') throw new Error('Extension permission revoked.');
             return server.install(entry, type, options);
         };
         return new Proxy(server, {
@@ -91,6 +102,8 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
         });
     }).inSingletonScope();
     bind(WorkspaceSession).toSelf().inSingletonScope();
+    bind(CommandContribution).to(ExtensionDiscovery).inSingletonScope();
+    bind(CommandContribution).to(WorkspaceTerminal).inSingletonScope();
     bind(CommandContribution).to(Recovery).inSingletonScope();
     bind(EditorCheck).toSelf().inSingletonScope();
     bind(CommandContribution).toService(EditorCheck);

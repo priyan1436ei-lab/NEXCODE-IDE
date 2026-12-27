@@ -3,7 +3,14 @@ import { themeOptions } from './nexcode-themes';
 // permissions, providers, credentials or executable workspace configuration.
 type PreferenceValue = string | number | boolean;
 type Field = { label: string; fallback: PreferenceValue; min?: number; max?: number; choices?: readonly string[] };
+export const terminalFields: Record<string, Field> = {
+    'terminal.integrated.fontFamily': { label: 'Terminal font family', fallback: 'Cascadia Mono, Consolas, monospace' },
+    'terminal.integrated.fontSize': { label: 'Terminal font size', fallback: 14, min: 6, max: 48 },
+    'terminal.integrated.cursorBlinking': { label: 'Terminal cursor blinking', fallback: false },
+    'terminal.integrated.cursorStyle': { label: 'Terminal cursor shape', fallback: 'block', choices: ['block', 'line', 'underline'] }
+};
 export const profileFields: Record<string, Field> = {
+    ...terminalFields,
     'workbench.colorTheme': { label: 'Theme', fallback: 'nexcode-slate', choices: themeOptions.map(theme => theme.id) },
     'editor.fontSize': { label: 'Font size', fallback: 14, min: 10, max: 32 },
     'editor.fontFamily': { label: 'Font family', fallback: 'JetBrains Mono' },
@@ -41,7 +48,7 @@ function validateProfile(value: WorkbenchProfile): WorkbenchProfile {
         if (typeof entry !== typeof field.fallback
             || (typeof entry === 'number' && (!Number.isInteger(entry) || entry < field.min! || entry > field.max!))
             || (typeof entry === 'string' && (!entry.trim() || entry.length > 120 || unsafeText.test(entry)
-                || (key === 'editor.fontFamily' && /[;{}()<>\\/]/.test(entry))
+                || (key.endsWith('.fontFamily') && /[;{}()<>\\/]/.test(entry))
                 || (field.choices && !field.choices.includes(entry))))) {
             throw new Error('Unsupported or invalid preference: ' + key);
         }
@@ -79,6 +86,6 @@ export const workbenchPresets: WorkbenchProfile[] = [
     { schemaVersion: 1, name: 'Balanced', preferences: { ...defaults } },
     { schemaVersion: 1, name: 'Pearl', preferences: { ...defaults, 'workbench.colorTheme': 'nexcode-pearl', 'editor.minimap.enabled': false } },
     { schemaVersion: 1, name: 'Focus', preferences: { ...defaults, 'editor.minimap.enabled': false, 'editor.wordWrap': 'on', 'editor.fontSize': 16 } },
-    { schemaVersion: 1, name: 'Large text / contrast', preferences: { ...defaults, 'workbench.colorTheme': 'hc-theia', 'editor.fontSize': 21, 'editor.minimap.enabled': false } },
+    { schemaVersion: 1, name: 'Large text / contrast', preferences: { ...defaults, 'workbench.colorTheme': 'hc-theia', 'editor.fontSize': 21, 'terminal.integrated.fontSize': 19, 'editor.minimap.enabled': false } },
     { schemaVersion: 1, name: 'Compact review', preferences: { ...defaults, 'editor.fontSize': 12, 'editor.lineNumbers': 'relative', 'editor.renderWhitespace': 'all' } }
 ];

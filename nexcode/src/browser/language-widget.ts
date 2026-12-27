@@ -190,7 +190,7 @@ export class LanguageWidget extends BaseWidget {
         live.onchange = () => checks.setLive(live.checked);
         liveLabel.append(live, ' Live JS/TS diagnostics');
         const hint = document.createElement('small');
-        hint.textContent = 'Checks open files, including unsaved edits, after 650 ms of inactivity. Limited to 64 files and 1 MiB. Only compiler libraries and open sources are included. Switching folders turns live checks off.';
+        hint.textContent = 'Index up to 1,024 JS/TS sources (12 MiB) per active folder, including unsaved edits. Enables suggestions, F12, F2, formatting and import commands. Checks after 650 ms. Dependencies and generated folders are excluded. Switching folders turns checks off.';
         const actions = document.createElement('div');
         const show = document.createElement('button');
         show.textContent = 'Show Problems';

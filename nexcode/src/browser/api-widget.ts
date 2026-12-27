@@ -1,3 +1,4 @@
+import { KeyStoreService } from '@theia/core/lib/common/key-store';
 import { enforceNetworkMode } from '../common/managed-network';
 import { SecurityService } from '../common/security-service';
 import { WorkspaceSession } from './workspace-session';
@@ -27,6 +28,7 @@ export class ApiWidget extends BaseWidget {
     private activeRequest?: AbortController;
 
     constructor(
+        @inject(KeyStoreService) private readonly credentialStore: KeyStoreService,
         @inject(SecurityService) private readonly securityService: SecurityService,
         @inject(WorkspaceSession) private readonly session: WorkspaceSession,
         @inject(PermissionService) private readonly permissions: PermissionService,
@@ -142,14 +144,60 @@ export class ApiWidget extends BaseWidget {
 
         const notice = document.createElement('small');
         notice.textContent = 'In Ask mode, Send authorizes one local request. Remote destinations require confirmation.';
-        form.append(requestRow, headers, body, notice);
+        const vault = document.createElement('details');
+        const title = document.createElement('summary');
+        title.textContent = 'HTTPS bearer credentials';
+        const token = document.createElement('input');
+        token.type = 'password';
+        token.autocomplete = 'off';
+        token.setAttribute('aria-label', 'New bearer token');
+        token.placeholder = 'New bearer token';
+        const use = document.createElement('input');
+        use.type = 'checkbox';
+        const label = document.createElement('label');
+        label.append(use, ' Use saved token for one request');
+        const reset = () => { token.value = ''; use.checked = false; };
+        this.addEventListener(url, 'input', reset);
+        this.addEventListener(loadRequest, 'click', reset);
+        this.toDispose.push(this.permissions.onDidChange(() => {
+            reset();
+            if (this.permissions.get('network') === 'deny' || this.permissions.get('secret') === 'deny') this.activeRequest?.abort();
+        }));
+        vault.append(title, token);
+        for (const action of ['Save token', 'Delete token']) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'theia-button';
+            button.textContent = action;
+            button.onclick = async () => {
+                try {
+                    const address = new URL(url.value);
+                    const account = await this.credentialAccount(address);
+                    if (url.value !== address.href && new URL(url.value).href !== address.href) return;
+                    if (!window.confirm(action + ' for ' + address.origin + ' in this workspace?')) return;
+                    if (action === 'Save token') {
+                        if (!token.value.trim() || token.value.length > 2000) throw new Error();
+                        await this.credentialStore.setPassword('NEXCODE.API', account, token.value.trim());
+                        responseStatus.textContent = 'Saved with Theia credential service. Without an OS vault this lasts only for this session.';
+                    } else {
+                        responseStatus.textContent = await this.credentialStore.deletePassword('NEXCODE.API', account) ? 'Token removed.' : 'Token not found.';
+                    }
+                } catch { responseStatus.textContent = 'Check HTTPS URL, token, credential service and Secret access permission.'; }
+                finally { reset(); }
+            };
+            vault.append(button);
+        }
+        vault.append(label);
+        form.append(requestRow, vault, headers, body, notice);
         content.append(heading, form, collection, responseStatus, responseHeaders, responseBody);
         this.node.append(content);
 
         this.addEventListener(form, 'submit', event => {
             event.preventDefault();
+            const withToken = use.checked;
+            reset();
             void this.session.track('API request', () => this.sendRequest(method.value, url.value, headers.value, body.value,
-                responseStatus, responseHeaders, responseBody, send, cancel));
+                responseStatus, responseHeaders, responseBody, send, cancel, withToken));
         });
         this.addEventListener(cancel, 'click', () => this.activeRequest?.abort());
         this.addEventListener(refreshRequests, 'click', () => {
@@ -340,6 +388,14 @@ export class ApiWidget extends BaseWidget {
         }
     }
 
+    private async credentialAccount(address: URL): Promise<string> {
+        if (!this.session.key || address.protocol !== 'https:' || address.username || address.password) throw new Error('Use HTTPS without embedded credentials.');
+        const epoch = this.session.epoch;
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([this.session.key, address.origin])));
+        if (this.isDisposed || epoch !== this.session.epoch || this.permissions.get('secret') === 'deny') throw new Error('Secret access denied.');
+        return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+    }
+
     private async sendRequest(
         method: string,
         url: string,
@@ -349,7 +405,8 @@ export class ApiWidget extends BaseWidget {
         responseHeaders: HTMLElement,
         responseBody: HTMLElement,
         send: HTMLButtonElement,
-        cancel: HTMLButtonElement
+        cancel: HTMLButtonElement,
+        withToken: boolean
     ): Promise<void> {
         if (this.activeRequest) {
             return;
@@ -387,6 +444,18 @@ export class ApiWidget extends BaseWidget {
                 && !window.confirm('Send ' + method + ' to ' + parsedUrl.origin + ' including configured headers and body?')) {
                 responseStatus.textContent = 'Request cancelled.';
                 return;
+            }
+            if (withToken) {
+                if (Object.keys(headers).some(h => h.trim().toLowerCase() === 'authorization')) throw new Error('Remove the manual Authorization header.');
+                const account = await this.credentialAccount(parsedUrl);
+                if (!window.confirm('Send the saved bearer token to ' + parsedUrl.origin + '?')) {
+                    responseStatus.textContent = 'Cancelled.';
+                    return;
+                }
+                const value = await this.credentialStore.getPassword('NEXCODE.API', account);
+                controller.signal.throwIfAborted();
+                if (!value || this.isDisposed || this.permissions.get('secret') === 'deny') throw new Error('No authorized token available.');
+                headers.Authorization = 'Bearer ' + value;
             }
             const options: RequestInit = { method, headers, referrerPolicy: 'no-referrer', redirect: 'error', credentials: 'omit' };
             if (method !== 'GET' && body) {

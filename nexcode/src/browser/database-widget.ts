@@ -49,7 +49,27 @@ export class DatabaseWidget extends BaseWidget {
 
         const note = document.createElement('p');
         note.textContent = 'Before the first approved write, queries run against an empty in-memory database.';
-        content.append(heading, note, sql, run, status, table);
+        const schema = document.createElement('button');
+        const explain = document.createElement('button');
+        schema.textContent = 'Inspect schema';
+        explain.textContent = 'Explain SELECT';
+        schema.className = explain.className = 'theia-button';
+        const browse = document.createElement('button');
+        browse.className = 'theia-button';
+        browse.textContent = 'Browse tables';
+        browse.onclick = () => void this.executeSql("SELECT name FROM sqlite_schema WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY name", status, table, true);
+        this.toDispose.push(this.session.onDidSwitch(() => {
+            this.request++;
+            table.replaceChildren();
+            status.textContent = '';
+            sql.value = 'SELECT sqlite_version() AS sqlite_version;';
+        }));
+        schema.onclick = () => void this.executeSql("SELECT type, name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY name", status, table);
+        explain.onclick = () => {
+            if (!/^select\b/i.test(sql.value.trim())) { status.textContent = 'Enter a SELECT query first.'; return; }
+            void this.executeSql('EXPLAIN QUERY PLAN ' + sql.value, status, table);
+        };
+        content.append(heading, note, sql, run, browse, schema, explain, status, table);
         this.toDispose.push(this.permissions.onDidChange(() => {
             if (this.permissions.get('workspace-read') === 'deny') {
                 this.request++;
@@ -61,7 +81,7 @@ export class DatabaseWidget extends BaseWidget {
         this.addEventListener(run, 'click', () => void this.session.track('SQLite query', () => this.executeSql(sql.value, status, table)));
     }
 
-    private async executeSql(sql: string, status: HTMLElement, table: HTMLTableElement): Promise<void> {
+    private async executeSql(sql: string, status: HTMLElement, table: HTMLTableElement, browse = false): Promise<void> {
         const request = ++this.request;
         table.replaceChildren();
         status.textContent = 'Executing query...';
@@ -74,6 +94,10 @@ export class DatabaseWidget extends BaseWidget {
             }
             if (request !== this.request) return;
             if (this.permissions.get('workspace-read') === 'deny') throw new Error('Workspace read denied.');
+            if (this.permissions.get('workspace-read') === 'ask' && !window.confirm('Read the workspace SQLite database?')) {
+                status.textContent = 'Read cancelled.';
+                return;
+            }
             const databasePath = roots[0].resource.resolve('.nexcode/nexcode.sqlite').path.fsPath();
 
             const requiresApproval = !/^(?:SELECT|EXPLAIN|PRAGMA\s+table_info)\b/i.test(sql.trim());
@@ -99,6 +123,11 @@ export class DatabaseWidget extends BaseWidget {
                     th.textContent = column;
                     headRow.append(th);
                 }
+                if (browse) {
+                    const actions = document.createElement('th');
+                    actions.textContent = 'Inspect';
+                    headRow.append(actions);
+                }
                 head.append(headRow);
                 table.append(head);
                 const body = document.createElement('tbody');
@@ -108,6 +137,22 @@ export class DatabaseWidget extends BaseWidget {
                         const td = document.createElement('td');
                         td.textContent = value === null || value === undefined ? 'NULL' : String(value);
                         tr.append(td);
+                    }
+                    if (browse && typeof row[0] === 'string') {
+                        const cell = document.createElement('td');
+                        const name = '"' + row[0].replace(/"/g, '""') + '"';
+                        for (const [label, statement] of [
+                            ['First 100 rows', 'SELECT * FROM ' + name + ' LIMIT 100'],
+                            ['Columns', 'PRAGMA table_info(' + name + ')'],
+                            ['Count', 'SELECT COUNT(*) AS total FROM ' + name]
+                        ]) {
+                            const button = document.createElement('button');
+                            button.className = 'theia-button';
+                            button.textContent = label;
+                            button.onclick = () => void this.executeSql(statement, status, table);
+                            cell.append(button);
+                        }
+                        tr.append(cell);
                     }
                     body.append(tr);
                 }

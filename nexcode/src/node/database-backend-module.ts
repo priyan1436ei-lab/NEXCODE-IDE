@@ -1,4 +1,7 @@
 import { metricsPath, WorkbenchMetrics } from '../common/workbench-metrics';
+import { nativeAdapters } from './native-debug';
+import { DebugAdapterContribution } from '@theia/debug/lib/common/debug-model';
+import { pythonDebug } from './python-debug';
 import { SecurityAuditTrail } from './security-audit';
 import { securityAuditPath } from '../common/security-audit';
 import { ContainerModule } from '@theia/core/shared/inversify';
@@ -25,6 +28,8 @@ import { SearchInWorkspaceServer } from '@theia/search-in-workspace/lib/common/s
 import { NexcodeSearchServer } from './rust-search';
 
 export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
+    bind(DebugAdapterContribution).toConstantValue(pythonDebug);
+    for (const adapter of nativeAdapters) bind(DebugAdapterContribution).toConstantValue(adapter);
     rebind(SearchInWorkspaceServer).to(NexcodeSearchServer).inTransientScope();
     bind(ConnectionHandler).toDynamicValue(() => new RpcConnectionHandler<WorkbenchMetrics>(metricsPath, () => ({
         async sample() {

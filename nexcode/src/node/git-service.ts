@@ -8,8 +8,32 @@ const execFileAsync = promisify(execFile);
 
 @injectable()
 export class GitServiceImpl implements GitService {
+    // Only coalesce requests that have not yet started reading. A refresh after a
+    // write must never join an older snapshot, even for external filesystem edits.
+    private readonly active = new Map<string, Promise<void>>();
+    private readonly pending = new Map<string, Promise<GitResult>>();
+
     async inspect(workspacePath: string): Promise<GitResult> {
         const root = this.resolveWorkspace(workspacePath);
+        const pending = this.pending.get(root);
+        if (pending) return pending;
+        const previous = this.active.get(root) ?? Promise.resolve();
+        const next = previous.then(() => {
+            this.pending.delete(root);
+            return this.readSnapshot(root);
+        });
+        this.pending.set(root, next);
+        // Keep one trailing read per repository. A failed read cannot poison
+        // subsequent requests or clear the tail while another read is waiting.
+        const release = () => {
+            if (this.active.get(root) === tail) this.active.delete(root);
+        };
+        const tail = next.then(release, release);
+        this.active.set(root, tail);
+        return next;
+    }
+
+    private async readSnapshot(root: string): Promise<GitResult> {
         // Read HEAD alongside local refs. Keep the two independent reads bounded.
         const [refs, statusOutput] = await Promise.all([
             this.git(root, ['for-each-ref', '--format=%(HEAD)%(refname:short)', 'refs/heads/'], true),
@@ -97,7 +121,7 @@ export class GitServiceImpl implements GitService {
         }
         const root = this.resolveWorkspace(workspacePath);
         const gitPath = this.resolveGitPath(filePath);
-        const git = await this.inspect(root);
+        const git = await this.readSnapshot(root);
         if (!git.conflicts.some(conflict => conflict.path === gitPath)) {
             throw new Error('Choose a path currently reported as conflicted by Git.');
         }

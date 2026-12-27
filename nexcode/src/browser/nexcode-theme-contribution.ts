@@ -5,7 +5,7 @@ import { CommandRegistry, MessageService } from '@theia/core/lib/common';
 import { FrontendApplication, FrontendApplicationContribution } from '@theia/core/lib/browser';
 import { ThemeService } from '@theia/core/lib/browser/theming';
 import { MonacoThemingService } from '@theia/monaco/lib/browser/monaco-theming-service';
-import { applyGlass, loadGlass, nexcodeThemes } from './nexcode-themes';
+import { applyGlass, loadGlass, nexcodeThemes, glassStorageKey } from './nexcode-themes';
 
 @injectable()
 export class NexcodeThemeContribution implements FrontendApplicationContribution {
@@ -20,6 +20,7 @@ export class NexcodeThemeContribution implements FrontendApplicationContribution
             this.monaco.registerParsedTheme(theme);
         }
         applyGlass(loadGlass());
+        window.addEventListener('storage', e => { if (e.key === glassStorageKey) applyGlass(loadGlass()); });
         const sync = (): void => {
             const current = this.themes.getCurrentTheme().id;
             const glass = nexcodeThemes.find(t => t.id === current && t.id.startsWith('nexcode-glass-'));
@@ -70,6 +71,7 @@ export class NexcodeThemeContribution implements FrontendApplicationContribution
             return [id, button] as const;
         }));
         add('pulse', 'Project Pulse', () => this.commands.executeCommand('nexcode.pulse'));
+        add('play', 'Run or compile current file', () => this.commands.executeCommand('nexcode.tools.RunorCompileCurrentFile'));
         add('extensions', 'Browse extension catalog', () => this.commands.executeCommand('nexcode.discoverExtensions'));
         const customize = add('settings', 'Customize workspace toolbar');
         add('settings-gear', 'Toggle appearance settings', () => this.commands.executeCommand('nexcode:settings:toggle'));

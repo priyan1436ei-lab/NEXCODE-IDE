@@ -1,4 +1,6 @@
 import { ProjectPulse } from './project-pulse';
+import { ToolActions } from './tool-actions';
+import { ProjectTools } from './project-tools';
 import { ExtensionDiscovery } from './extension-discovery';
 import { WorkspaceTerminal } from './workspace-terminal';
 import { Recovery } from './recovery';
@@ -106,7 +108,9 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     bind(CommandContribution).to(ExtensionDiscovery).inSingletonScope();
     bind(CommandContribution).to(WorkspaceTerminal).inSingletonScope();
     bind(CommandContribution).to(ProjectPulse).inSingletonScope();
+    bind(CommandContribution).to(ToolActions).inSingletonScope();
     bind(CommandContribution).to(Recovery).inSingletonScope();
+    bind(ProjectTools).toSelf().inSingletonScope();
     bind(EditorCheck).toSelf().inSingletonScope();
     bind(CommandContribution).toService(EditorCheck);
     bind(SecurityAuditReader).toDynamicValue(ctx =>

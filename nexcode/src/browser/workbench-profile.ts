@@ -1,3 +1,4 @@
+import { editorControls } from './editor-controls';
 import { themeOptions } from './nexcode-themes';
 // Portable, allowlisted presentation settings only. No commands, extensions,
 // permissions, providers, credentials or executable workspace configuration.
@@ -23,6 +24,14 @@ export const profileFields: Record<string, Field> = {
     'editor.renderWhitespace': { label: 'Whitespace markers', fallback: 'selection', choices: ['none', 'boundary', 'selection', 'trailing', 'all'] },
     'editor.cursorStyle': { label: 'Cursor style', fallback: 'line', choices: ['line', 'block', 'underline', 'line-thin', 'block-outline', 'underline-thin'] }
 };
+// Keep existing complete presets scoped to their original keys. Only explicit
+// edits or captures include the additional editor behavior controls.
+export const portableFields: Record<string, Field> = {
+    ...profileFields,
+    ...Object.fromEntries(editorControls.map(({ key, label, fallback, choices }) => [
+        key, { label, fallback, choices: choices?.map(([value]) => value) }
+    ]))
+};
 export interface WorkbenchProfile {
     schemaVersion: 1;
     name: string;
@@ -43,8 +52,8 @@ function validateProfile(value: WorkbenchProfile): WorkbenchProfile {
     const preferences: Record<string, PreferenceValue> = {};
     for (const [key, entry] of Object.entries(value.preferences)) {
         // Never echo arbitrary keys or values from pasted data into status messages.
-        if (!owns(profileFields, key)) { throw new Error('Unsupported or invalid preference.'); }
-        const field = profileFields[key];
+        if (!owns(portableFields, key)) { throw new Error('Unsupported or invalid preference.'); }
+        const field = portableFields[key];
         if (typeof entry !== typeof field.fallback
             || (typeof entry === 'number' && (!Number.isInteger(entry) || entry < field.min! || entry > field.max!))
             || (typeof entry === 'string' && (!entry.trim() || entry.length > 120 || unsafeText.test(entry)
@@ -88,4 +97,31 @@ export const workbenchPresets: WorkbenchProfile[] = [
     { schemaVersion: 1, name: 'Focus', preferences: { ...defaults, 'editor.minimap.enabled': false, 'editor.wordWrap': 'on', 'editor.fontSize': 16 } },
     { schemaVersion: 1, name: 'Large text / contrast', preferences: { ...defaults, 'workbench.colorTheme': 'hc-theia', 'editor.fontSize': 21, 'terminal.integrated.fontSize': 19, 'editor.minimap.enabled': false } },
     { schemaVersion: 1, name: 'Compact review', preferences: { ...defaults, 'editor.fontSize': 12, 'editor.lineNumbers': 'relative', 'editor.renderWhitespace': 'all' } }
+];
+
+// Both presets touch the same rendering options. They leave theme, fonts,
+// indentation, input behavior and all trust decisions alone.
+export const renderingPresets: WorkbenchProfile[] = [
+    { schemaVersion: 1, name: 'Large project', preferences: {
+        'editor.minimap.enabled': false,
+        'editor.wordWrap': 'off',
+        'editor.renderWhitespace': 'none',
+        'editor.cursorBlinking': 'solid',
+        'editor.stickyScroll.enabled': false,
+        'editor.smoothScrolling': false,
+        'editor.selectionHighlight': false,
+        'editor.bracketPairColorization.enabled': false,
+        'terminal.integrated.cursorBlinking': false
+    } },
+    { schemaVersion: 1, name: 'Visual navigation', preferences: {
+        'editor.minimap.enabled': true,
+        'editor.wordWrap': 'bounded',
+        'editor.renderWhitespace': 'selection',
+        'editor.cursorBlinking': 'blink',
+        'editor.stickyScroll.enabled': true,
+        'editor.smoothScrolling': true,
+        'editor.selectionHighlight': true,
+        'editor.bracketPairColorization.enabled': true,
+        'terminal.integrated.cursorBlinking': true
+    } }
 ];

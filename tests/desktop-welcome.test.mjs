@@ -305,6 +305,13 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
     await page.getByLabel('Editor font family', { exact: true }).fill('JetBrains Mono');
     await page.getByLabel('Editor font family', { exact: true }).press('Enter');
     await page.getByText('Keyboard shortcuts', { exact: true }).waitFor({ timeout: 30_000 });
+    await page.getByLabel('Workbench preset', { exact: true }).selectOption('Large project');
+    await page.getByRole('button', { name: 'Load preset', exact: true }).click();
+    assert.equal(await page.getByLabel('Profile Minimap', { exact: true }).isChecked(), false);
+    assert.equal(await page.getByLabel('Profile Cursor blinking', { exact: true }).inputValue(), 'solid');
+    page.once('dialog', dialog => void dialog.accept());
+    await page.getByRole('button', { name: 'Apply profile', exact: true }).click();
+    await page.getByText('Applied profile: Large project. Workspace overrides may take precedence.', { exact: true }).waitFor();
     await page.getByLabel('Workbench preset', { exact: true }).selectOption('Focus');
     await page.getByRole('button', { name: 'Load preset', exact: true }).click();
     assert.equal(await page.getByLabel('Profile Font size', { exact: true }).inputValue(), '16');
@@ -1246,7 +1253,7 @@ test('shows requirement status from matching workspace evidence', { timeout: 90_
     await page.getByText('2D Requirement, Evidence & Source Topology', { exact: true }).waitFor({ timeout: 30_000 });
     await page.getByText(/Coverage: analyzed \d+ files from \d+ declared files/)
         .waitFor({ timeout: 30_000 });
-    await page.getByText('src/attendance-register.js', { exact: true }).waitFor({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Open src/attendance-register.js', exact: true }).getByText('src/attendance-register.js', { exact: true }).waitFor({ timeout: 30_000 });
     await page.locator('.nexcode-architecture-edge-import').first().waitFor({ timeout: 30_000 });
 
     await page.getByText('View', { exact: true }).click();
@@ -1573,6 +1580,14 @@ test('shows Git branch and commits changes through the workbench', { timeout: 90
     await page.getByRole('button', { name: 'Commit Staged', exact: true }).click();
     await page.getByText('Commit completed.', { exact: true }).waitFor({ timeout: 30_000 });
     assert.match(execFileSync('git', ['status', '--porcelain'], { cwd: workspaceDir, encoding: 'utf8' }), /^\?\? untouched\.txt$/m);
+    await Promise.all(Array.from({ length: 104 }, (_, i) =>
+        writeFile(path.join(workspaceDir, 'page-' + i + '.txt'), 'new file')));
+    await page.getByText('1–100 of 105 paths', { exact: true }).waitFor({ timeout: 30000 });
+    await page.getByRole('button', { name: 'Next paths', exact: true }).click();
+    await page.getByText('101–105 of 105 paths', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Review untracked diff for untouched.txt' }).waitFor();
+    await page.getByRole('button', { name: 'Previous paths', exact: true }).click();
+    await page.getByText('1–100 of 105 paths', { exact: true }).waitFor();
 });
 
 test('shows merge conflicts and opens a conflicted file for manual resolution', { timeout: 90_000 }, async t => {
@@ -1669,8 +1684,8 @@ test('analyzes saved cross-file TypeScript sources through the Languages view', 
     await page.getByRole('button', {name:'Clear traces',exact:true}).click();
     assert.equal(await page.locator('.nx-trace-results button').count(),0);
     await page.getByLabel('Live JS/TS diagnostics').check();
-    // Only main.ts is open, so its local import should surface as TS2307.
-    const issue = page.locator('.nx-live-locations button').filter({ hasText: 'TS2307' }).first();
+    // The unopened dependency must resolve and report the argument type mismatch.
+    const issue = page.locator('.nx-live-locations button').filter({ hasText: 'TS2345' }).first();
     await issue.waitFor({ timeout: 30000 });
     await issue.click();
     await page.locator('[data-mode-id="typescript"]').first().waitFor();

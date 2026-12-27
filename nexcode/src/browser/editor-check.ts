@@ -1,10 +1,11 @@
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { CommandContribution, CommandRegistry, MessageService, DisposableCollection, Emitter } from '@theia/core/lib/common';
 import { EditorManager } from '@theia/editor/lib/browser/editor-manager';
-import { EditorWidget } from '@theia/editor/lib/browser/editor-widget';
+import URI from '@theia/core/lib/common/uri';
+import { ProjectTools } from './project-tools';
 import { ProblemManager } from '@theia/markers/lib/browser/problem/problem-manager';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
-import { LanguageAnalysis, LanguageResult, safeSourcePath, MAX_LANGUAGE_BYTES, MAX_LANGUAGE_FILES } from '../common/language-analysis';
+import { LanguageResult, safeSourcePath } from '../common/language-analysis';
 import { PermissionService } from './permission-service';
 import { WorkspaceSession } from './workspace-session';
 
@@ -15,7 +16,7 @@ export class EditorCheck implements CommandContribution {
     private sequence = 0;
     private timer?: number;
     private subscriptions = new DisposableCollection();
-    private sources = new Map<string, EditorWidget>();
+    private sources = new Map<string, URI>();
     private readonly update = new Emitter<void>();
     readonly onChange = this.update.event;
     live = false;
@@ -26,18 +27,26 @@ export class EditorCheck implements CommandContribution {
         @inject(EditorManager) private readonly editors: EditorManager,
         @inject(WorkspaceService) private readonly workspace: WorkspaceService,
         @inject(ProblemManager) private readonly problems: ProblemManager,
-        @inject(LanguageAnalysis) private readonly analysis: LanguageAnalysis,
+        @inject(ProjectTools) private readonly tools: ProjectTools,
         @inject(MessageService) private readonly messages: MessageService,
         @inject(PermissionService) private readonly permissions: PermissionService,
         @inject(WorkspaceSession) session: WorkspaceSession
     ) {
         session.onDidSwitch(() => this.setLive(false));
+        session.onDidChangeFiles(() => { if (this.live) this.schedule(); else this.clear(); });
+        this.permissions.onDidChange(() => {
+            if (this.permissions.get('workspace-read') !== 'allow') this.setLive(false);
+        });
         this.editors.onCreated(view => {
             if (this.live && safeSourcePath(view.editor.uri.path.base)) this.schedule();
         });
     }
 
     registerCommands(commands: CommandRegistry): void {
+        this.tools.register(commands, () => this.live);
+        commands.registerCommand({ id: 'nexcode.live', label: 'NEXCODE: Toggle JS/TS Project Intelligence' }, {
+            execute: () => this.setLive(!this.live)
+        });
         commands.registerCommand({ id: 'nexcode.checkOpenEditors', label: 'NEXCODE: Check Open JS/TS Editors' }, {
             execute: () => this.check(false)
         });
@@ -48,7 +57,7 @@ export class EditorCheck implements CommandContribution {
         window.clearTimeout(this.timer);
         this.subscriptions.dispose();
         this.subscriptions = new DisposableCollection();
-        for (const view of this.sources.values()) this.problems.setMarkers(view.editor.uri, owner, []);
+        for (const view of this.sources.values()) this.problems.setMarkers(view, owner, []);
         this.sources.clear();
         this.diagnostics = [];
     }
@@ -88,12 +97,12 @@ export class EditorCheck implements CommandContribution {
     async navigate(index: number): Promise<void> {
         const point = this.diagnostics[index];
         const view = point && this.sources.get(point.path);
-        if (!view || view.isDisposed) return;
+        if (!view) return;
         const permission = this.permissions.get('workspace-read');
         if (permission === 'deny' || (permission === 'ask' && !window.confirm('Navigate to this open source location?'))) return;
         const start = { line: point.line - 1, character: point.column - 1 };
         try {
-            await this.editors.open(view.editor.uri, { mode: 'activate', selection: { start, end: start } });
+            await this.editors.open(view, { mode: 'activate', selection: { start, end: start } });
         } catch (error) { void this.messages.error(String(error)); }
     }
 
@@ -110,7 +119,7 @@ export class EditorCheck implements CommandContribution {
             if (!automatic) void this.messages.warn(this.status);
             return;
         }
-        if (permission === 'ask' && !window.confirm('Analyze open JS/TS buffers locally, including unsaved text?')) return;
+        if (permission === 'ask' && !window.confirm('Index workspace JS/TS sources and analyze unsaved text locally?')) return;
         this.clear();
         const token = this.sequence;
         this.report('Checking open editors…');
@@ -119,42 +128,41 @@ export class EditorCheck implements CommandContribution {
             const roots = await this.workspace.roots;
             if (token !== this.sequence) return;
             if (permission !== this.permissions.get('workspace-read')) { this.setLive(false); return; }
-            if (roots.length !== 1 || roots[0].isSymbolicLink) throw new Error('Open a single non-linked project folder.');
+            const entries = new Map<string, { root: URI; entry: string }>();
             for (const widget of this.editors.all) {
                 if (widget.isDisposed) continue;
-                const path = roots[0].resource.relative(widget.editor.uri)?.toString();
-                if (path && safeSourcePath(path)) this.sources.set(path, widget);
+                const root = this.workspace.getWorkspaceRootUri(widget.editor.uri);
+                const entry = root?.relative(widget.editor.uri)?.toString();
+                if (!root || !entry || !safeSourcePath(entry)) continue;
+                entries.set(root.toString(), { root, entry });
+                this.subscriptions.push(widget.editor.onDocumentContentChanged(changed));
+                widget.disposed.connect(changed);
+                this.subscriptions.push({ dispose: () => widget.disposed.disconnect(changed) });
             }
-            for (const view of this.sources.values()) {
-                this.subscriptions.push(view.editor.onDocumentContentChanged(changed));
-                view.disposed.connect(changed);
-                this.subscriptions.push({ dispose: () => { view.disposed.disconnect(changed); } });
-            }
-            if (!this.sources.size || this.sources.size > MAX_LANGUAGE_FILES) throw new Error('Open 1–64 JavaScript or TypeScript files in this folder.');
-            let bytes = 0;
-            const encoder = new TextEncoder();
-            const files = Array.from(this.sources, ([path, view]) => {
-                const text = (view.editor.document as { getText?: () => string }).getText?.();
-                if (text === undefined) throw new Error('An open editor does not support text snapshots.');
-                if (text.length > MAX_LANGUAGE_BYTES - bytes || (bytes += encoder.encode(text).length) > MAX_LANGUAGE_BYTES) {
-                    throw new Error('Open source buffers exceed 1 MiB.');
+            if (!entries.size) throw new Error('Open a JS/TS file in a workspace folder.');
+            let count = 0;
+            let limited = false;
+            const diagnostics: LanguageResult['diagnostics'] = [];
+            for (const { root, entry } of entries.values()) {
+                const { result, all } = await this.tools.run(root, { entry }, permission === 'ask');
+                if (token !== this.sequence || permission !== this.permissions.get('workspace-read')) return;
+                count += all.size;
+                limited ||= result.truncated;
+                for (const d of result.diagnostics) {
+                    const path = roots.length > 1 ? (roots.findIndex(r => r.resource.isEqual(root)) + 1) + '/' + d.path : d.path;
+                    this.sources.set(path, root.resolve(d.path));
+                    diagnostics.push({ ...d, path });
                 }
-                return { path, text };
-            });
-            const result = await this.analysis.analyze({ files, entry: files[0].path });
-            if (token !== this.sequence) return;
-            if (permission !== this.permissions.get('workspace-read')) { this.setLive(false); return; }
-            this.diagnostics = result.diagnostics;
-            for (const [path, view] of this.sources) {
-                this.problems.setMarkers(view.editor.uri, owner, result.diagnostics.filter(d => d.path === path).map(d => {
+            }
+            this.diagnostics = diagnostics;
+            for (const [path, uri] of this.sources) {
+                this.problems.setMarkers(uri, owner, diagnostics.filter(d => d.path === path).map(d => {
                     const start = { line: d.line - 1, character: d.column - 1 };
-                    const end = view.editor.document.toValidPosition({ ...start, character: start.character + 1 });
-                    return { range: { start, end }, severity: d.category === 'Error' ? 1 : 2,
+                    return { range: { start, end: { ...start, character: start.character + 1 } }, severity: d.category === 'Error' ? 1 : 2,
                         code: d.code, source: 'NEXCODE TS', message: d.message };
                 }));
             }
-            this.report(files.length + ' open sources checked. ' + result.diagnostics.length +
-                ' diagnostics in Problems.' + (result.truncated ? ' Results limited.' : ''));
+            this.report(count + ' project sources checked. ' + diagnostics.length + ' diagnostics in Problems.' + (limited ? ' Results limited.' : ''));
             if (!automatic) void this.messages.info(this.status);
         } catch (error) {
             if (token !== this.sequence) return;

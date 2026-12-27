@@ -11,6 +11,10 @@ export interface LanguageRequest {
     files: SourceSnapshot[];
     entry: string;
     offset?: number;
+    project?: boolean;
+    config?: string;
+    action?: 'completion' | 'hover' | 'definition' | 'references' | 'rename' | 'format' | 'imports' | 'fix';
+    newName?: string;
 }
 export interface LanguageLocation {
     path: string;
@@ -25,6 +29,7 @@ export interface LanguageResult {
     hover?: string;
     completions: string[];
     truncated: boolean;
+    edits?: (LanguageLocation & { endLine: number; endColumn: number; text: string })[];
 }
 export interface LanguageAnalysis {
     analyze(request: LanguageRequest): Promise<LanguageResult>;

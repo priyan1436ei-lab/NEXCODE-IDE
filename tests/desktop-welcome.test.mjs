@@ -1164,9 +1164,36 @@ test('shows requirement status from matching workspace evidence', { timeout: 90_
     await page.getByText(/Passed • test\/attendance.test.js#registers-a-student/)
         .waitFor({ timeout: 30_000 });
     const filterTests = page.getByLabel('Filter declared tests');
-    await filterTests.fill('registers-a-student');
-    assert.equal(await page.locator('.nx-tests li:visible').count(), 1);
-    await filterTests.fill('');
+    // Emulate exact CSS viewports even when the Windows runner has a smaller desktop.
+    const metrics = await page.context().newCDPSession(page);
+    const outcome = page.getByLabel('Test outcome', { exact: true });
+    const results = page.locator('.nx-tests li:visible');
+    await mkdir('release-evidence/desktop', { recursive: true });
+    try {
+        for (const [width, height] of [[1024, 768], [1280, 850], [1920, 1080]]) {
+            await metrics.send('Emulation.setDeviceMetricsOverride', {
+                width, height, deviceScaleFactor: 1, mobile: false
+            });
+            await page.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h,
+                [width, height], { timeout: 5000 });
+            await filterTests.click();
+            await filterTests.fill('registers-a-student');
+            assert.equal(await results.count(), 1);
+            await outcome.click({ trial: true });
+            await outcome.selectOption('failed');
+            assert.equal(await results.count(), 0);
+            await outcome.selectOption('passed');
+            assert.equal(await results.count(), 1);
+            await results.getByRole('button').click({ trial: true });
+            await page.screenshot({ path: `release-evidence/desktop/test-explorer-${width}x${height}.png` });
+            await outcome.selectOption('all');
+            await filterTests.fill('');
+            assert.equal(await results.count(), expectedEvidence.tests.length);
+        }
+    } finally {
+        await metrics.send('Emulation.clearDeviceMetricsOverride');
+        await metrics.detach();
+    }
     await page.getByRole('button', { name: 'Run declared tests for Attendance fixture' }).click();
     await page.getByText('Blocked: test execution requires a trusted workspace.', { exact: true }).waitFor({ timeout: 30_000 });
     assert.equal(JSON.parse(await readFile(path.join(workspaceDir, '.nexcode', 'evidence.json'), 'utf8')).finishedAt, expectedEvidence.finishedAt);
@@ -1349,8 +1376,29 @@ test('opens, edits, and saves a file with external network access blocked', { ti
     await recovery.getByLabel('Recovered text').waitFor({ timeout: 15000 });
     assert.equal(await recovery.getByLabel('Recovered text').inputValue(), 'Saved from NEXCODE');
     assert.equal(await readFile(filePath, 'utf8'), 'Initial text\n');
+    await recovery.getByLabel('Recovery passphrase').fill('auto desktop fixture');
+    await recovery.getByText('Enable auto', { exact: true }).click();
+    await recovery.getByText(/Automatic recovery enabled/).waitFor({ timeout: 15000 });
     await recovery.getByText('Close', { exact: true }).click();
     await editor.click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type(' unsaved');
+    await page.waitForTimeout(3000);
+    await page.keyboard.press('Control+Shift+P');
+    await runPaletteCommand(page, page.locator('.quick-input-widget input'), 'Encrypted Draft Recovery');
+    await recovery.getByText('Stop auto', { exact: true }).click();
+    await recovery.getByLabel('Recovery passphrase').fill('auto desktop fixture');
+    await recovery.getByText('Recover auto', { exact: true }).click();
+    await recovery.getByLabel('Recovered text').waitFor({ timeout: 15000 });
+    assert.equal(await recovery.getByLabel('Recovered text').inputValue(), 'Saved from NEXCODE unsaved');
+    await recovery.getByLabel('Recovery passphrase').fill('desktop fixture only');
+    await recovery.getByText('Recover', { exact: true }).click();
+    await recovery.getByLabel('Recovered text').waitFor({ timeout: 15000 });
+    assert.equal(await recovery.getByLabel('Recovered text').inputValue(), 'Saved from NEXCODE');
+    await recovery.getByText('Close', { exact: true }).click();
+    await editor.click();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.type('Saved from NEXCODE');
     await page.keyboard.press('Control+S');
 
     let savedText = '';

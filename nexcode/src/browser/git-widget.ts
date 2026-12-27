@@ -3,17 +3,15 @@ import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget, open, OpenerService } from '@theia/core/lib/browser';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
 import { PermissionService } from './permission-service';
-import { GitService, gitServicePath } from '../common/git-service';
+import { GitService } from '../common/git-service';
 import { CheckpointService } from '../common/checkpoint-service';
-import { RemoteConnectionProvider, ServiceConnectionProvider } from '@theia/core/lib/browser/messaging/service-connection-provider';
 
 @injectable()
 export class GitWidget extends BaseWidget {
     static readonly ID = 'nexcode.git';
-    private readonly git: GitService;
 
     constructor(
-        @inject(RemoteConnectionProvider) provider: ServiceConnectionProvider,
+        @inject(GitService) private readonly git: GitService,
         @inject(WorkspaceSession) session: WorkspaceSession,
         @inject(WorkspaceService) private readonly workspaceService: WorkspaceService,
         @inject(OpenerService) private readonly openerService: OpenerService,
@@ -21,7 +19,6 @@ export class GitWidget extends BaseWidget {
         @inject(CheckpointService) private readonly checkpoints: CheckpointService
     ) {
         super();
-        this.git = provider.createProxy<GitService>(gitServicePath);
         this.id = GitWidget.ID;
         this.title.label = 'Git';
         this.title.caption = 'Status, diff, log and local commits';

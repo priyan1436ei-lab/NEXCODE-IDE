@@ -781,6 +781,8 @@ test('generates and approves an agent plan before test execution', { timeout: 90
     await page.getByText('View', { exact: true }).click();
     await page.getByRole('menuitem', { name: 'Agent', exact: true }).click();
     await page.getByRole('heading', { name: 'Agent Studio' }).waitFor({ timeout: 30_000 });
+    await mkdir('release-evidence/desktop', { recursive: true });
+    await page.screenshot({ path: 'release-evidence/desktop/agent-studio.png' });
     await page.getByLabel('Agent role', { exact: true }).selectOption('testing');
     await page.getByLabel('Agent endpoint').fill(`http://127.0.0.1:${address.port}`);
     assert.equal(await page.getByLabel('Agent model', { exact: true }).inputValue(), '');

@@ -336,3 +336,30 @@ body[data-nx-glass][data-nx-material="solid"] { --nx-weight: 100%; --nx-frost: n
     padding: 7px 10px; border: 1px solid var(--theia-widget-border); border-radius: 8px; font: inherit;
 }
 .nx-toolbar-options button.theia-button { background: var(--theia-button-background); color: var(--theia-button-foreground); }
+
+/* A compact tool dock, with no layout or blur changes to the editor surface. */
+[data-nx-glass] #nexcode-workspace-bar .nx-pinned-tools {
+    border-radius: 999px;
+    background: var(--nx-glint), var(--theia-editor-background);
+    box-shadow: inset 0 0 0 1px var(--nx-rim), 0 2px 6px #0001;
+    padding-inline: 5px;
+}
+[data-nx-glass] #nexcode-workspace-bar button { border-radius: 999px; }
+[data-nx-glass] #nexcode-workspace-bar button[aria-label="Browse extension catalog"] {
+    background: var(--nx-tint);
+    color: var(--nx-accent);
+    border-color: var(--nx-rim);
+}
+[data-nx-glass] .theia-app-sidebar-container .lm-TabBar-tab.lm-mod-current {
+    box-shadow: inset 0 0 0 1px var(--nx-rim), inset 0 2px 0 var(--nx-tint);
+    color: var(--nx-accent);
+}
+[data-nx-glass] dialog.nx-discovery::backdrop { background: #070d184d; }
+[data-nx-glass] .nx-discovery :is(button,input,select) {
+    border-radius: 9px;
+    min-height: 28px;
+    margin: 0;
+    min-width: 0;
+}
+[data-nx-glass] .nx-discovery-result:hover { background: var(--nx-tint); }
+[data-nx-glass] .nx-discovery-result { border-radius: 9px; }

@@ -69,6 +69,7 @@ export class NexcodeThemeContribution implements FrontendApplicationContribution
             group.append(button);
             return [id, button] as const;
         }));
+        add('extensions', 'Browse extension catalog', () => this.commands.executeCommand('nexcode.discoverExtensions'));
         const customize = add('settings', 'Customize workspace toolbar');
         add('settings-gear', 'Toggle appearance settings', () => this.commands.executeCommand('nexcode:settings:toggle'));
         configureToolbar(bar.node, customize, buttons, () => app.shell.fit());

@@ -201,3 +201,21 @@
 .nx-tests .nexcode-requirement-reference { color: inherit; overflow-wrap: anywhere; max-width: 100%; }
 .nx-tests .nexcode-requirement-reference:focus-visible { outline: 1px solid var(--theia-focusBorder); }
 .nx-tests .nexcode-requirements-outcome-stale { color: var(--theia-editorWarning-foreground); }
+
+.nexcode-requirements-widget { container-type: inline-size; }
+@container (max-width: 275px) {
+    .nexcode-requirements-project-header,
+    .nexcode-requirements-header {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+    }
+    .nexcode-requirements-project-header .theia-button,
+    .nexcode-requirements-header .theia-button {
+        margin: 0;
+        white-space: normal;
+        height: auto;
+        padding: 6px;
+    }
+    .nexcode-requirements-run-summary { overflow-wrap: anywhere; }
+}

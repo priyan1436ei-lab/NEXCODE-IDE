@@ -59,6 +59,7 @@ export class RequirementsWidget extends BaseWidget {
     static readonly ID = 'nexcode.requirements';
     private readonly content = document.createElement('div');
     private refreshRequest = 0;
+    private readonly filters = new Map<string, { query: string; outcome: string }>();
     private readonly testRunStatuses = new Map<string, string>();
     private readonly runningTestRoots = new Map<string, string>();
 
@@ -101,12 +102,18 @@ export class RequirementsWidget extends BaseWidget {
         this.toDispose.push(this.session.onDidSwitch(() => {
             this.content.replaceChildren();
             this.testRunStatuses.clear();
+            this.filters.clear();
+            for (const id of this.runningTestRoots.values()) void this.testExecution.cancelRun(id).catch(() => undefined);
             this.runningTestRoots.clear();
             void this.refresh();
         }));
         this.toDispose.push(this.permissions.onDidChange(() => {
             if (this.permissions.get('workspace-read') === 'deny') {
                 this.testRunStatuses.clear();
+                this.filters.clear();
+            }
+            if (this.permissions.get('workspace-read') === 'deny' || this.permissions.get('workspace-edit') === 'deny'
+                || this.permissions.get('shell') === 'deny') {
                 for (const id of this.runningTestRoots.values()) {
                     void this.testExecution.cancelRun(id).catch(() => undefined);
                 }
@@ -244,6 +251,7 @@ export class RequirementsWidget extends BaseWidget {
             return;
         }
         if (this.isDisposed || this.session.epoch !== epoch || this.permissions.get('workspace-read') === 'deny') return;
+        if (this.runningTestRoots.has(projectKey)) return;
         const selectors = new Set(project.manifest.requirements.flatMap(requirement => requirement.tests));
         if (selectors.size === 0) {
             updateStatus('No declared Node test selectors are available.');
@@ -274,6 +282,16 @@ export class RequirementsWidget extends BaseWidget {
             }
             if (this.permissions.get('workspace-read') === 'deny' || this.permissions.get('workspace-edit') === 'deny'
                 || this.permissions.get('shell') === 'deny') throw new Error('Test permission was revoked.');
+            const check = (): void => {
+                if (epoch !== this.session.epoch || this.isDisposed || this.runningTestRoots.get(projectKey) !== runId
+                    || this.permissions.get('workspace-read') === 'deny'
+                    || this.permissions.get('shell') !== shellPermission || this.permissions.get('workspace-edit') !== editPermission) {
+                    throw new Error('Workspace or permissions changed. Review the test run again.');
+                }
+            };
+            const manifest = await readWorkspaceFile(this.fileService, project.root, '.nexcode/requirements.json', check);
+            if (await sha256(manifest) !== project.manifestSha256) throw new Error('Test manifest changed. Refresh and review it.');
+            check();
             updateStatus('Executing declared tests...');
             const result = await this.session.track('Running tests', () => this.testExecution.runDeclaredTests(projectKey, runId));
             updateStatus(`Test run finished: ${result.passed} passed, ${result.failed} failed. Evidence saved to .nexcode/evidence.json.`);
@@ -295,6 +313,9 @@ export class RequirementsWidget extends BaseWidget {
     }
 
     private renderProjects(projects: RootRequirements[]): void {
+        const focused = document.activeElement;
+        const restore = focused instanceof HTMLInputElement && this.content.contains(focused) && focused.type === 'search'
+            ? { root: focused.dataset.projectRoot, start: focused.selectionStart, end: focused.selectionEnd } : undefined;
         this.content.replaceChildren();
         const requirements = projects.flatMap(project => project.manifest.requirements.map(requirement => ({
             project,
@@ -385,17 +406,9 @@ export class RequirementsWidget extends BaseWidget {
                 runSummary.textContent = `${project.evidence.runner} • exit ${project.evidence.exitCode} • ${project.evidence.finishedAt}`;
                 evidence.append(runSummary);
 
-                const outcomeList = document.createElement('ul');
-                outcomeList.className = 'nexcode-requirements-outcomes';
-                for (const result of project.evidence.tests) {
-                    const outcome = document.createElement('li');
-                    outcome.className = `nexcode-requirements-outcome nexcode-requirements-outcome-${result.outcome}`;
-                    outcome.textContent = `${result.outcome === 'passed' ? 'Passed' : 'Failed'} • ${result.selector} • ${result.durationMs} ms`;
-                    outcomeList.append(outcome);
-                }
-                evidence.append(outcomeList);
                 section.append(evidence);
             }
+            section.append(this.testExplorer(project));
 
             const history = document.createElement('details');
             history.className = 'nexcode-requirements-evidence';
@@ -502,6 +515,82 @@ export class RequirementsWidget extends BaseWidget {
 
             this.content.append(section);
         }
+        if (restore) this.content.querySelectorAll<HTMLInputElement>('.nx-test-tools input').forEach(input => {
+            if (input.dataset.projectRoot === restore.root) {
+                input.focus({ preventScroll: true });
+                input.setSelectionRange(restore.start, restore.end);
+            }
+        });
+    }
+
+    private testExplorer(project: RootRequirements): HTMLElement {
+        const key = project.root.resource.toString();
+        const filter = this.filters.get(key) ?? { query: '', outcome: 'all' };
+        this.filters.set(key, filter);
+        const panel = document.createElement('section');
+        panel.className = 'nexcode-requirements-evidence nx-tests';
+        const title = document.createElement('h4');
+        title.textContent = 'Test Explorer';
+        const tools = document.createElement('div');
+        tools.className = 'nx-test-tools';
+        const search = document.createElement('input');
+        search.type = 'search';
+        search.className = 'theia-input';
+        search.dataset.projectRoot = key;
+        search.placeholder = 'Filter tests or requirement IDs';
+        search.setAttribute('aria-label', 'Filter declared tests');
+        search.value = filter.query;
+        const select = document.createElement('select');
+        select.className = 'theia-select';
+        select.setAttribute('aria-label', 'Test outcome');
+        for (const name of ['All', 'Failed', 'Passed', 'Stale', 'Unreported']) select.add(new Option(name, name.toLowerCase()));
+        select.value = filter.outcome;
+        const count = document.createElement('p');
+        count.setAttribute('role', 'status');
+        const list = document.createElement('ul');
+        list.className = 'nexcode-requirements-outcomes';
+        tools.append(search, select);
+        panel.append(title, tools, count, list);
+        const results = new Map(project.evidence?.tests.map(item => [item.selector, item] as const));
+        const links = new Map<string, { ids: string[]; stale: boolean }>();
+        const report = project.evidence;
+        const changed = evidenceContextReason(report, project.context) !== undefined || report?.manifestSha256 !== project.manifestSha256;
+        for (const req of project.manifest.requirements) {
+            const stale = changed || req.sourceFiles.some(file => !project.fileSha256[file] || project.fileSha256[file] !== report?.fileSha256[file]);
+            for (const selector of req.tests) {
+                const link = links.get(selector) ?? { ids: [], stale: false };
+                link.ids.push(req.id);
+                link.stale = link.stale || stale;
+                links.set(selector, link);
+            }
+        }
+        const rows = Array.from(links, ([selector, link]) => {
+            const file = selector.slice(0, selector.lastIndexOf('#'));
+            const result = results.get(selector);
+            const stale = link.stale || !project.fileSha256[file] || project.fileSha256[file] !== report?.fileSha256[file];
+            const status = !result ? 'unreported' : stale ? 'stale' : result.outcome;
+            const row = document.createElement('li');
+            row.className = 'nexcode-requirements-outcome nexcode-requirements-outcome-' + status;
+            const label = status[0].toUpperCase() + status.slice(1) + ' • ' + selector
+                + (result ? ' • ' + result.durationMs + ' ms' : '') + ' • ' + link.ids.join(', ');
+            this.appendFileReference(row, project, file, label, 'Open declared test ' + selector);
+            list.append(row);
+            return { row, status, text: label.toLowerCase() };
+        });
+        const apply = (): void => {
+            filter.query = search.value;
+            filter.outcome = select.value;
+            const query = filter.query.toLowerCase().trim();
+            let visible = 0;
+            for (const item of rows) {
+                item.row.hidden = !item.text.includes(query) || (filter.outcome !== 'all' && item.status !== filter.outcome);
+                if (!item.row.hidden) visible++;
+            }
+            count.textContent = rows.length ? visible + ' of ' + rows.length + ' declared tests shown. Run executes all declared tests.' : 'No tests declared.';
+        };
+        search.oninput = select.onchange = apply;
+        apply();
+        return panel;
     }
 
     private showRequirementForm(project: RootRequirements, section: HTMLElement, existing?: Requirement): void {

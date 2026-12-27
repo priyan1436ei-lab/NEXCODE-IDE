@@ -25,7 +25,20 @@ async function openWorkbench(t, location) {
         timeout: 60_000
     });
     t.after(async () => {
-        await app.close();
+        // An unsaved editor may hold Electron open after an assertion fails.
+        // Terminate only this test's isolated child, and still fail the test.
+        let timer;
+        const child = app.process();
+        try {
+            await Promise.race([app.close(), new Promise((_, reject) => {
+                timer = setTimeout(() => {
+                    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+                    reject(new Error('Desktop fixture failed to close within 15 seconds'));
+                }, 15000);
+            })]);
+        } finally {
+            clearTimeout(timer);
+        }
         await new Promise(resolve => setTimeout(resolve, 500));
         await cleanupDirectory(userDataDir);
     });
@@ -1150,6 +1163,10 @@ test('shows requirement status from matching workspace evidence', { timeout: 90_
         .waitFor({ timeout: 30_000 });
     await page.getByText(/Passed • test\/attendance.test.js#registers-a-student/)
         .waitFor({ timeout: 30_000 });
+    const filterTests = page.getByLabel('Filter declared tests');
+    await filterTests.fill('registers-a-student');
+    assert.equal(await page.locator('.nx-tests li:visible').count(), 1);
+    await filterTests.fill('');
     await page.getByRole('button', { name: 'Run declared tests for Attendance fixture' }).click();
     await page.getByText('Blocked: test execution requires a trusted workspace.', { exact: true }).waitFor({ timeout: 30_000 });
     assert.equal(JSON.parse(await readFile(path.join(workspaceDir, '.nexcode', 'evidence.json'), 'utf8')).finishedAt, expectedEvidence.finishedAt);
@@ -1320,6 +1337,20 @@ test('opens, edits, and saves a file with external network access blocked', { ti
     await editor.click();
     await page.keyboard.press('Control+A');
     await page.keyboard.type('Saved from NEXCODE');
+    await page.keyboard.press('Control+Shift+P');
+    await runPaletteCommand(page, page.locator('.quick-input-widget input'), 'Encrypted Draft Recovery');
+    const recovery = page.locator('dialog.nx-recovery');
+    await recovery.getByLabel('Recovery passphrase').fill('desktop fixture only');
+    await recovery.getByText('Save snapshot', { exact: true }).click();
+    await recovery.getByRole('status').filter({ hasText: /saved|failed|Open |Enter /i }).waitFor({ timeout: 15000 });
+    assert.match(await recovery.getByRole('status').innerText(), /Encrypted snapshot saved/);
+    await recovery.getByLabel('Recovery passphrase').fill('desktop fixture only');
+    await recovery.getByText('Recover', { exact: true }).click();
+    await recovery.getByLabel('Recovered text').waitFor({ timeout: 15000 });
+    assert.equal(await recovery.getByLabel('Recovered text').inputValue(), 'Saved from NEXCODE');
+    assert.equal(await readFile(filePath, 'utf8'), 'Initial text\n');
+    await recovery.getByText('Close', { exact: true }).click();
+    await editor.click();
     await page.keyboard.press('Control+S');
 
     let savedText = '';
@@ -1420,6 +1451,8 @@ test('shows Git branch and commits changes through the workbench', { timeout: 90
     assert.equal(await page.getByLabel('Git file path', { exact: true }).inputValue(), 'sample.txt');
     await page.getByRole('button', { name: 'Review Diff', exact: true }).click();
     await page.getByText('Reviewed unstaged diff for sample.txt.', { exact: true }).waitFor({ timeout: 30_000 });
+    await page.locator(".nexcode-git-hunk").first().click();
+    await page.getByText("Opened sample.txt in the editor.", { exact: true }).waitFor({ timeout: 15000 });
     assert.match(await page.locator('.nexcode-git-result').textContent(), /-initial[\s\S]*\+changed/);
 
     page.on('dialog', dialog => {

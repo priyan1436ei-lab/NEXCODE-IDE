@@ -106,3 +106,23 @@
         margin: 4px 0;
     }
 }
+
+.nexcode-git-hunk {
+    display: block;
+    width: 100%;
+    padding: 4px 6px;
+    border: 0;
+    border-radius: 4px;
+    text-align: left;
+    font: inherit;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: var(--theia-list-hoverBackground);
+    color: var(--theia-textLink-foreground, inherit);
+    cursor: pointer;
+}
+
+.nexcode-git-hunk:is(:hover, :focus-visible) {
+    outline: 1px solid var(--theia-focusBorder);
+    text-decoration: underline;
+}

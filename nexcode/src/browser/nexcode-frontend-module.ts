@@ -1,3 +1,4 @@
+import { Recovery } from './recovery';
 import { WorkspaceSession } from './workspace-session';
 // Register Monaco syntax definitions against the editor already provided by Theia.
 import 'monaco-editor/esm/vs/basic-languages/monaco.contribution.js';
@@ -90,6 +91,7 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
         });
     }).inSingletonScope();
     bind(WorkspaceSession).toSelf().inSingletonScope();
+    bind(CommandContribution).to(Recovery).inSingletonScope();
     bind(EditorCheck).toSelf().inSingletonScope();
     bind(CommandContribution).toService(EditorCheck);
     bind(SecurityAuditReader).toDynamicValue(ctx =>

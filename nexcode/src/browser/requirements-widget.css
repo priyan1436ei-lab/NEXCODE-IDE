@@ -192,3 +192,12 @@
 .nexcode-requirements-outcome-failed {
     color: var(--theia-errorForeground, #ef4444);
 }
+
+.nx-tests h4, .nx-tests p { margin: 6px 0; }
+.nx-tests p { color: var(--theia-descriptionForeground); }
+.nx-test-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.nx-test-tools input, .nx-test-tools select { flex: 1 1 110px; min-width: 0; max-width: 100%; }
+.nx-test-tools input { flex-grow: 3; }
+.nx-tests .nexcode-requirement-reference { color: inherit; overflow-wrap: anywhere; max-width: 100%; }
+.nx-tests .nexcode-requirement-reference:focus-visible { outline: 1px solid var(--theia-focusBorder); }
+.nx-tests .nexcode-requirements-outcome-stale { color: var(--theia-editorWarning-foreground); }

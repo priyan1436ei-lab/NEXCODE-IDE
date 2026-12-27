@@ -1,3 +1,4 @@
+import { SourceIndex } from '../common/source-index';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { CommandRegistry, MessageService } from '@theia/core/lib/common';
 import URI from '@theia/core/lib/common/uri';
@@ -13,7 +14,7 @@ const ignored = new Set(['node_modules', 'build', 'dist', 'target', 'coverage', 
 const selector = ['typescript', 'typescriptreact', 'javascript', 'javascriptreact'];
 const edit = (e: NonNullable<LanguageResult['edits']>[number]) =>
     ({ text: e.text, range: new Range(e.line, e.column, e.endLine, e.endColumn) });
-interface Index { disk: Map<string, string>; config?: string; }
+interface Index { index: SourceIndex; disk: Map<string, string>; config?: string; }
 
 @injectable()
 export class ProjectTools {
@@ -35,14 +36,15 @@ export class ProjectTools {
         const queue = [root];
         const disk = new Map<string, string>();
         let config: string | undefined;
-        let entries = 0, bytes = 0;
+        let entries = 0;
+        const index = new SourceIndex();
         while (queue.length) {
             guard();
             const parent = await this.files.resolve(queue.pop()!);
             if (parent.isSymbolicLink) continue;
-            const sources: string[] = [];
+
             for (const child of parent.children ?? []) {
-                if (++entries > 100000) throw new Error('More than 100,000 directory entries. Open a smaller folder.');
+                if (++entries > 250000) throw new Error('More than 250,000 directory entries. Open a smaller folder.');
                 if (child.isSymbolicLink || child.name.startsWith('.')) continue;
                 if (child.isDirectory) {
                     if (!ignored.has(child.name)) queue.push(child.resource);
@@ -54,11 +56,12 @@ export class ProjectTools {
                     guard();
                     config = (await this.files.read(child.resource)).value;
                 } else if (safeSourcePath(path)) {
-                    sources.push(path);
-                    if (disk.size + sources.length > 1024 || (bytes += child.size || 0) > 12582912)
-                        throw new Error('Open a smaller project (1,024 sources / 12 MiB).');
+                    index.add(path, child.size ?? 0);
                 }
             }
+        }
+        if (!index.large) {
+            const sources = [...index.paths.keys()];
             for (let i = 0; i < sources.length; i += 12) {
                 guard();
                 const paths = sources.slice(i, i + 12);
@@ -66,7 +69,7 @@ export class ProjectTools {
                 paths.forEach((path, j) => disk.set(path, values[j].value));
             }
         }
-        return { disk, config };
+        return { index, disk, config };
     }
     async run(root: URI, request: Omit<LanguageRequest, 'files'>, once = false) {
         const revision = this.revision;
@@ -83,12 +86,12 @@ export class ProjectTools {
             pending = this.scan(root, guard);
             if (!once) this.cache.set(key, pending);
         }
-        const { disk, config } = await pending.catch(e => {
+        const { index, disk, config } = await pending.catch(e => {
             if (this.cache.get(key) === pending) this.cache.delete(key);
             throw e;
         });
         guard();
-        const all = new Map(disk);
+        let all = new Map(disk);
         for (const view of this.editors.all) {
             const path = root.relative(view.editor.uri)?.toString();
             if (!view.isDisposed && path && safeSourcePath(path) && this.workspace.getWorkspaceRootUri(view.editor.uri)?.isEqual(root))
@@ -98,9 +101,19 @@ export class ProjectTools {
                 all.set(path, text);
             }
         }
+        if (index.large) {
+            if (request.action === 'rename' || request.action === 'references')
+                throw new Error('Project-wide references and rename require a complete snapshot. Open a smaller workspace.');
+            all = await index.snapshot(request.entry, all, async path => {
+                guard();
+                return (await this.files.read(root.resolve(path))).value;
+            });
+            guard();
+        }
         const files = Array.from(all, ([path, text]) => ({ path, text }));
         const result = await this.compiler.analyze({ ...request, project: true, files, config });
         guard();
+        if (index.large) result.truncated = true;
         return { result, all, resource: (path: string) => Uri.parse(root.resolve(path).toString()) };
     }
     register(commands: CommandRegistry, live: () => boolean): void {

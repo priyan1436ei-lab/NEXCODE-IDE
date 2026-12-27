@@ -55,3 +55,26 @@ test('Python adapter accepts launches only and ignores custom adapter overrides'
     assert.deepEqual(pythonDebug.provideDebugAdapterExecutable({...config,command:'other'}).args,['-I','-m','debugpy.adapter']);
     assert.throws(()=>pythonDebug.provideDebugAdapterExecutable({...config,request:'attach'}));
 });
+
+test('large path index follows unsaved imports, index modules and cycles without reading unrelated files', async () => {
+    const { SourceIndex } = await import('../nexcode/lib/common/source-index.js');
+    const index = new SourceIndex();
+    for (let i=0;i<100000;i++) index.add('src/'+i+'.ts', 10);
+    index.add('lib/index.ts', 30);
+    assert.ok(index.large);
+    const files = await index.snapshot('src/0.ts', new Map([['src/0.ts', "import '../lib'; import '../../lib'"]]), async path => {
+        assert.equal(path, 'lib/index.ts');
+        return "export * from '../src/0.js'";
+    });
+    assert.deepEqual([...files.keys()], ['src/0.ts','lib/index.ts']);
+});
+
+test('native DAP launches fixed adapter commands and rejects attach', async () => {
+    const { nativeAdapters } = await import('../nexcode/lib/node/native-debug.js');
+    assert.deepEqual(nativeAdapters.map(adapter => adapter.provideDebugAdapterExecutable({request:'launch',command:'untrusted'})),
+        [{command:'lldb-dap',args:[]},{command:'gdb',args:['-nx','-i=dap']}]);
+    for (const adapter of nativeAdapters) {
+        assert.throws(() => adapter.provideDebugAdapterExecutable({request:'attach'}));
+        assert.equal(adapter.provideDebugConfigurations()[0].type, adapter.type);
+    }
+});

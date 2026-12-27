@@ -19,3 +19,11 @@ Open a trusted workspace and use Ctrl+Shift+P to find NEXCODE commands.
 - node --expose-gc scripts/qualify-scale.mjs (100,000 generated files for ripgrep search and a separate short compiler heap check)
 
 Desktop UI, sustained memory use, multi-monitor behavior, live remote services and signed Windows installation remain unverified. The search benchmark does not measure IntelliSense over 100,000 files.
+
+## Larger projects, native debugging and SQLite
+
+Above 1,024 sources or 12 MiB, the workspace scanner retains a path index and compiles open editors with their reachable literal relative imports. The active graph still has the same compiler limits. This partial mode disables project rename and references. Aliases, packages, computed imports and symbols from unrelated files can be absent. The directory walk stops at 250,000 entries. The scale script now uses the same path index against ripgrep output and verifies a cross-folder TS2322 diagnostic with an unsaved overlay. It bypasses the GUI file service.
+
+For C, C++ or Rust install lldb-dap or a DAP-enabled GDB on PATH, build a local binary with debug symbols, then select the LLDB or GDB launch configuration. Set program to your actual binary path if it differs from main or main.exe in the workspace root. Only launch is supported. Unit tests check the adapter command, not native execution.
+
+In Database, select Browse tables to inspect SQLite tables and views. Columns, Count and First 100 rows run read-only queries against the workspace database. Switching workspace clears the query and results.

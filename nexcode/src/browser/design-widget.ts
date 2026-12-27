@@ -63,7 +63,24 @@ export class DesignWidget extends BaseWidget {
         this.toDispose.push({ dispose: () => window.removeEventListener('message', listener) });
         const note = document.createElement('p');
         note.textContent = 'Preview runs with an opaque origin. Only use trusted local applications; preview pages may make their own network requests.';
-        content.append(heading, form, status, note, frame, selection);
+        const size = document.createElement('select');
+        size.setAttribute('aria-label', 'Preview width');
+        for (const width of ['Auto', '390', '768', '1280']) size.add(new Option(width === 'Auto' ? width : width + ' px', width));
+        size.onchange = () => { frame.style.width = size.value === 'Auto' ? '100%' : size.value + 'px'; };
+        const stop = document.createElement('button');
+        stop.className = 'theia-button';
+        stop.textContent = 'Stop preview';
+        const clear = () => {
+            frame.removeAttribute('src');
+            selected.textContent = '';
+            status.textContent = 'Preview stopped.';
+        };
+        stop.onclick = clear;
+        this.toDispose.push(this.permissions.onDidChange(() => { if (this.permissions.get('network') === 'deny') clear(); }));
+        const viewport = document.createElement('div');
+        viewport.style.overflow = 'auto';
+        viewport.append(frame);
+        content.append(heading, form, size, stop, status, note, viewport, selection);
         this.addEventListener(frame, 'load', () => {
             if (frame.hasAttribute('src')) {
                 status.textContent = 'Preview loaded: ' + frame.src;

@@ -43,7 +43,12 @@ export class WelcomeWidget extends BaseWidget {
         const openRecent = this.createAction('Open Recent', 'theia-button secondary');
         this.addEventListener(openRecent, 'click', () => this.executeWorkspaceCommand('workspace:openRecent'));
 
-        actions.append(createProject, openFolder, openRecent);
+        const tools = this.createAction('Developer Tools', 'theia-button secondary');
+        tools.onclick = () => { void this.commands.executeCommand('nexcode.tools.choose'); };
+        const template = this.createAction('From Template', 'theia-button secondary');
+        template.onclick = () => { void this.commands.executeCommand('nexcode.tools.template'); };
+        actions.append(createProject, openFolder, openRecent, template, tools);
+        actions.style.flexWrap = 'wrap';
 
         const status = document.createElement('p');
         status.className = 'nexcode-welcome-status';

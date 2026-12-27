@@ -44,6 +44,12 @@ export function configureToolbar(
         fit();
     };
     apply();
+    window.addEventListener('storage', event => {
+        if (event.key === key || event.key === null) {
+            current = parseToolbar(event.newValue);
+            apply();
+        }
+    });
     trigger.setAttribute('aria-haspopup', 'dialog');
     trigger.onclick = () => {
         const dialog = document.createElement('dialog');

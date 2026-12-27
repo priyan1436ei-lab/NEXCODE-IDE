@@ -1,3 +1,5 @@
+import { DebugAdapterContribution } from '@theia/debug/lib/common/debug-model';
+import { pythonDebug } from './python-debug';
 import { SecurityAuditTrail } from './security-audit';
 import { securityAuditPath } from '../common/security-audit';
 import { ContainerModule } from '@theia/core/shared/inversify';
@@ -24,6 +26,7 @@ import { SearchInWorkspaceServer } from '@theia/search-in-workspace/lib/common/s
 import { NexcodeSearchServer } from './rust-search';
 
 export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
+    bind(DebugAdapterContribution).toConstantValue(pythonDebug);
     rebind(SearchInWorkspaceServer).to(NexcodeSearchServer).inTransientScope();
     bind(SecurityAuditTrail).toSelf().inSingletonScope();
     // Expose a read-only facade so a renderer cannot manufacture audit records.

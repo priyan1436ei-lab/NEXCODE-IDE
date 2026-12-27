@@ -49,7 +49,17 @@ export class DatabaseWidget extends BaseWidget {
 
         const note = document.createElement('p');
         note.textContent = 'Before the first approved write, queries run against an empty in-memory database.';
-        content.append(heading, note, sql, run, status, table);
+        const schema = document.createElement('button');
+        const explain = document.createElement('button');
+        schema.textContent = 'Inspect schema';
+        explain.textContent = 'Explain SELECT';
+        schema.className = explain.className = 'theia-button';
+        schema.onclick = () => void this.executeSql("SELECT type, name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY name", status, table);
+        explain.onclick = () => {
+            if (!/^select\b/i.test(sql.value.trim())) { status.textContent = 'Enter a SELECT query first.'; return; }
+            void this.executeSql('EXPLAIN QUERY PLAN ' + sql.value, status, table);
+        };
+        content.append(heading, note, sql, run, schema, explain, status, table);
         this.toDispose.push(this.permissions.onDidChange(() => {
             if (this.permissions.get('workspace-read') === 'deny') {
                 this.request++;

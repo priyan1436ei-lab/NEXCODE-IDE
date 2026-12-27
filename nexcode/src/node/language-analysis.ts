@@ -1,3 +1,4 @@
+import { projectTool, configOptions } from './project-tools';
 import { injectable } from '@theia/core/shared/inversify';
 import * as ts from 'typescript';
 import * as path from 'path';
@@ -6,7 +7,7 @@ import { LanguageAnalysis, LanguageRequest, LanguageResult, LanguageLocation, MA
 @injectable()
 export class LanguageAnalysisImpl implements LanguageAnalysis {
     async analyze(request: LanguageRequest): Promise<LanguageResult> {
-        if (!request || !Array.isArray(request.files) || !request.files.length || request.files.length > MAX_LANGUAGE_FILES
+        if (!request || !Array.isArray(request.files) || !request.files.length || request.files.length > (request.project === true ? 1024 : MAX_LANGUAGE_FILES)
             || !safeSourcePath(request.entry)) {
             throw new Error('Provide 1–64 source files and a valid relative entry path.');
         }
@@ -18,7 +19,7 @@ export class LanguageAnalysisImpl implements LanguageAnalysis {
                 throw new Error('Invalid or duplicate source file.');
             }
             bytes += Buffer.byteLength(file.text);
-            if (bytes > MAX_LANGUAGE_BYTES) {
+            if (bytes > (request.project === true ? 12 * MAX_LANGUAGE_BYTES : MAX_LANGUAGE_BYTES)) {
                 throw new Error('Source snapshot exceeds 1 MiB.');
             }
             names.add(file.path.toLowerCase());
@@ -31,9 +32,10 @@ export class LanguageAnalysisImpl implements LanguageAnalysis {
             throw new Error('Entry file or UTF-16 cursor offset is invalid.');
         }
 
-        if (!this.session?.update(files)) {
+        if (request.config !== this.config || !this.session?.update(files)) {
             this.reset();
-            this.session = this.createSession(files);
+            this.session = this.createSession(files, configOptions(request.config));
+            this.config = request.config;
         }
         // Hold one bounded source snapshot per connection, only while checks are active.
         clearTimeout(this.expiry);
@@ -49,6 +51,8 @@ export class LanguageAnalysisImpl implements LanguageAnalysis {
         };
         try {
             const diagnostics: LanguageResult['diagnostics'] = [];
+            const result: LanguageResult = { diagnostics, definitions: [], references: [], symbols: [], completions: [], truncated: false };
+            if (request.action) return projectTool(request, result, service, entry, location);
             let truncated = false;
             for (const name of files.keys()) {
                 for (const item of [...service.getSyntacticDiagnostics(name), ...service.getSemanticDiagnostics(name)]) {
@@ -59,7 +63,8 @@ export class LanguageAnalysisImpl implements LanguageAnalysis {
                     } else { truncated = true; }
                 }
             }
-            const result: LanguageResult = { diagnostics, definitions: [], references: [], symbols: [], completions: [], truncated };
+            result.truncated = truncated;
+            if (request.project) return result;
             for (const file of files.keys()) {
                 const stack = [...(service.getNavigationTree(file).childItems ?? [])].reverse();
                 while (stack.length) {
@@ -99,6 +104,7 @@ export class LanguageAnalysisImpl implements LanguageAnalysis {
     }
 
     private session?: ReturnType<LanguageAnalysisImpl['createSession']>;
+    private config?: string;
     private expiry?: NodeJS.Timeout;
 
     private reset(): void {
@@ -107,16 +113,16 @@ export class LanguageAnalysisImpl implements LanguageAnalysis {
         this.session = undefined;
     }
 
-    private createSession(files: Map<string, string>) {
+    private createSession(files: Map<string, string>, custom: ts.CompilerOptions) {
         const versions = new Map<string, number>();
         let revision = 1;
         // Only the explicit source snapshot and the bundled compiler's standard library
-        // are visible. Workspace configs, dependencies, plugins and arbitrary disk reads are excluded.
+        // are visible. External dependencies, plugins and arbitrary disk reads are excluded.
         const options: ts.CompilerOptions = {
             target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext,
             moduleResolution: ts.ModuleResolutionKind.Bundler, strict: true,
             allowJs: true, checkJs: true, jsx: ts.JsxEmit.Preserve, noEmit: true,
-            types: [], skipLibCheck: true
+            types: [], skipLibCheck: true, ...custom
         };
         const libDir = path.dirname(ts.getDefaultLibFilePath(options));
         const read = (name: string): string | undefined => {

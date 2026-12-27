@@ -362,7 +362,21 @@ export class ArchitectureWidget extends BaseWidget {
                 });
                 svg.append(group);
             }
-            this.content.append(svg);
+            const focus = document.createElement('select');
+            focus.setAttribute('aria-label', 'Trace affected modules');
+            focus.add(new Option('All modules', ''));
+            for (const node of project.nodes) if (node.filePath) focus.add(new Option(node.filePath, node.id));
+            const summary = document.createElement('p');
+            summary.setAttribute('role', 'status');
+            focus.onchange = () => {
+                const affected = new Set([focus.value]);
+                for (const id of affected) for (const edge of project.edges) {
+                    if (edge.to === id) affected.add(edge.from);
+                }
+                const paths = project.nodes.filter(n => n.filePath && n.id !== focus.value && affected.has(n.id));
+                summary.textContent = !focus.value ? '' : paths.length ? 'Affected: ' + paths.map(n => n.filePath).join(', ') : 'No dependent files in this graph.';
+            };
+            this.content.append(focus, summary, svg);
         }
     }
 

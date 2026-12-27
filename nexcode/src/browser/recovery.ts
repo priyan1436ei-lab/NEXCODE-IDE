@@ -89,6 +89,11 @@ export class Recovery implements CommandContribution {
                 if (!active()) return;
                 this.pending = this.files.create(uri, body, { overwrite: true });
                 await this.pending;
+                // Keep encrypted data only. Rotate after the current snapshot was saved.
+                if (active()) {
+                    const slot = Math.floor(Date.now() / 60000) % 8;
+                    await this.files.create(new URI(uri.toString() + '.' + slot), body, { overwrite: true });
+                }
             } catch {
                 if (active()) {
                     this.stop();
@@ -124,7 +129,7 @@ export class Recovery implements CommandContribution {
         const heading = document.createElement('h2');
         heading.textContent = 'Encrypted draft recovery';
         const note = document.createElement('p');
-        note.textContent = 'Manual and automatic snapshots are separate. Auto updates 1.5 s after edits until restart, project or permission change. Includes open text files and unsaved edits (32 files, 1 MiB total). Hidden paths and common secret files are skipped. Keep your passphrase. Recover to preview, then reopen copies as untitled tabs.';
+        note.textContent = 'Manual and automatic snapshots are separate. Auto retains up to eight encrypted minute slots and updates 1.5 s after edits until restart, project or permission change. Includes open text files and unsaved edits (32 files, 1 MiB total). Hidden paths and common secret files are skipped. Keep your passphrase. Recover to preview, then reopen copies as untitled tabs.';
         const password = document.createElement('input');
         password.type = 'password';
         password.autocomplete = 'off';
@@ -160,7 +165,7 @@ export class Recovery implements CommandContribution {
                 status.textContent = 'Automatic recovery stopped. Snapshot retained.';
                 return;
             }
-            const automatic = mode.endsWith('auto');
+            const automatic = mode.endsWith('auto') || mode === 'History';
             const saving = mode === 'Save snapshot' || mode === 'Enable auto';
             const deleting = mode.startsWith('Delete');
             const secret = password.value;
@@ -174,7 +179,30 @@ export class Recovery implements CommandContribution {
             list.onchange = null;
             status.textContent = 'Working…';
             try {
-                const uri = await this.location(workspace, automatic);
+                let uri = await this.location(workspace, automatic);
+                if (mode === 'History') {
+                    const history = document.createElement('select');
+                    history.setAttribute('aria-label', 'Encrypted local history');
+                    for (let i = 0; i < 8; i++) {
+                        const file = new URI(uri.toString() + '.' + i);
+                        if (!await this.files.exists(file)) continue;
+                        const stat = await this.files.resolve(file);
+                        history.add(new Option(new Date(stat.mtime ?? 0).toLocaleString(), file.toString()));
+                    }
+                    if (!history.length || !current()) { status.textContent = 'No automatic history yet.'; return; }
+                    const use = document.createElement('button');
+                    use.className = 'theia-button';
+                    use.textContent = 'Open history version';
+                    const selected = await new Promise<string>(resolve => {
+                        use.onclick = () => resolve(history.value);
+                        panel.addEventListener('close', () => resolve(''), { once: true });
+                        panel.append(history, use);
+                    });
+                    history.remove();
+                    use.remove();
+                    if (!selected || !current()) return;
+                    uri = new URI(selected);
+                }
                 const context = automatic ? 'auto:' + workspace : workspace;
                 if (automatic && this.pending) await this.pending;
                 const exists = await this.files.exists(uri);
@@ -200,6 +228,10 @@ export class Recovery implements CommandContribution {
                     if (automatic && this.auto) { status.textContent = 'Stop auto before deleting its snapshot.'; return; }
                     if (!window.confirm('Permanently delete this encrypted snapshot?')) { status.textContent = 'Cancelled.'; return; }
                     await this.files.delete(uri);
+                    if (automatic) for (let i = 0; i < 8; i++) {
+                        const file = new URI(uri.toString() + '.' + i);
+                        if (current() && await this.files.exists(file)) await this.files.delete(file);
+                    }
                     status.textContent = 'Snapshot deleted.';
                 } else {
                     const drafts = await openDrafts(context, secret, (await this.files.read(uri)).value);
@@ -235,7 +267,7 @@ export class Recovery implements CommandContribution {
         toggle.textContent = this.auto ? 'Stop auto' : 'Enable auto';
         toggle.onclick = () => void run(this.auto ? 'Stop auto' : 'Enable auto');
         panel.append(toggle);
-        for (const name of ['Save snapshot', 'Recover', 'Delete', 'Recover auto', 'Delete auto', 'Close']) {
+        for (const name of ['Save snapshot', 'Recover', 'Delete', 'Recover auto', 'History', 'Delete auto', 'Close']) {
             const button = document.createElement('button');
             button.className = 'theia-button';
             button.textContent = name;

@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { LanguageAnalysisImpl } from '../nexcode/lib/node/language-analysis.js';
+import { runFile, executable, argument, plans, templates } from '../nexcode/lib/browser/tool-plans.js';
+const engine = new LanguageAnalysisImpl();
+const text = "import { total } from '@/model'; export const n = total('x');";
+const req = {project:true, config:JSON.stringify({compilerOptions:{paths:{'@/*':['src/*']},noUnusedLocals:true}}),
+    files:[{path:'src/model.ts',text:'export function total(x:number){return x+1}'},{path:'main.ts',text}], entry:'main.ts', offset:text.lastIndexOf('total')+1};
+test('project aliases resolve unopened sources and report a real type error',async()=>{
+    const result = await engine.analyze(req);
+    assert.deepEqual(result.diagnostics.map(d=>d.code),[2345]);
+    const fixed = await engine.analyze({...req,files:[req.files[0],{path:'main.ts',text:text.replace("'x'",'1')}]});
+    assert.deepEqual(fixed.diagnostics,[]);
+});
+test('definition, references, rename and hover follow the compiler symbol',async()=>{
+    const run = action=>engine.analyze({...req,action,newName:'sum'});
+    assert.equal((await run('definition')).definitions[0].path,'src/model.ts');
+    assert.ok((await run('references')).references.length>=2);
+    assert.match((await run('hover')).hover,/number/);
+    const changes=(await run('rename')).edits;
+    assert.ok(changes.some(e=>e.path==='src/model.ts'));
+    assert.ok(changes.some(e=>e.path==='main.ts'));
+    await assert.rejects(engine.analyze({...req,action:'rename',newName:'if'}));
+});
+test('formatting, property suggestions, missing imports and unused imports',async()=>{
+    const run=(action,text)=>engine.analyze({...req,config:undefined,action,offset:text.length,files:[req.files[0],{path:'main.ts',text}]});
+    assert.ok((await run('format','const n=1')).edits.length);
+    assert.ok((await run('completion','const item = {id: 10}; item.')).completions.includes('id'));
+    assert.match((await run('fix','export const x = total(1);')).edits[0].text,/import.*total/);
+    assert.ok((await run('imports',"import {total} from './src/model'; export const n = 1;")).edits.length);
+});
+test('project query accepts 100 files but rejects invalid paths',async()=>{
+    const files=Array.from({length:100},(_,i)=>({path:i+'.ts',text:'export const id = '+i}));
+    assert.deepEqual((await engine.analyze({files,entry:'1.ts',project:true})).diagnostics,[]);
+    await assert.rejects(engine.analyze({...req,entry:'../main.ts'}));
+});
+test('runtime plans preserve spaces, reject unsafe inputs and gate mutating actions',()=>{
+    assert.deepEqual(runFile('src/a b.py',{python:'C:/Program Files/Python/python.exe'},true),['C:/Program Files/Python/python.exe','./src/a b.py']);
+    assert.deepEqual(runFile('main.cpp',{},true),['g++','./main.cpp','-o','./main.cpp.exe']);
+    assert.throws(()=>runFile('../file.ts',{},true));
+    assert.throws(()=>argument('-option'));
+    assert.throws(()=>executable('python;echo'));
+    assert.ok(plans.find(p=>p.label.includes('Push')).gates.includes('network'));
+    assert.equal(Object.keys(templates).length,6);
+});
+import { firstConflict } from '../nexcode/lib/browser/tool-plans.js';
+import { pythonDebug } from '../nexcode/lib/node/python-debug.js';
+test('merge review separates both edits and skips the diff3 base',()=>{
+    assert.deepEqual(firstConflict('prefix\r\n<<<<<<< ours\r\nA\r\n||||||| common\r\nold\r\n=======\r\nB\r\n>>>>>>> theirs\r\n'),{start:2,end:8,ours:'A\r\n',theirs:'B\r\n'});
+    assert.throws(()=>firstConflict('<<<<<<< left\nwrong\n'));
+    assert.equal(firstConflict('ok'),undefined);
+});
+test('Python adapter accepts launches only and ignores custom adapter overrides',()=>{
+    const [config]=pythonDebug.provideDebugConfigurations();
+    assert.deepEqual(pythonDebug.provideDebugAdapterExecutable({...config,command:'other'}).args,['-I','-m','debugpy.adapter']);
+    assert.throws(()=>pythonDebug.provideDebugAdapterExecutable({...config,request:'attach'}));
+});

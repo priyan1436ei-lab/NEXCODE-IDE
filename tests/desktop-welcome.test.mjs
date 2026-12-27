@@ -1635,8 +1635,8 @@ test('analyzes saved cross-file TypeScript sources through the Languages view', 
     await page.getByText('View', { exact: true }).click();
     await page.getByRole('menuitem', { name: 'Languages', exact: true }).click();
     await page.getByLabel('Live JS/TS diagnostics').check();
-    // Only main.ts is open, so its local import should surface as TS2307.
-    const issue = page.locator('.nx-live-locations button').filter({ hasText: 'TS2307' }).first();
+    // The unopened dependency must resolve and report the argument type mismatch.
+    const issue = page.locator('.nx-live-locations button').filter({ hasText: 'TS2345' }).first();
     await issue.waitFor({ timeout: 30000 });
     await issue.click();
     await page.locator('[data-mode-id="typescript"]').first().waitFor();

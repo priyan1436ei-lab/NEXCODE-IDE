@@ -111,3 +111,24 @@ test('memory refuses missing workspace, oversized notes, empty notes and short p
     await assert.rejects(saveNotes('folder', passphrase, '  '));
     await assert.rejects(saveNotes('folder', 'short', 'note'));
 });
+
+test('operation summaries and timing history stay bounded during bursts and clear on trust changes', () => {
+    const s = new SessionState();
+    s.switchTo(['file:///a'], 'a', true);
+    const jobs = Array.from({length: 10000}, (_, i) => s.start('task ' + i));
+    assert.equal(s.count, 10000);
+    assert.equal(s.summary().length, 7);
+    assert.equal(s.summary()[6], '+9994 more');
+    for (const finish of jobs.slice(0, -1)) finish(true);
+    assert.equal(s.history.length, 12);
+    assert.match(s.history[0], /^task 9998 · rejected · \d+ ms$/);
+    s.clearHistory();
+    assert.equal(s.history.length, 0);
+    assert.equal(s.count, 1);
+    s.start('query')();
+    assert.match(s.history[0], /finished/);
+    s.switchTo(['file:///a'], 'a', false);
+    assert.equal(jobs.at(-1)(), false);
+    assert.equal(s.count, 0);
+    assert.deepEqual(s.history, []);
+});

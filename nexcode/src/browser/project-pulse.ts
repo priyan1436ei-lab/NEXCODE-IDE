@@ -60,6 +60,22 @@ export class ProjectPulse implements CommandContribution {
         const memory = card('Backend RAM · RSS');
         const cpu = card('Backend CPU · one core');
         const tasks = el('p', '');
+        const history = el('details', '');
+        const heading = el('summary', 'Recent operations', history);
+        const entries = el('ol', '', history);
+        const clear = el('button', 'Clear history', history) as HTMLButtonElement;
+        let previous = '';
+        const renderHistory = () => {
+            const recent = this.session.history;
+            heading.textContent = 'Recent operations (' + recent.length + ')';
+            clear.disabled = !recent.length;
+            const key = JSON.stringify(recent);
+            if (key === previous) return;
+            previous = key;
+            entries.replaceChildren();
+            for (const item of recent) el('li', item, entries);
+        };
+        clear.onclick = () => { this.session.clearHistory(); renderHistory(); };
         const update = () => {
             if (!current() || document.hidden) return;
             if (readable()) {
@@ -69,8 +85,9 @@ export class ProjectPulse implements CommandContribution {
                 diagnostics.textContent = stats.errors + ' / ' + stats.warnings;
             }
             terminals.textContent = String(this.terminals.all.filter(t => t.terminalId >= 0 && !t.isDisposed && !t.exitStatus).length);
-            const running = this.session.tasks;
-            operations.textContent = String(running.length);
+            renderHistory();
+            const running = this.session.summary();
+            operations.textContent = String(this.session.count);
             tasks.textContent = running.join(' · ') || 'No tracked operations running';
         };
         let last: Awaited<ReturnType<WorkbenchMetrics['sample']>> | undefined;

@@ -1536,7 +1536,12 @@ test('shows Git branch and commits changes through the workbench', { timeout: 90
     const pulse = page.getByRole('dialog',{name:'Project Pulse'});
     await pulse.getByText(/MiB$/).first().waitFor({timeout:15000});
     await pulse.getByText('Check Git',{exact:true}).click();
-    await pulse.getByText(/main · 1 changed · 0 conflicts/).waitFor({timeout:15000});
+    const summary = pulse.getByLabel('Repository summary');
+    await summary.filter({hasText: /conflicts|unavailable/}).waitFor({timeout:15000});
+    const changedPaths = execFileSync('git', ['status','--porcelain=v1','--untracked-files=all','-z'],
+        {cwd: workspaceDir, encoding:'utf8'}).split('\0').filter(Boolean);
+    assert.ok(changedPaths.includes(' M sample.txt'));
+    assert.equal(await summary.textContent(), 'main · ' + changedPaths.length + ' changed · 0 conflicts');
     await page.screenshot({path:'release-evidence/desktop/project-pulse.png'});
     await pulse.getByText('Close',{exact:true}).click();
     await page.getByRole('button', { name: 'Review unstaged diff for sample.txt', exact: true }).click();

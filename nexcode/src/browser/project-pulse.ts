@@ -6,15 +6,16 @@ import { TerminalService } from '@theia/terminal/lib/browser/base/terminal-servi
 import { ProblemManager } from '@theia/markers/lib/browser/problem/problem-manager';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
 import { metricsPath, WorkbenchMetrics } from '../common/workbench-metrics';
-import { GitService, gitServicePath } from '../common/git-service';
+import { GitService } from '../common/git-service';
 import { PermissionService } from './permission-service';
 import { WorkspaceSession } from './workspace-session';
 
 @injectable()
 export class ProjectPulse implements CommandContribution {
     private metrics?: WorkbenchMetrics;
-    private git?: GitService;
+
     constructor(@inject(RemoteConnectionProvider) private connection: ServiceConnectionProvider,
+        @inject(GitService) private git: GitService,
         @inject(WorkspaceSession) private session: WorkspaceSession,
         @inject(WorkspaceService) private workspace: WorkspaceService,
         @inject(PermissionService) private permissions: PermissionService,
@@ -90,6 +91,7 @@ export class ProjectPulse implements CommandContribution {
             finally { sampling = false; }
         };
         const repo = el('p', 'Git status is checked on demand.');
+        repo.setAttribute('aria-label', 'Repository summary');
         const actions = el('footer', '');
         const inspect = el('button', 'Check Git', actions) as HTMLButtonElement;
         inspect.disabled = root.length !== 1 || root[0].isSymbolicLink || !readable();
@@ -98,7 +100,7 @@ export class ProjectPulse implements CommandContribution {
             inspect.disabled = true;
             repo.textContent = 'Reading Git status…';
             try {
-                this.git ??= this.connection.createProxy<GitService>(gitServicePath);
+
                 const info = await this.git.inspect(root[0].resource.path.fsPath());
                 if (current() && readable()) repo.textContent = info.branch + ' · ' + info.status.length + ' changed · ' + info.conflicts.length + ' conflicts';
             } catch { repo.textContent = 'Git status unavailable for this folder.'; }

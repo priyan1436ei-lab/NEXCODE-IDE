@@ -1,5 +1,6 @@
 import { injectable, inject } from '@theia/core/shared/inversify';
-import { CommandContribution, CommandRegistry } from '@theia/core/lib/common';
+import { CommandContribution, CommandRegistry, DisposableCollection, MessageService } from '@theia/core/lib/common';
+import { UntitledResourceResolver } from '@theia/core/lib/common/resource';
 import URI from '@theia/core/lib/common/uri';
 import { EditorManager } from '@theia/editor/lib/browser/editor-manager';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
@@ -12,19 +13,107 @@ import { draftKey, openDrafts, sealDrafts, Draft } from './draft-codec';
 export class Recovery implements CommandContribution {
     private panel?: HTMLDialogElement;
     private busy = false;
-    constructor(@inject(EditorManager) private editors: EditorManager,
+    private auto?: DisposableCollection;
+    private pending?: Promise<unknown>;
+    constructor(@inject(UntitledResourceResolver) private untitled: UntitledResourceResolver,
+        @inject(MessageService) private messages: MessageService,
+        @inject(EditorManager) private editors: EditorManager,
         @inject(WorkspaceService) private workspace: WorkspaceService,
         @inject(FileService) private files: FileService,
         @inject(WorkspaceSession) private session: WorkspaceSession,
         @inject(PermissionService) private permissions: PermissionService) {
-        session.onDidSwitch(() => this.panel?.close());
-        permissions.onDidChange(() => this.panel?.close());
+        const reset = () => {
+            this.stop();
+            this.panel?.close();
+        };
+        session.onDidSwitch(() => { reset(); void this.offerRecovery(); });
+        void workspace.ready.then(() => this.offerRecovery());
+        permissions.onDidChange(reset);
+    }
+    private offered = -1;
+    private async location(workspace: string, automatic: boolean): Promise<URI> {
+        const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(workspace));
+        const id = Array.from(new Uint8Array(hash), x => x.toString(16).padStart(2, '0')).join('');
+        return new URI('user-storage:/user/nexcode-drafts-' + id + (automatic ? '-auto.enc' : '.enc'));
+    }
+    private async offerRecovery(): Promise<void> {
+        const epoch = this.session.epoch;
+        const eligible = () => this.session.epoch === epoch && this.permissions.get('workspace-read') === 'allow';
+        if (!eligible() || this.offered === epoch || this.workspace.tryGetRoots().length !== 1) return;
+        try {
+            const uri = await this.location(this.session.key, true);
+            if (!await this.files.exists(uri) || !eligible() || this.offered === epoch || this.auto) return;
+            this.offered = epoch;
+            const answer = await this.messages.info('An encrypted automatic snapshot is available for this folder.', 'Review snapshot');
+            if (answer === 'Review snapshot' && eligible()) this.show();
+        } catch { /* Storage may still be starting. The palette command remains available. */ }
     }
     registerCommands(commands: CommandRegistry): void {
         commands.registerCommand({ id: 'nexcode.recovery', label: 'NEXCODE: Encrypted Draft Recovery' }, {
             execute: () => this.show()
         });
     }
+    private capture(root: URI): Draft[] {
+        const drafts: Draft[] = [];
+        let length = 0;
+        for (const view of this.editors.all) {
+            const path = root.relative(view.editor.uri)?.toString();
+            if (view.editor.uri.scheme !== 'file' || !path || view.isDisposed || /(^|\/)\.|\.(pem|key|p12|pfx|kdbx)$|credentials|secrets?/i.test(path)) continue;
+            const text = (view.editor.document as { getText?: () => string }).getText?.();
+            if (text === undefined) continue;
+            if ((length += text.length) > 1048576 || drafts.length >= 32) throw new Error();
+            drafts.push({ path, text });
+        }
+        return drafts;
+    }
+
+    private stop(): void {
+        this.auto?.dispose();
+        this.auto = undefined;
+    }
+
+    private watch(uri: URI, key: Awaited<ReturnType<typeof draftKey>>, root: URI, workspace: string): void {
+        this.stop();
+        const events = this.auto = new DisposableCollection();
+        let timer: number | undefined;
+        const active = () => this.auto === events && this.session.key === workspace &&
+            this.permissions.get('workspace-read') === 'allow';
+        const save = async () => {
+            timer = undefined;
+            if (!active()) return;
+            if (this.pending) { schedule(); return; }
+            try {
+                const drafts = this.capture(root);
+                if (!drafts.length) return;
+                const body = await sealDrafts('auto:' + workspace, key, drafts);
+                if (!active()) return;
+                this.pending = this.files.create(uri, body, { overwrite: true });
+                await this.pending;
+            } catch {
+                if (active()) {
+                    this.stop();
+                    void this.messages.error('Automatic recovery stopped. Check storage and snapshot limits.');
+                }
+            } finally { this.pending = undefined; }
+        };
+        const schedule = () => {
+            if (active() && timer === undefined) timer = window.setTimeout(() => void save(), 1500);
+        };
+        events.push({ dispose: () => window.clearTimeout(timer) });
+        const attach = (view: import('@theia/editor/lib/browser/editor-widget').EditorWidget) => {
+            if (!root.relative(view.editor.uri)) return;
+            const listener = view.editor.onDocumentContentChanged(schedule);
+            const release = () => { listener.dispose(); unregister.dispose(); schedule(); };
+            view.disposed.connect(release);
+            const unregister = events.push({ dispose: () => {
+                view.disposed.disconnect(release);
+                listener.dispose();
+            } });
+        };
+        this.editors.all.forEach(attach);
+        events.push(this.editors.onCreated(view => { attach(view); schedule(); }));
+    }
+
     private show(): void {
         if (this.panel?.open) return;
         const epoch = this.session.epoch;
@@ -35,7 +124,7 @@ export class Recovery implements CommandContribution {
         const heading = document.createElement('h2');
         heading.textContent = 'Encrypted draft recovery';
         const note = document.createElement('p');
-        note.textContent = 'One manual snapshot per folder in your user profile. Includes open text files and unsaved edits (32 files, 1 MiB total). Hidden paths and common secret files are skipped. Keep your passphrase. Recovery opens a read-only copy.';
+        note.textContent = 'Manual and automatic snapshots are separate. Auto updates 1.5 s after edits until restart, project or permission change. Includes open text files and unsaved edits (32 files, 1 MiB total). Hidden paths and common secret files are skipped. Keep your passphrase. Recover to preview, then reopen copies as untitled tabs.';
         const password = document.createElement('input');
         password.type = 'password';
         password.autocomplete = 'off';
@@ -54,6 +143,10 @@ export class Recovery implements CommandContribution {
         preview.style.cssText = 'width:98%;height:34vh;font-family:monospace';
         list.hidden = preview.hidden = true;
         const current = () => panel.open && this.session.epoch === epoch && this.permissions.get('workspace-read') === 'allow';
+        const restore = document.createElement('button');
+        restore.className = 'theia-button';
+        restore.textContent = 'Restore as new tabs';
+        restore.hidden = true;
         const run = async (mode: string) => {
             if (this.busy) return;
             const roots = this.workspace.tryGetRoots();
@@ -61,50 +154,75 @@ export class Recovery implements CommandContribution {
                 status.textContent = 'Open one non-linked folder with workspace read permission set to Allow.';
                 return;
             }
+            if (mode === 'Stop auto') {
+                this.stop();
+                toggle.textContent = 'Enable auto';
+                status.textContent = 'Automatic recovery stopped. Snapshot retained.';
+                return;
+            }
+            const automatic = mode.endsWith('auto');
+            const saving = mode === 'Save snapshot' || mode === 'Enable auto';
+            const deleting = mode.startsWith('Delete');
             const secret = password.value;
-            if (mode !== 'Delete' && secret.length < 12) { status.textContent = 'Enter at least 12 characters.'; return; }
+            if (!deleting && secret.length < 12) { status.textContent = 'Enter at least 12 characters.'; return; }
             password.value = '';
             this.busy = true;
-            list.hidden = preview.hidden = true;
+            restore.hidden = list.hidden = preview.hidden = true;
+            restore.onclick = null;
             preview.value = '';
             list.replaceChildren();
             list.onchange = null;
             status.textContent = 'Working…';
             try {
-                const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(workspace));
-                const id = Array.from(new Uint8Array(hash), x => x.toString(16).padStart(2, '0')).join('');
-                const uri = new URI('user-storage:/user/nexcode-drafts-' + id + '.enc');
+                const uri = await this.location(workspace, automatic);
+                const context = automatic ? 'auto:' + workspace : workspace;
+                if (automatic && this.pending) await this.pending;
                 const exists = await this.files.exists(uri);
                 if (!current()) return;
-                if (mode === 'Save snapshot') {
+                if (saving) {
                     if (exists && !window.confirm('Replace the previous encrypted snapshot for this folder?')) { status.textContent = 'Cancelled.'; return; }
-                    const drafts: Draft[] = [];
-                    let length = 0;
-                    for (const view of this.editors.all) {
-                        const path = roots[0].resource.relative(view.editor.uri)?.toString();
-                        if (!path || view.isDisposed || /(^|\/)\.|\.(pem|key|p12|pfx|kdbx)$|credentials|secrets?/i.test(path)) continue;
-                        const text = (view.editor.document as { getText?: () => string }).getText?.();
-                        if (text === undefined) continue;
-                        if ((length += text.length) > 1048576 || drafts.length >= 32) throw new Error();
-                        drafts.push({ path, text });
-                    }
+                    const drafts = this.capture(roots[0].resource);
                     if (!drafts.length) { status.textContent = 'Open a supported file in this folder first.'; return; }
-                    const body = await sealDrafts(workspace, await draftKey(secret), drafts);
+                    const key = await draftKey(secret);
+                    const body = await sealDrafts(context, key, drafts);
                     if (!current()) return;
                     await this.files.create(uri, body, { overwrite: exists });
+                    if (!current()) return;
+                    if (automatic) {
+                        this.watch(uri, key, roots[0].resource, workspace);
+                        toggle.textContent = 'Stop auto';
+                        status.textContent = 'Automatic recovery enabled for this session.';
+                        return;
+                    }
                     status.textContent = 'Encrypted snapshot saved (' + drafts.length + ' files).';
                 } else if (!exists) status.textContent = 'No snapshot for this folder.';
-                else if (mode === 'Delete') {
+                else if (deleting) {
+                    if (automatic && this.auto) { status.textContent = 'Stop auto before deleting its snapshot.'; return; }
                     if (!window.confirm('Permanently delete this encrypted snapshot?')) { status.textContent = 'Cancelled.'; return; }
                     await this.files.delete(uri);
                     status.textContent = 'Snapshot deleted.';
                 } else {
-                    const drafts = await openDrafts(workspace, secret, (await this.files.read(uri)).value);
+                    const drafts = await openDrafts(context, secret, (await this.files.read(uri)).value);
                     if (!current()) return;
                     list.replaceChildren(...drafts.map((d, i) => new Option(d.path, String(i))));
                     list.onchange = () => { preview.value = drafts[list.selectedIndex].text; };
                     preview.value = drafts[0].text;
-                    list.hidden = preview.hidden = false;
+                    restore.hidden = list.hidden = preview.hidden = false;
+                    restore.onclick = async () => {
+                        if (this.busy || !current()) return;
+                        this.busy = true;
+                        try {
+                            for (const draft of drafts) {
+                                if (!current()) return;
+                                const suffix = draft.path.match(/\.[a-z0-9]{1,10}$/i)?.[0] ?? '.txt';
+                                const resource = await this.untitled.createUntitledResource(draft.text, suffix);
+                                if (!current()) { resource.dispose(); return; }
+                                await this.editors.open(resource.uri, { preview: false });
+                            }
+                            panel.close();
+                        } catch { status.textContent = 'Some tabs could not be opened. The backup is unchanged.'; }
+                        finally { this.busy = false; }
+                    };
                     status.textContent = 'Select a file and copy the text you need. Originals are unchanged.';
                 }
             } catch {
@@ -112,17 +230,23 @@ export class Recovery implements CommandContribution {
             } finally { this.busy = false; }
         };
         panel.append(heading, note, password);
-        for (const name of ['Save snapshot', 'Recover', 'Delete', 'Close']) {
+        const toggle = document.createElement('button');
+        toggle.className = 'theia-button';
+        toggle.textContent = this.auto ? 'Stop auto' : 'Enable auto';
+        toggle.onclick = () => void run(this.auto ? 'Stop auto' : 'Enable auto');
+        panel.append(toggle);
+        for (const name of ['Save snapshot', 'Recover', 'Delete', 'Recover auto', 'Delete auto', 'Close']) {
             const button = document.createElement('button');
             button.className = 'theia-button';
             button.textContent = name;
             button.onclick = () => name === 'Close' ? panel.close() : void run(name);
             panel.append(button);
         }
-        panel.append(status, list, preview);
+        panel.append(status, list, preview, restore);
         panel.onclose = () => {
             password.value = preview.value = '';
             list.onchange = null;
+            restore.onclick = null;
             panel.remove();
             if (this.panel === panel) this.panel = undefined;
         };

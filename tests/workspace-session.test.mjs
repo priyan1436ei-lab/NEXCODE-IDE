@@ -83,3 +83,10 @@ test('recovery rejects cross-project reads, tampering, wrong passwords and overs
     await assert.rejects(openDrafts('project', passphrase, JSON.stringify(modified)));
     await assert.rejects(sealDrafts('project', key, [{path:'x',text:'x'.repeat(1048577)}]));
 });
+
+test('auto and manual backups cannot be interchanged even for the same key and folder', async () => {
+    const key = await draftKey(passphrase);
+    const raw = await sealDrafts('auto:file:///folder', key, drafts);
+    await assert.rejects(openDrafts('file:///folder', passphrase, raw));
+    assert.deepEqual(await openDrafts('auto:file:///folder', passphrase, raw), drafts);
+});

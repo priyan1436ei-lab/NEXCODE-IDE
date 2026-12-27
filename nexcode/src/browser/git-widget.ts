@@ -52,7 +52,8 @@ export class GitWidget extends BaseWidget {
         refresh.textContent = 'Refresh';
         const filePath = document.createElement('input');
         filePath.setAttribute('aria-label', 'Git file path');
-        filePath.placeholder = 'Workspace-relative file path';
+        filePath.placeholder = 'Relative file path';
+        filePath.title = 'Path relative to the workspace root';
         const stagedDiffLabel = document.createElement('label');
         const stagedDiff = document.createElement('input');
         stagedDiff.type = 'checkbox';
@@ -227,7 +228,11 @@ export class GitWidget extends BaseWidget {
             }
             fragment.append(diff.slice(cursor));
             result.replaceChildren(fragment);
-            result.scrollTop = 0;
+            // Show the code before the file headers. Keep the complete patch
+            // available by scrolling up, without stealing keyboard focus.
+            const first = result.querySelector<HTMLElement>('.nexcode-git-hunk');
+            result.scrollTop = first ? first.getBoundingClientRect().top - result.getBoundingClientRect().top
+                + result.scrollTop - 8 : 0;
         };
         const review = async (background = false): Promise<void> => {
             if (!ready || writing || !scope) return;

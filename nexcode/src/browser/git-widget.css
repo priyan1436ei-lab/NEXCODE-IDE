@@ -9,13 +9,13 @@
 
 .nexcode-git-content input {
     box-sizing: border-box;
-    width: calc(100% - 110px);
-    margin: 8px 4px 8px 0;
+    width: 100%;
+    margin: 4px 0;
     border: 1px solid var(--theia-widget-border);
     border-radius: 4px;
     background: var(--theia-input-background);
     color: var(--theia-input-foreground);
-    padding: 8px;
+    padding: 6px;
 }
 
 .nexcode-git-content label {
@@ -34,13 +34,13 @@
 
 .nexcode-git-content select {
     box-sizing: border-box;
-    max-width: 100%;
-    margin: 8px 4px 8px 0;
+    width: 100%;
+    margin: 4px 0;
     border: 1px solid var(--theia-widget-border);
     border-radius: 4px;
     background: var(--theia-input-background);
     color: var(--theia-input-foreground);
-    padding: 8px;
+    padding: 6px;
 }
 
 .nexcode-git-status {
@@ -49,14 +49,18 @@
 }
 
 .nexcode-git-result {
-    max-height: 420px;
+    max-height: min(32vh, 300px);
     overflow: auto;
     white-space: pre-wrap;
     border: 1px solid var(--theia-widget-border);
     border-radius: 4px;
     background: var(--theia-editor-background);
     padding: 8px;
-    font-size: var(--theia-ui-font-size0);
+    font-family: var(--theia-code-font-family, monospace);
+    font-size: inherit;
+    line-height: 1.45;
+    margin: 6px 0;
+    scroll-margin: 8px;
 }
 
 .nexcode-git-paths {
@@ -94,17 +98,6 @@
     height: auto;
     white-space: normal;
     overflow-wrap: anywhere;
-}
-
-@container (max-width: 360px) {
-    .nexcode-git-content input:not([type="checkbox"]),
-    .nexcode-git-content select,
-    .nexcode-git-content .theia-button {
-        display: block;
-        width: 100%;
-        min-width: 0;
-        margin: 4px 0;
-    }
 }
 
 .nexcode-git-hunk {
@@ -156,11 +149,6 @@
     width: auto;
     margin: 0;
 }
-.nexcode-git-content input:not([type="checkbox"]), .nexcode-git-content select {
-    width: 100%;
-    margin: 4px 0;
-    padding: 6px;
-}
 .nexcode-git-content details { margin-bottom: 8px; }
 .nexcode-git-content summary {
     cursor: pointer;
@@ -183,13 +171,5 @@
 .nexcode-git-content .nexcode-git-path span { color: var(--theia-descriptionForeground); }
 .nexcode-git-path { background: var(--theia-input-background); }
 .nexcode-git-content :is(.nx-git-feedback,.nexcode-git-status) { margin: 6px 0; }
-.nexcode-git-content .nexcode-git-result {
-    max-height: min(32vh, 300px);
-    margin: 6px 0;
-    font-family: var(--theia-code-font-family, monospace);
-    font-size: inherit;
-    line-height: 1.45;
-    scroll-margin: 8px;
-}
 .nexcode-git-content .nexcode-git-hunk { min-height: 28px; }
 .nexcode-git-content :is(.nx-git-feedback, .nexcode-git-result):empty { display: none; }

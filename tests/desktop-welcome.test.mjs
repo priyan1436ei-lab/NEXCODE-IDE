@@ -2089,7 +2089,15 @@ test('developer journey: undo, redo, save, search and review in one Git workspac
         const measure = async (root, size) => {
             const report = await root.evaluate(el => {
                 const controls = [...el.querySelectorAll('button, input, select, summary')].filter(n => n.getClientRects().length);
-                return {width: el.clientWidth, overflow: el.scrollWidth - el.clientWidth,
+                const canvas = document.createElement('canvas').getContext('2d');
+                const placeholders = [...el.querySelectorAll('input[placeholder]')].filter(n => n.clientWidth && !n.value)
+                    .map(n => {
+                        const css = getComputedStyle(n);
+                        canvas.font = css.font;
+                        return {text:n.placeholder, fits:canvas.measureText(n.placeholder).width <=
+                            n.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)};
+                    });
+                return {placeholders, width: el.clientWidth, overflow: el.scrollWidth - el.clientWidth,
                     controls: controls.map(n => {
                         const css = getComputedStyle(n);
                         return {name:n.getAttribute('aria-label') || n.innerText, font:css.fontFamily,
@@ -2100,6 +2108,7 @@ test('developer journey: undo, redo, save, search and review in one Git workspac
             measures.push({size,...report});
             await writeFile('release-evidence/desktop/pointer-layout.json', JSON.stringify(measures,null,2));
             assert.ok(report.overflow <= 1, 'Horizontal overflow');
+            for (const field of report.placeholders) assert.ok(field.fits, 'Placeholder clipped: ' + field.text);
             for (const c of report.controls) {
                 assert.ok(c.px >= 12, 'Small font on ' + c.name);
                 assert.ok(!c.clipped, 'Clipped content on ' + c.name);
@@ -2120,6 +2129,20 @@ test('developer journey: undo, redo, save, search and review in one Git workspac
             const r = el.getBoundingClientRect();
             return el.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2));
         }), 'Diff hunk outside visible sidebar');
+        assert.ok(await panel.locator('.nexcode-git-result').evaluate((pre, text) => {
+            const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+            const box = pre.getBoundingClientRect();
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                const at = node.data.indexOf(text);
+                if (at < 0) continue;
+                const range = document.createRange();
+                range.setStart(node, at);
+                range.setEnd(node, at + text.length);
+                const r = range.getBoundingClientRect();
+                return r.top >= box.top && r.bottom <= box.bottom;
+            }
+            return false;
+        }, '+' + marker), 'New code must be visible without manual scrolling');
         await capture('git');
         await pointer(hunk);
         await page.getByText('Opened review notes.txt in the editor.',{exact:true}).waitFor();

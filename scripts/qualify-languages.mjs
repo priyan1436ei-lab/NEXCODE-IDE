@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 const require = createRequire(new URL('../language-host/package.json',import.meta.url));
 const rpc = require('vscode-jsonrpc/node');
@@ -21,7 +21,9 @@ try {
     const cleared = Promise.withResolvers();
     let edited = false;
     client.onNotification('textDocument/publishDiagnostics',p=>{
-        if (p.uri !== uri) return;
+        const key = value => process.platform === 'win32' ? fileURLToPath(value).toLowerCase() : fileURLToPath(value);
+        if (key(p.uri) !== key(uri)) return;
+        console.log('Diagnostics',p.diagnostics.map(d=>d.code));
         if (p.diagnostics.some(d=>d.code==='reportArgumentType')) diagnostic.resolve();
         if (edited && p.diagnostics.length===0) cleared.resolve();
     });
@@ -29,11 +31,13 @@ try {
     await client.sendRequest('initialize',{processId:process.pid,rootUri,capabilities:{},workspaceFolders:[{uri:rootUri,name:'example'}]});
     await client.sendNotification('initialized',{});
     await client.sendNotification('textDocument/didOpen',{textDocument:{uri,version:1,languageId:'python',text}});
+    console.log('Opened document');
     await diagnostic.promise;
     const pos = {textDocument:{uri},position:{line:1,character:11}};
     const def = await client.sendRequest('textDocument/definition',pos);
     assert.ok(def.some(link=>(link.uri || link.targetUri).endsWith('/model.py')));
     assert.ok((await client.sendRequest('textDocument/hover',pos)).contents);
+    console.log('Definition and hover resolved');
     edited = true;
     await client.sendNotification('textDocument/didChange',{textDocument:{uri,version:2},contentChanges:[{text:text.replace('"wrong"','42')}]});
     await cleared.promise;

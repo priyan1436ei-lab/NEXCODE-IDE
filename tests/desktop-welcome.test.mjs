@@ -1519,6 +1519,7 @@ test('shows Git branch and commits changes through the workbench', { timeout: 90
     await page.getByText('View', { exact: true }).click();
     await page.getByRole('menuitem', { name: 'Git', exact: true }).click();
     await page.getByText('On main • 1 changed path', { exact: true }).waitFor({ timeout: 30_000 });
+    await page.locator('.nexcode-git-content summary').click();
     const branchSelector = page.getByLabel('Git branch', { exact: true });
     await page.getByLabel('New Git branch', { exact: true }).fill('topic');
     page.once('dialog', dialog => void dialog.accept());
@@ -2070,17 +2071,73 @@ test('developer journey: undo, redo, save, search and review in one Git workspac
         await hit.dblclick();
         await page.getByText('View',{exact:true}).click();
         await page.getByRole('menuitem',{name:'Git',exact:true}).click();
-        await page.getByRole('button',{name:'Review unstaged diff for review notes.txt',exact:true}).click();
+        const panel = page.locator('.nexcode-git-content');
+        const pointer = async (target, hoverShot) => {
+            await target.waitFor({state:'visible'});
+            await target.scrollIntoViewIfNeeded();
+            const r = await target.boundingBox();
+            assert.ok(r && r.width > 0 && r.height > 0);
+            const x = r.x + r.width / 2, y = r.y + r.height / 2;
+            await page.mouse.move(x, y, {steps: 14});
+            assert.ok(await target.evaluate((el,p) => el.matches(':hover') &&
+                el.contains(document.elementFromPoint(p.x,p.y)), {x,y}), 'Pointer intercepted: ' + await target.innerText());
+            if (hoverShot) await capture(hoverShot);
+            await page.mouse.down();
+            await page.mouse.up();
+        };
+        const measures = [];
+        const measure = async (root, size) => {
+            const report = await root.evaluate(el => {
+                const controls = [...el.querySelectorAll('button, input, select, summary')].filter(n => n.getClientRects().length);
+                return {width: el.clientWidth, overflow: el.scrollWidth - el.clientWidth,
+                    controls: controls.map(n => {
+                        const css = getComputedStyle(n);
+                        return {name:n.getAttribute('aria-label') || n.innerText, font:css.fontFamily,
+                            px:parseFloat(css.fontSize), height:n.getBoundingClientRect().height,
+                            clipped:n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1};
+                    })};
+            });
+            measures.push({size,...report});
+            await writeFile('release-evidence/desktop/pointer-layout.json', JSON.stringify(measures,null,2));
+            assert.ok(report.overflow <= 1, 'Horizontal overflow');
+            for (const c of report.controls) {
+                assert.ok(c.px >= 12, 'Small font on ' + c.name);
+                assert.ok(!c.clipped, 'Clipped content on ' + c.name);
+            }
+        };
+        await pointer(panel.locator('summary'), 'hover-branches');
+        await panel.getByLabel('New Git branch').waitFor();
+        await measure(panel, '1024 branches');
+        await capture('branches');
+        await pointer(panel.locator('summary'));
+        await panel.getByLabel('New Git branch').waitFor({state:'hidden'});
+        await pointer(panel.getByRole('button',{name:'Review unstaged diff for review notes.txt',exact:true}), 'hover-file');
         await page.getByText('Reviewed unstaged diff for review notes.txt.',{exact:true}).waitFor();
+        assert.equal(await panel.getByRole('button',{name:'Resolve with Current Branch'}).count(),0);
+        const hunk = panel.locator('.nexcode-git-hunk').first();
+        await hunk.waitFor();
+        assert.ok(await hunk.evaluate(el => {
+            const r = el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2));
+        }), 'Diff hunk outside visible sidebar');
         await capture('git');
-        await page.getByRole('button',{name:'Project Pulse',exact:true}).click();
-        const pulse = page.getByRole('dialog',{name:'Project Pulse'});
-        await pulse.getByRole('button',{name:'Check Git'}).click();
-        await pulse.getByText('main · 1 changed · 0 conflicts',{exact:true}).waitFor();
-        await pulse.getByText('1 open · 0 unsaved',{exact:true}).waitFor();
-        await capture('pulse');
-        await page.keyboard.press('Escape');
-        await pulse.waitFor({state:'detached'});
+        await pointer(hunk);
+        await page.getByText('Opened review notes.txt in the editor.',{exact:true}).waitFor();
+        for (const [width,height] of [[1024,768],[1280,850],[1920,1080]]) {
+            await win.evaluate((w,size) => w.setSize(...size), [width,height]);
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+            await measure(panel, width + ' Git');
+            await pointer(page.getByRole('button',{name:'Project Pulse',exact:true}));
+            const pulse = page.getByRole('dialog',{name:'Project Pulse'});
+            await pointer(pulse.getByRole('button',{name:'Check Git'}));
+            await pulse.getByText('main · 1 changed · 0 conflicts',{exact:true}).waitFor();
+            await pulse.getByText('1 open · 0 unsaved',{exact:true}).waitFor();
+            await measure(pulse, width + ' Pulse');
+            await capture('pulse-' + width);
+            if (width === 1280) await pointer(pulse.getByRole('button',{name:'Close',exact:true}));
+            else await page.keyboard.press('Escape');
+            await pulse.waitFor({state:'detached'});
+        }
         assert.equal(git('diff','--cached','--name-only'),'');
     } catch (error) {
         await capture('failure').catch(() => {});

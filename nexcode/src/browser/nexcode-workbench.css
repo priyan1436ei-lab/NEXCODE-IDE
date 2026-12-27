@@ -390,3 +390,11 @@ dialog.nx-pulse {
 .nx-pulse details { margin: 8px 0 16px; }
 .nx-pulse summary { cursor: pointer; }
 .nx-pulse ol { max-height: 9em; overflow: auto; line-height: 1.6; font-variant-numeric: tabular-nums; }
+.nx-pulse button {
+    font: inherit;
+    font-weight: 600;
+    min-height: 32px;
+    cursor: pointer;
+}
+.nx-pulse button:disabled { cursor: default; }
+.nx-pulse :is(summary, button):focus-visible { outline: 2px solid var(--theia-focusBorder); outline-offset: 2px; }

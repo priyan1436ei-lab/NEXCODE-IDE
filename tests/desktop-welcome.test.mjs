@@ -1819,10 +1819,14 @@ test('project Command Prompt starts in the trusted project directory', { timeout
     await page.getByRole('button', { name: 'Open Folder' }).click();
     await page.getByRole('button', { name: 'Yes, I trust the authors' }).click();
     await page.getByText('Terminal', { exact: true }).waitFor();
-    page.once('dialog', dialog => void dialog.accept());
     await page.keyboard.press('Control+Shift+P');
-    await runPaletteCommand(page, page.locator('.quick-input-widget input'), 'New Command Prompt in Project');
-    await page.locator('.xterm').first().click();
+    t.after(async () => { if (!page.isClosed()) await page.screenshot({path: 'release-evidence/desktop/project-terminal.png'}); });
+    const picker = page.locator('.quick-input-widget input');
+    await picker.fill('>NEXCODE: New Command Prompt in Project');
+    await page.locator('.quick-input-list .monaco-list-row').filter({ hasText: 'New Command Prompt in Project' }).first().click();
+    await page.getByRole('button', { name: 'Start shell', exact: true }).click({ timeout: 12000 });
+    await page.locator('.xterm:visible').last().click();
+    await page.waitForTimeout(1000);
     const cmd = page.locator('.xterm-helper-textarea').last();
     await cmd.focus();
     await cmd.pressSequentially('echo PROJECT_OK>profile-check.txt');

@@ -2024,3 +2024,66 @@ test('starts bundled Pyright from the command palette in a trusted workspace', {
     await page.keyboard.press('Control+Shift+P');
     await runPaletteCommand(page,input,'NEXCODE: Stop Language Servers');
 });
+
+test('developer journey: undo, redo, save, search and review in one Git workspace', {timeout: 150_000}, async t => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'nexcode journey '));
+    t.after(() => cleanupDirectory(dir));
+    const file = path.join(dir, 'review notes.txt');
+    const git = (...args) => execFileSync('git', args, {cwd: dir, encoding: 'utf8'});
+    git('init', '-q', '-b', 'main');
+    await writeFile(file, 'original');
+    git('add', '.');
+    git('-c', 'user.name=Desktop Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'seed');
+    const {page, app} = await openWorkbench(t, dir);
+    const win = await app.browserWindow(page);
+    const capture = name => page.screenshot({path: 'release-evidence/desktop/journey-' + name + '.png'});
+    const marker = 'NEXCODE_REVIEW_274';
+    try {
+        await page.getByRole('button', {name:'Open Folder'}).click();
+        await page.getByRole('button', {name:'Yes, I trust the authors'}).click();
+        await page.keyboard.press('Control+Shift+E');
+        await page.getByText('review notes.txt', {exact:true}).first().dblclick();
+        const editor = page.locator('.monaco-editor').first();
+        const line = editor.locator('.view-line').first();
+        await line.filter({hasText:'original'}).waitFor();
+        await editor.click();
+        await page.keyboard.press('Control+A');
+        await page.keyboard.insertText(marker);
+        await line.filter({hasText:marker}).waitFor();
+        await page.keyboard.press('Control+Z');
+        await line.filter({hasText:'original'}).waitFor();
+        await page.keyboard.press('Control+Y');
+        await line.filter({hasText:marker}).waitFor();
+        await page.keyboard.press('Control+S');
+        for (let i=0; i<100 && (await readFile(file,'utf8')).trim() !== marker; i++)
+            await new Promise(resolve => setTimeout(resolve,100));
+        assert.equal((await readFile(file,'utf8')).trim(),marker);
+        assert.match(git('diff','--','review notes.txt'), /\+NEXCODE_REVIEW_274/);
+        await win.evaluate(w => w.setSize(1024,768));
+        await page.keyboard.press('Control+Shift+F');
+        const search = page.locator('#search-input-field');
+        await search.fill('');
+        await search.pressSequentially(marker);
+        const hit = page.locator('.resultLine[title="NEXCODE_REVIEW_274"]');
+        await hit.waitFor({timeout:20000});
+        await capture('search');
+        await hit.dblclick();
+        await page.getByText('View',{exact:true}).click();
+        await page.getByRole('menuitem',{name:'Git',exact:true}).click();
+        await page.getByRole('button',{name:'Review unstaged diff for review notes.txt',exact:true}).click();
+        await page.getByText('Reviewed unstaged diff for review notes.txt.',{exact:true}).waitFor();
+        await capture('git');
+        await page.getByRole('button',{name:'Project Pulse',exact:true}).click();
+        const pulse = page.getByRole('dialog',{name:'Project Pulse'});
+        await pulse.getByRole('button',{name:'Check Git'}).click();
+        await pulse.getByText('main · 1 changed · 0 conflicts',{exact:true}).waitFor();
+        await pulse.getByText('1 open · 0 unsaved',{exact:true}).waitFor();
+        await capture('pulse');
+        await page.keyboard.press('Escape');
+        await pulse.waitFor({state:'detached'});
+        assert.equal(git('diff','--cached','--name-only'),'');
+    } catch (error) {
+        await capture('failure').catch(() => {});
+        throw error;
+    }
+});

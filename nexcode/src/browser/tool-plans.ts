@@ -87,3 +87,11 @@ export function firstConflict(text: string) {
     }
     throw new Error('Incomplete conflict markers.');
 }
+
+export function wslPath(distro: string, folder: string): string {
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/.test(distro) || distro.endsWith('.') ||
+        !folder.startsWith('/') || folder.length > 1024 ||
+        folder.slice(1).split('/').some(part => !part || part === '.' || part === '..' || /[. ]$|[\\:*?"<>|\x00-\x1f]/.test(part)))
+        throw new Error('Enter a WSL distribution and absolute Linux folder such as /home/user/project.');
+    return 'file://wsl.localhost/' + distro + '/' + folder.slice(1).split('/').map(encodeURIComponent).join('/');
+}

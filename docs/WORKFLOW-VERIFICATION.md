@@ -27,3 +27,11 @@ Above 1,024 sources or 12 MiB, the workspace scanner retains a path index and co
 For C, C++ or Rust install lldb-dap or a DAP-enabled GDB on PATH, build a local binary with debug symbols, then select the LLDB or GDB launch configuration. Set program to your actual binary path if it differs from main or main.exe in the workspace root. Only launch is supported. Unit tests check the adapter command, not native execution.
 
 In Database, select Browse tables to inspect SQLite tables and views. Columns, Count and First 100 rows run read-only queries against the workspace database. Switching workspace clears the query and results.
+
+## Settings sync and WSL
+
+Open NEXCODE Settings and expand Sync profile over HTTPS. Use a trusted HTTPS JSON object endpoint that accepts GET and PUT, allows the application origin and headers through CORS, exposes a strong ETag and enforces If-Match and If-None-Match. Use a dedicated test object first. Optional bearer access requires secret permission. Enter the token after the URL. Each transfer needs explicit confirmation. No background sync is enabled.
+
+Capture and inspect your settings before Upload draft. On another machine use Download draft, review the preferences and choose Apply profile. Save local edits before downloading. Upload to an existing object requires a previously obtained version. If another client updates it, save the local draft separately, retrieve the new version and reconcile the changes. Only allowlisted presentation preferences and the profile name are portable.
+
+On Windows, start an installed WSL distribution. From the command palette select NEXCODE: Open WSL Workspace Folder. Enter its distribution name and a Linux directory such as /home/user/project. This opens a Windows file share. It does not install a remote execution agent. Validate saving, watching and Git on the intended Windows/WSL setup before using it for production work.

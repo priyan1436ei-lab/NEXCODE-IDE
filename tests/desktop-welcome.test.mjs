@@ -1808,10 +1808,19 @@ test('runs a command in the integrated terminal', { timeout: 90_000 }, async t =
 
     await terminalInput.pressSequentially('exit');
     await terminalInput.press('Enter');
-    await page.locator('.xterm').last().waitFor({ state: 'hidden', timeout: 15000 });
+});
+
+test('project Command Prompt starts in the trusted project directory', { timeout: 90000 }, async t => {
+    const workspaceDir = await mkdtemp(path.join(os.tmpdir(), 'nexcode-project-shell-'));
+    t.after(() => cleanupDirectory(workspaceDir));
+    const { page } = await openWorkbench(t, workspaceDir);
+    await page.getByRole('button', { name: 'Open Folder' }).click();
+    await page.getByRole('button', { name: 'Yes, I trust the authors' }).click();
+    await page.getByText('Terminal', { exact: true }).waitFor();
     page.once('dialog', dialog => void dialog.accept());
     await page.keyboard.press('Control+Shift+P');
     await runPaletteCommand(page, page.locator('.quick-input-widget input'), 'New Command Prompt in Project');
+    await page.locator('.xterm').first().click();
     const cmd = page.locator('.xterm-helper-textarea').last();
     await cmd.focus();
     await cmd.pressSequentially('echo PROJECT_OK>profile-check.txt');

@@ -1,3 +1,5 @@
+import { SecurityService } from '../common/security-service';
+import { enforceNetworkMode } from '../common/managed-network';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget } from '@theia/core/lib/browser';
 import { PermissionService } from './permission-service';
@@ -7,7 +9,9 @@ import { parsePreviewSelection } from './design-inspection';
 export class DesignWidget extends BaseWidget {
     static readonly ID = 'nexcode.design';
 
-    constructor(@inject(PermissionService) private readonly permissions: PermissionService) {
+    private generation = 0;
+    constructor(@inject(SecurityService) private readonly securityService: SecurityService,
+        @inject(PermissionService) private readonly permissions: PermissionService) {
         super();
         this.id = DesignWidget.ID;
         this.title.label = 'Design';
@@ -71,6 +75,7 @@ export class DesignWidget extends BaseWidget {
         stop.className = 'theia-button';
         stop.textContent = 'Stop preview';
         const clear = () => {
+            this.generation++;
             frame.removeAttribute('src');
             selected.textContent = '';
             status.textContent = 'Preview stopped.';
@@ -96,6 +101,8 @@ export class DesignWidget extends BaseWidget {
     }
 
     private async loadPreview(previewUrl: string, frame: HTMLIFrameElement, status: HTMLElement): Promise<void> {
+        const generation = ++this.generation;
+        frame.removeAttribute('src');
         status.textContent = 'Loading preview...';
         try {
             if (this.permissions.get('network') === 'deny') {
@@ -107,9 +114,13 @@ export class DesignWidget extends BaseWidget {
                 || parsed.username || parsed.password || parsed.origin === window.location.origin) {
                 throw new Error('Preview URLs must be local loopback HTTP(S) endpoints.');
             }
+            const mode = await this.securityService.managedNetworkMode();
+            if (this.isDisposed || generation !== this.generation) return;
+            enforceNetworkMode(mode, parsed.toString());
             frame.src = parsed.toString();
             status.textContent = `Preview requested: ${parsed.toString()}`;
         } catch (error) {
+            if (this.isDisposed || generation !== this.generation) return;
             frame.removeAttribute('src');
             status.textContent = `Preview blocked: ${error instanceof Error ? error.message : String(error)}`;
         }

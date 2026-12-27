@@ -472,6 +472,14 @@ test('sends an API request and inspects the response', { timeout: 90_000 }, asyn
     await page.getByText('{"received":"{\\"name\\":\\"NEXCODE\\"}"}', { exact: true })
         .waitFor({ timeout: 30_000 });
     await page.getByLabel('Request URL').fill(`http://127.0.0.1:${address.port}/slow`);
+    assert.equal(await page.locator('.nexcode-api-response-body').textContent(), '');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await page.getByText('Sending request...', { exact: true }).waitFor();
+    await page.getByLabel('Request URL').fill(`http://127.0.0.1:${address.port}/second`);
+    await page.getByLabel('Request body').fill('second');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await page.getByText('{"received":"second"}', { exact: true }).waitFor();
+    await page.getByLabel('Request URL').fill(`http://127.0.0.1:${address.port}/slow`);
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await page.getByText('Sending request...', { exact: true }).waitFor({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -2071,6 +2079,7 @@ test('developer journey: undo, redo, save, search and review in one Git workspac
         await page.getByText('View',{exact:true}).click();
         await page.getByRole('menuitem',{name:'Git',exact:true}).click();
         await page.getByRole('button',{name:'Review unstaged diff for review notes.txt',exact:true}).click();
+        assert.equal(await page.getByRole('button',{name:'Review unstaged diff for review notes.txt',exact:true}).getAttribute('aria-pressed'), 'true');
         await page.getByText('Reviewed unstaged diff for review notes.txt.',{exact:true}).waitFor();
         await capture('git');
         await page.getByRole('button',{name:'Project Pulse',exact:true}).click();

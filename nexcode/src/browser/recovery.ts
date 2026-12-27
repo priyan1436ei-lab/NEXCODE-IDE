@@ -85,15 +85,15 @@ export class Recovery implements CommandContribution {
             try {
                 const drafts = this.capture(root);
                 if (!drafts.length) return;
-                const body = await sealDrafts('auto:' + workspace, key, drafts);
-                if (!active()) return;
-                this.pending = this.files.create(uri, body, { overwrite: true });
-                await this.pending;
-                // Keep encrypted data only. Rotate after the current snapshot was saved.
-                if (active()) {
+                this.pending = (async () => {
+                    const body = await sealDrafts('auto:' + workspace, key, drafts);
+                    if (!active()) return;
+                    await this.files.create(uri, body, { overwrite: true });
+                    if (!active()) return;
                     const slot = Math.floor(Date.now() / 60000) % 8;
                     await this.files.create(new URI(uri.toString() + '.' + slot), body, { overwrite: true });
-                }
+                })();
+                await this.pending;
             } catch {
                 if (active()) {
                     this.stop();
@@ -230,7 +230,10 @@ export class Recovery implements CommandContribution {
                     await this.files.delete(uri);
                     if (automatic) for (let i = 0; i < 8; i++) {
                         const file = new URI(uri.toString() + '.' + i);
-                        if (current() && await this.files.exists(file)) await this.files.delete(file);
+                        if (!current()) return;
+                        const present = await this.files.exists(file);
+                        if (!current()) return;
+                        if (present) await this.files.delete(file);
                     }
                     status.textContent = 'Snapshot deleted.';
                 } else {

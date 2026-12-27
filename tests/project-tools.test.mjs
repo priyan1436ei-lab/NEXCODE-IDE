@@ -85,3 +85,46 @@ test('WSL folder links are limited to the WSL sharing host', async () => {
     for (const path of ['/home/../repo','//other','/home/back\\slash','/a:foo','/home/.']) assert.throws(()=>wslPath('Debian',path));
     assert.throws(()=>wslPath('bad/host','/home/user'));
 });
+
+test('out-of-order compiler results are invalid when an unsaved dependency changes, opens or closes', async () => {
+    const { sameOverlay } = await import('../nexcode/lib/common/source-index.js');
+    const before = new Map([['main.ts','run()'],['dep.ts','old']]);
+    assert.ok(sameOverlay(before,new Map([...before].reverse())));
+    assert.ok(!sameOverlay(before,new Map(before).set('dep.ts','new')));
+    assert.ok(!sameOverlay(before,new Map(before).set('new.ts','')));
+    assert.ok(!sameOverlay(before,new Map([['main.ts','run()']])));
+});
+
+test('rename rechecks every distinct target before editing and rejects external changes', async () => {
+    const { verifyRenameTargets } = await import('../nexcode/lib/common/source-index.js');
+    const sources = new Map([['a.ts','a'],['b.ts','b']]);
+    const targets = ['a.ts','a.ts','b.ts'];
+    const reads = [];
+    await verifyRenameTargets(targets,sources,async path => { reads.push(path); return sources.get(path); });
+    assert.deepEqual(reads,['a.ts','b.ts']);
+    await assert.rejects(verifyRenameTargets(targets,sources,async path => path==='a.ts'?'a':'changed'),/cancelled/);
+    await assert.rejects(verifyRenameTargets(['../escape.ts'],sources,async () => assert.fail()),/cancelled/);
+});
+
+test('language server stop during startup drains once before a new project starts', async () => {
+    const { ServerPool } = await import('../language-host/lifecycle.js');
+    const pool = new ServerPool();
+    const ready = Promise.withResolvers();
+    const events = [];
+    const first = pool.start('Python',0,()=>({
+        start:()=>ready.promise, dispose:()=>events.push('closed')
+    }));
+    await Promise.resolve();
+    const closing = pool.stop();
+    const second = pool.start('Python',1,()=>({
+        start:()=>events.push('started'),dispose:()=>events.push('stopped')
+    }));
+    ready.resolve();
+    assert.equal(await first,false);
+    await closing;
+    assert.equal(await second,true);
+    assert.deepEqual(events,['closed','started']);
+    await Promise.all([pool.stop(),pool.stop()]);
+    assert.deepEqual(events,['closed','started','stopped']);
+    assert.equal(await pool.start('Python',1,()=>assert.fail()),false);
+});

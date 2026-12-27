@@ -47,3 +47,18 @@ export class SourceIndex {
         return files;
     }
 }
+
+// Compare editor membership as well as text. Closing a dirty document must invalidate its overlay.
+export function sameOverlay(before: ReadonlyMap<string,string>, now: ReadonlyMap<string,string>): boolean {
+    if (before.size !== now.size) return false;
+    for (const [path, text] of before) if (now.get(path) !== text) return false;
+    return true;
+}
+
+export async function verifyRenameTargets(paths: string[], snapshot: ReadonlyMap<string,string>,
+    read: (path: string) => Promise<string>): Promise<void> {
+    for (const path of new Set(paths)) {
+        if (!safeSourcePath(path) || !snapshot.has(path) || await read(path) !== snapshot.get(path))
+            throw new Error('Rename cancelled because a target changed. Retry with a fresh project snapshot.');
+    }
+}

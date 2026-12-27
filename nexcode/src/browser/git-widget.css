@@ -126,3 +126,9 @@
     outline: 1px solid var(--theia-focusBorder);
     text-decoration: underline;
 }
+
+.nexcode-git-path[aria-pressed="true"] {
+    background: var(--theia-list-activeSelectionBackground);
+    color: var(--theia-list-activeSelectionForeground);
+    box-shadow: inset 3px 0 var(--theia-focusBorder);
+}

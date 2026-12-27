@@ -1,5 +1,6 @@
 import { injectable, inject } from '@theia/core/shared/inversify';
 import { CommandContribution, CommandRegistry, MessageService } from '@theia/core/lib/common';
+import { ConfirmDialog } from '@theia/core/lib/browser/dialogs';
 import { isWindows } from '@theia/core/lib/common/os';
 import { TerminalService } from '@theia/terminal/lib/browser/base/terminal-service';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
@@ -24,6 +25,8 @@ export class WorkspaceTerminal implements CommandContribution {
         ]) {
             commands.registerCommand({ id: 'nexcode.terminal.' + profile.id, label: 'NEXCODE: New ' + profile.name + ' in Project' }, {
                 execute: async () => {
+                    await this.workspace.ready;
+                    await this.trust.getWorkspaceTrust();
                     const epoch = this.session.epoch;
                     const roots = this.workspace.tryGetRoots();
                     const allowed = () => epoch === this.session.epoch && this.trust.currentWorkspaceTrust === true
@@ -32,10 +35,14 @@ export class WorkspaceTerminal implements CommandContribution {
                         void this.messages.warn('Open one trusted local folder and review shell permission first.');
                         return;
                     }
-                    if (this.permissions.get('shell') === 'ask' && !window.confirm('Start ' + profile.name + ' with your Windows account privileges in this project?')) return;
+                    if (this.permissions.get('shell') === 'ask' && !await new ConfirmDialog({
+                        title: 'Project terminal', ok: 'Start shell', cancel: 'Cancel',
+                        msg: 'Start ' + profile.name + ' with your Windows account privileges in this project?'
+                    }).open()) return;
+                    if (!allowed()) return;
                     const term = await this.terminals.newTerminal({
-                        title: profile.name, shellPath: profile.path, shellArgs: profile.args,
-                        cwd: roots[0].resource, destroyTermOnClose: true, useServerTitle: false
+                        title: profile.name, shellPath: profile.path.split('/').join('\\'), shellArgs: profile.args,
+                        cwd: roots[0].resource.toString(), destroyTermOnClose: true, useServerTitle: false
                     });
                     const close = () => term.dispose();
                     const switched = this.session.onDidSwitch(close);
@@ -43,9 +50,9 @@ export class WorkspaceTerminal implements CommandContribution {
                     term.disposed.connect(() => { switched.dispose(); changed.dispose(); });
                     if (!allowed()) { close(); return; }
                     try {
-                        await term.start();
-                        if (!allowed() || term.isDisposed) { close(); return; }
                         await this.terminals.open(term);
+                        if (!allowed() || term.isDisposed) { close(); return; }
+                        await term.start();
                     } catch {
                         close();
                         void this.messages.error('Unable to launch ' + profile.name + '. Check the Windows installation path.');

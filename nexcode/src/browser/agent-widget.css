@@ -99,3 +99,60 @@
     flex-wrap: wrap;
     gap: 8px;
 }
+
+body[data-nx-agent-face="mono"] { --nx-agent-face: "Cascadia Mono", Consolas, monospace; }
+body[data-nx-agent-face="humanist"] { --nx-agent-face: "Segoe UI", "Trebuchet MS", sans-serif; }
+body[data-nx-agent-face="serif"] { --nx-agent-face: Georgia, Cambria, serif; }
+body[data-nx-agent-size="12"] { --nx-agent-size: 12px; }
+body[data-nx-agent-size="16"] { --nx-agent-size: 16px; }
+body[data-nx-agent-size="18"] { --nx-agent-size: 18px; }
+body[data-nx-agent-size="20"] { --nx-agent-size: 20px; }
+body[data-nx-agent-spacing="compact"] { --nx-agent-height: 1.35; }
+body[data-nx-agent-spacing="relaxed"] { --nx-agent-height: 1.8; }
+
+.nexcode-agent-widget { container-type: inline-size; }
+.nexcode-agent-content,
+.nexcode-agent-plan,
+.nexcode-settings-content .nx-agent-sample {
+    font-family: var(--nx-agent-face, system-ui, sans-serif);
+    font-size: var(--nx-agent-size, 14px);
+    line-height: var(--nx-agent-height, 1.55);
+    overflow-wrap: anywhere;
+}
+.nexcode-agent-content { margin-inline: auto; box-sizing: border-box; }
+.nexcode-agent-content h2 { font-size: 1.4em; letter-spacing: -.025em; }
+.nexcode-agent-form-actions,
+.nexcode-agent-form select:first-child,
+.nexcode-agent-form input[type="password"] { grid-column: 1 / -1; }
+.nexcode-agent-form :is(input, select, textarea) { min-width: 0; max-width: 100%; }
+.nexcode-agent-form :is(.nexcode-agent-timeout, .nexcode-agent-role) { flex-wrap: wrap; }
+.nexcode-agent-content .theia-button {
+    box-sizing: border-box;
+    white-space: normal;
+    height: auto;
+    min-height: 30px;
+    line-height: 1.35;
+    padding: 7px 12px;
+    margin: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+[data-nx-glass] .nexcode-agent-form {
+    background: var(--nx-chrome);
+    border: 1px solid var(--nx-rim);
+    border-radius: 18px;
+    box-shadow: inset 0 1px #ffffff18;
+    padding: 14px;
+    gap: 12px;
+}
+[data-nx-glass] :is(.nexcode-agent-plan, .nexcode-agent-change-preview) {
+    border-color: var(--nx-rim);
+    border-radius: 13px;
+    padding: 16px;
+}
+@container (max-width: 560px) {
+    .nexcode-agent-form { grid-template-columns: minmax(0, 1fr); }
+    .nexcode-agent-role select { width: 100%; }
+    .nexcode-agent-content { padding: 10px; }
+    .nexcode-agent-content .theia-button { flex: 1 1 145px; }
+}

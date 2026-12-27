@@ -1,3 +1,5 @@
+import { enforceNetworkMode } from '../common/managed-network';
+import { SecurityService } from '../common/security-service';
 import { WorkspaceSession } from './workspace-session';
 import { checkProviderAccess, selectionEvent, workspaceModels } from './model-session';
 import { inject, injectable } from '@theia/core/shared/inversify';
@@ -17,7 +19,8 @@ export class ModelWidget extends BaseWidget {
     private discoveryRequest?: AbortController;
     private discovered?: { provider: string; endpoint: string; models: Set<string> };
 
-    constructor(@inject(WorkspaceSession) private readonly session: WorkspaceSession,
+    constructor(@inject(SecurityService) private readonly securityService: SecurityService,
+        @inject(WorkspaceSession) private readonly session: WorkspaceSession,
         @inject(PermissionService) private readonly permissions: PermissionService) {
         super();
         this.id = ModelWidget.ID;
@@ -168,8 +171,11 @@ export class ModelWidget extends BaseWidget {
         cancel.disabled = false;
         try {
             const request = createModelListRequest(providerValue, endpointValue, apiKey);
+            enforceNetworkMode(await this.securityService.managedNetworkMode(), request.url);
+            if (this.isDisposed) return;
+            controller.signal.throwIfAborted();
             checkProviderAccess(this.permissions, request.url, 'Discover models');
-            const response = await fetch(request.url, { ...request.init, redirect: 'error', signal: controller.signal });
+            const response = await fetch(request.url, { ...request.init, credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', signal: controller.signal });
             if (response.status === 401 || response.status === 403) throw new Error('Access refused. Check the API key and provider permissions.');
             if (response.status === 429) throw new Error('Provider rate limit or quota reached. Try again later.');
             if (!response.ok) {

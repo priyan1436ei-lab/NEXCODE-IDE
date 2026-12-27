@@ -3,7 +3,7 @@ import { editorControls } from './editor-controls';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget } from '@theia/core/lib/browser';
 import { applyGlass, defaultGlass, glassFields, glassStorageKey, loadGlass, nexcodeThemes, themeOptions } from './nexcode-themes';
-import { profileFields, parseWorkbenchProfile, serializeWorkbenchProfile, workbenchPresets } from './workbench-profile';
+import { terminalFields, profileFields, parseWorkbenchProfile, serializeWorkbenchProfile, workbenchPresets } from './workbench-profile';
 import { PreferenceScope, PreferenceService } from '@theia/core/lib/common';
 
 @injectable()
@@ -118,7 +118,7 @@ export class SettingsWidget extends BaseWidget {
         }
         shortcuts.append(shortcutsHeading, list);
 
-        content.append(heading, gallery, themeLabel, this.buildGlass(), fontLabel, fontFamilyLabel, this.buildEditorControls(), this.buildProfiles(), shortcuts);
+        content.append(heading, gallery, themeLabel, this.buildGlass(), fontLabel, fontFamilyLabel, this.buildTerminal(), this.buildEditorControls(), this.buildProfiles(), shortcuts);
         this.node.append(content);
     }
     private buildGlass(): HTMLElement {
@@ -127,7 +127,7 @@ export class SettingsWidget extends BaseWidget {
         const heading = document.createElement('h3');
         heading.textContent = 'Liquid Glass';
         const hint = document.createElement('p');
-        hint.textContent = 'Choose Glass Midnight or Glass Dawn above. These controls are saved locally, separately from editor profiles.';
+        hint.textContent = 'Glass effects use Dawn or Midnight. Agent text changes apply to every theme. These controls stay on this device.';
         const status = document.createElement('p');
         status.setAttribute('role', 'status');
         section.append(heading, hint);
@@ -166,8 +166,78 @@ export class SettingsWidget extends BaseWidget {
             for (const [key, select] of inputs) select.value = settings[key];
             save();
         });
-        section.append(reset, status);
+        const sample = document.createElement('p');
+        sample.className = 'nx-agent-sample';
+        sample.textContent = 'Agent preview · Review changes before applying them.';
+        section.append(sample, reset, status);
         return section;
+    }
+
+    private buildTerminal(): HTMLElement {
+        const panel = document.createElement('section');
+        panel.className = 'nx-terminal-controls';
+        const title = document.createElement('h3');
+        title.textContent = 'Terminal appearance';
+        const status = document.createElement('p');
+        status.setAttribute('role', 'status');
+        const preview = document.createElement('pre');
+        preview.textContent = 'PS C:\\Workspace> git status';
+        preview.className = 'nx-terminal-sample';
+        panel.append(title, preview);
+        for (const [key, field] of Object.entries(terminalFields)) {
+            const row = document.createElement('div');
+            row.className = 'nx-editor-option';
+            const label = document.createElement('label');
+            label.textContent = field.label;
+            const input = field.choices ? document.createElement('select') : document.createElement('input');
+            if (input instanceof HTMLSelectElement) {
+                for (const choice of field.choices!) input.append(new Option(choice, choice));
+            } else {
+                input.type = typeof field.fallback === 'boolean' ? 'checkbox' : typeof field.fallback === 'number' ? 'number' : 'text';
+                if (field.min !== undefined) { input.min = String(field.min); input.max = String(field.max); }
+            }
+            input.setAttribute('aria-label', field.label);
+            const reset = document.createElement('button');
+            reset.type = 'button';
+            reset.className = 'theia-button secondary';
+            reset.textContent = 'Reset';
+            reset.setAttribute('aria-label', 'Reset ' + field.label);
+            const sync = (): void => {
+                const value = this.preferences.get(key, field.fallback);
+                if (input instanceof HTMLInputElement && input.type === 'checkbox') input.checked = value === true;
+                else input.value = String(value);
+                if (key.endsWith('.fontFamily')) preview.style.fontFamily = String(value);
+                if (key.endsWith('.fontSize')) preview.style.fontSize = value + 'px';
+                reset.disabled = input.disabled || this.preferences.inspectInScope(key, PreferenceScope.User) === undefined;
+            };
+            const save = async (clear: boolean): Promise<void> => {
+                if (input.disabled) return;
+                const value = input instanceof HTMLInputElement && input.type === 'checkbox' ? input.checked :
+                    typeof field.fallback === 'number' ? Number(input.value) : input.value;
+                reset.disabled = input.disabled = true;
+                try {
+                    if (!clear) serializeWorkbenchProfile({ schemaVersion: 1, name: 'Terminal', preferences: { [key]: value } });
+                    await this.preferences.set(key, clear ? undefined : value, PreferenceScope.User);
+                    status.textContent = field.label + (clear ? ' reset.' : ' saved.');
+                } catch {
+                    status.textContent = 'Could not save ' + field.label + '. Check the value and your settings file.';
+                } finally {
+                    input.disabled = false;
+                    sync();
+                }
+            };
+            this.addEventListener(input, 'change', () => void save(false));
+            this.addEventListener(reset, 'click', () => void save(true));
+            this.toDispose.push(this.preferences.onPreferenceChanged(event => {
+                if (event.preferenceName === key) sync();
+            }));
+            sync();
+            label.append(input);
+            row.append(label, reset);
+            panel.append(row);
+        }
+        panel.append(status);
+        return panel;
     }
 
     private buildEditorControls(): HTMLElement {
@@ -253,7 +323,7 @@ export class SettingsWidget extends BaseWidget {
         const heading = document.createElement('h3');
         heading.textContent = 'Workbench profiles';
         const info = document.createElement('p');
-        info.textContent = 'Customize editor appearance and behavior. Profiles apply only to user preferences, not workspace permissions or credentials.';
+        info.textContent = 'Customize editor behavior and terminal appearance. Profiles apply only to user preferences, not workspace permissions or credentials.';
         const select = document.createElement('select');
         select.setAttribute('aria-label', 'Workbench preset');
         for (const preset of workbenchPresets) {

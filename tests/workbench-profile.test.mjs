@@ -96,3 +96,34 @@ test('toolbar settings resolve only known command identifiers', () => {
     assert.deepEqual(parseToolbar('{"density":"compact","pinned":["api","api","arbitrary"]}'),
         {density:'compact', pinned:['api']});
 });
+
+test('terminal presentation profiles exclude commands, environment and unsafe fonts', () => {
+    const profile = { schemaVersion: 1, name: 'Console', preferences: {
+        'terminal.integrated.fontSize': 18, 'terminal.integrated.fontFamily': 'Cascadia Mono, monospace',
+        'terminal.integrated.cursorBlinking': true, 'terminal.integrated.cursorStyle': 'underline'
+    } };
+    assert.deepEqual(parseWorkbenchProfile(serializeWorkbenchProfile(profile)), profile);
+    for (const preferences of [
+        { 'terminal.integrated.fontFamily': 'url(https://example.com/font)' },
+        { 'terminal.integrated.fontSize': 49 }, { 'terminal.integrated.fontSize': 0 },
+        { 'terminal.integrated.env.windows': 'unsupported' }, { 'terminal.integrated.cursorStyle': 'bar' },
+        { 'terminal.integrated.cursorBlinking': 'true' }
+    ]) assert.throws(() => serializeWorkbenchProfile({ ...profile, preferences }), /invalid preference/);
+});
+
+test('agent typography accepts local choices and ignores invalid or legacy fields', async () => {
+    const { defaultGlass, loadGlass } = await import('../nexcode/lib/browser/nexcode-themes.js');
+    const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    let raw = JSON.stringify({ accent: 'mint' });
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => raw } });
+    try {
+        assert.deepEqual(loadGlass(), { ...defaultGlass, accent: 'mint' });
+        raw = JSON.stringify({ agentFace: 'mono', agentSize: '16', agentSpacing: 'relaxed' });
+        assert.deepEqual(loadGlass(), { ...defaultGlass, ...JSON.parse(raw) });
+        raw = JSON.stringify({ agentFace: 'url(example)', agentSize: '1', agentSpacing: 'untrusted' });
+        assert.deepEqual(loadGlass(), defaultGlass);
+    } finally {
+        if (before) Object.defineProperty(globalThis, 'localStorage', before);
+        else delete globalThis.localStorage;
+    }
+});

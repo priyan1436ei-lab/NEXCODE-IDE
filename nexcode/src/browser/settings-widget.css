@@ -89,3 +89,20 @@
     .nx-editor-option:not([hidden]) { padding-block: 10px; align-items: end; }
     .nx-editor-option label { overflow-wrap: anywhere; }
 }
+
+.nx-terminal-controls {
+    margin-block: 20px;
+    border-radius: 16px;
+    border: 1px solid var(--theia-widget-border);
+    padding: 16px;
+}
+.nx-terminal-controls h3 { margin-top: 0; }
+.nx-terminal-sample, .nx-agent-sample {
+    padding: 12px;
+    background: var(--theia-editor-background);
+    border-radius: 10px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.nx-terminal-sample { color: var(--theia-terminal-foreground); background: var(--theia-terminal-background); }
+[data-nx-glass] .nx-terminal-controls { background: var(--nx-chrome); border-color: var(--nx-rim); }

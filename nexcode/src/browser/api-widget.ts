@@ -1,3 +1,5 @@
+import { enforceNetworkMode } from '../common/managed-network';
+import { SecurityService } from '../common/security-service';
 import { WorkspaceSession } from './workspace-session';
 import { validateApiRequest, readBoundedResponse } from './api-policy';
 import { inject, injectable } from '@theia/core/shared/inversify';
@@ -25,6 +27,7 @@ export class ApiWidget extends BaseWidget {
     private activeRequest?: AbortController;
 
     constructor(
+        @inject(SecurityService) private readonly securityService: SecurityService,
         @inject(WorkspaceSession) private readonly session: WorkspaceSession,
         @inject(PermissionService) private readonly permissions: PermissionService,
         @inject(WorkspaceService) private readonly workspaceService: WorkspaceService
@@ -376,12 +379,16 @@ export class ApiWidget extends BaseWidget {
             }
 
             const parsedUrl = validateApiRequest(url, headers);
+            enforceNetworkMode(await this.securityService.managedNetworkMode(), parsedUrl.toString());
+            if (this.isDisposed) return;
+            controller.signal.throwIfAborted();
+            if (this.permissions.get('network') === 'deny') throw new Error('Network access is denied by the Permission Dashboard.');
             if (this.permissions.get('network') === 'ask' && !['127.0.0.1', 'localhost', '[::1]'].includes(parsedUrl.hostname)
                 && !window.confirm('Send ' + method + ' to ' + parsedUrl.origin + ' including configured headers and body?')) {
                 responseStatus.textContent = 'Request cancelled.';
                 return;
             }
-            const options: RequestInit = { method, headers, redirect: 'error', credentials: 'omit' };
+            const options: RequestInit = { method, headers, referrerPolicy: 'no-referrer', redirect: 'error', credentials: 'omit' };
             if (method !== 'GET' && body) {
                 options.body = body;
             }

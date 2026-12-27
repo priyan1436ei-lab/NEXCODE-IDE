@@ -1,3 +1,5 @@
+import { enforceNetworkMode } from '../common/managed-network';
+import { SecurityService } from '../common/security-service';
 import { WorkspaceSession } from './workspace-session';
 import { checkProviderAccess, selectionEvent, workspaceModels } from './model-session';
 import { WorkspaceTrustService } from '@theia/workspace/lib/browser/workspace-trust-service';
@@ -40,6 +42,7 @@ export class AgentWidget extends BaseWidget {
     private pendingWorkspace?: string;
 
     constructor(
+        @inject(SecurityService) private readonly securityService: SecurityService,
         @inject(WorkspaceSession) private readonly session: WorkspaceSession,
         @inject(TestExecutionService) private readonly testExecution: TestExecutionService,
         @inject(WorkspaceService) private readonly workspaceService: WorkspaceService,
@@ -670,8 +673,10 @@ export class AgentWidget extends BaseWidget {
         signal?: AbortSignal
     ): Promise<string> {
         const request = createChatRequest(providerValue, endpointValue, apiKey, modelName, messages, jsonMode, signal);
+        enforceNetworkMode(await this.securityService.managedNetworkMode(), request.url);
+        if (this.isDisposed || signal?.aborted) throw new Error('Request cancelled.');
         checkProviderAccess(this.permissions, request.url, 'Send this generation request');
-        const response = await fetch(request.url, { ...request.init, redirect: 'error' });
+        const response = await fetch(request.url, { ...request.init, credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error' });
         if (!response.ok) {
             const providerName = providerValue === 'ollama' ? 'Ollama'
                 : providerValue === 'gemini' ? 'Google Gemini'
@@ -696,8 +701,10 @@ export class AgentWidget extends BaseWidget {
         onContent: (content: string) => void
     ): Promise<void> {
         const request = createChatRequest(providerValue, endpointValue, apiKey, modelName, messages, false, signal, true);
+        enforceNetworkMode(await this.securityService.managedNetworkMode(), request.url);
+        if (this.isDisposed || signal?.aborted) throw new Error('Request cancelled.');
         checkProviderAccess(this.permissions, request.url, 'Send this generation request');
-        const response = await fetch(request.url, { ...request.init, redirect: 'error' });
+        const response = await fetch(request.url, { ...request.init, credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error' });
         if (!response.ok) {
             const providerName = providerValue === 'ollama' ? 'Ollama'
                 : providerValue === 'gemini' ? 'Google Gemini'

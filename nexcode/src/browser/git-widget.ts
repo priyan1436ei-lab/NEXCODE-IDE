@@ -143,8 +143,9 @@ export class GitWidget extends BaseWidget {
             result.textContent = status.textContent = feedback.textContent = '';
             unlocked();
         };
-        const request = (): (() => boolean) => {
-            const id = ++action;
+        const request = (background = false): (() => boolean) => {
+            // Refreshing a preview must not cancel navigation initiated by a click.
+            const id = background ? action : ++action;
             const epoch = session.epoch;
             const folder = scope;
             return () => !this.isDisposed && epoch === session.epoch && folder === scope && id === action;
@@ -187,7 +188,7 @@ export class GitWidget extends BaseWidget {
             if (!ready || writing || !scope) return;
             const access = this.permissions.get('workspace-read');
             if (access === 'deny' || (access === 'ask' && !window.confirm('Read this file diff?'))) return;
-            const current = request();
+            const current = request(background);
             const path = filePath.value;
             const staged = stagedDiff.checked;
             const mode = staged ? 'staged' : 'unstaged';
@@ -200,7 +201,7 @@ export class GitWidget extends BaseWidget {
                 const diff = await this.git.diffFile(scope, path, staged);
                 if (!current()) return;
                 renderPatch(diff || `No ${mode} diff for ${path}.`);
-                feedback.textContent = `Reviewed ${mode} diff for ${path}.`;
+                if (!background) feedback.textContent = `Reviewed ${mode} diff for ${path}.`;
             } catch (error) {
                 if (current()) {
                     result.textContent = '';

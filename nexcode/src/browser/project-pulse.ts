@@ -1,0 +1,121 @@
+import { inject, injectable } from '@theia/core/shared/inversify';
+import { CommandContribution, CommandRegistry } from '@theia/core/lib/common';
+import { RemoteConnectionProvider, ServiceConnectionProvider } from '@theia/core/lib/browser/messaging/service-connection-provider';
+import { EditorManager } from '@theia/editor/lib/browser/editor-manager';
+import { TerminalService } from '@theia/terminal/lib/browser/base/terminal-service';
+import { ProblemManager } from '@theia/markers/lib/browser/problem/problem-manager';
+import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
+import { metricsPath, WorkbenchMetrics } from '../common/workbench-metrics';
+import { GitService, gitServicePath } from '../common/git-service';
+import { PermissionService } from './permission-service';
+import { WorkspaceSession } from './workspace-session';
+
+@injectable()
+export class ProjectPulse implements CommandContribution {
+    private metrics?: WorkbenchMetrics;
+    private git?: GitService;
+    constructor(@inject(RemoteConnectionProvider) private connection: ServiceConnectionProvider,
+        @inject(WorkspaceSession) private session: WorkspaceSession,
+        @inject(WorkspaceService) private workspace: WorkspaceService,
+        @inject(PermissionService) private permissions: PermissionService,
+        @inject(EditorManager) private editors: EditorManager,
+        @inject(TerminalService) private terminals: TerminalService,
+        @inject(ProblemManager) private problems: ProblemManager) {}
+
+    registerCommands(commands: CommandRegistry): void {
+        commands.registerCommand({ id: 'nexcode.pulse', label: 'NEXCODE: Project Pulse' }, {
+            execute: () => this.show(commands)
+        });
+    }
+    private show(commands: CommandRegistry): void {
+        if (document.querySelector('dialog.nx-pulse')) return;
+        const panel = document.createElement('dialog');
+        panel.className = 'nx-pulse';
+        panel.setAttribute('aria-label', 'Project Pulse');
+        const el = (tag: string, label: string, parent: HTMLElement = panel) => {
+            const node = document.createElement(tag);
+            node.textContent = label;
+            parent.append(node);
+            return node;
+        };
+        const root = this.workspace.tryGetRoots();
+        const epoch = this.session.epoch;
+        const current = () => panel.open && epoch === this.session.epoch;
+        const readable = () => this.permissions.get('workspace-read') === 'allow';
+        const header = el('header', '');
+        el('h2', 'Project Pulse', header);
+        el('button', 'Close', header).onclick = () => panel.close();
+        el('p', readable() ? root.map(r => r.resource.path.base).join(' · ') || 'No project open' : 'Workspace details restricted');
+        const cards = el('section', '');
+        const card = (name: string) => {
+            const box = el('div', '', cards);
+            el('span', name, box);
+            return el('strong', '—', box);
+        };
+        const files = card('Project editors');
+        const terminals = card('Live shells · window');
+        const diagnostics = card('Errors / warnings · window');
+        const operations = card('Tracked tasks');
+        const memory = card('Backend RAM · RSS');
+        const cpu = card('Backend CPU · one core');
+        const tasks = el('p', '');
+        const update = () => {
+            if (!current() || document.hidden) return;
+            if (readable()) {
+                const views = this.editors.all.filter(v => !v.isDisposed && root.some(r => r.resource.isEqualOrParent(v.editor.uri)));
+                files.textContent = views.length + ' open · ' + views.filter(v => v.saveable.dirty).length + ' unsaved';
+                const stats = this.problems.getProblemStat();
+                diagnostics.textContent = stats.errors + ' / ' + stats.warnings;
+            }
+            terminals.textContent = String(this.terminals.all.filter(t => t.terminalId >= 0 && !t.isDisposed && !t.exitStatus).length);
+            const running = this.session.tasks;
+            operations.textContent = String(running.length);
+            tasks.textContent = running.join(' · ') || 'No tracked operations running';
+        };
+        let last: Awaited<ReturnType<WorkbenchMetrics['sample']>> | undefined;
+        let sampling = false;
+        const sample = async () => {
+            if (!current() || document.hidden || sampling) return;
+            update();
+            sampling = true;
+            try {
+                this.metrics ??= this.connection.createProxy<WorkbenchMetrics>(metricsPath);
+                const now = await this.metrics.sample();
+                if (!current()) return;
+                memory.textContent = now.rssMiB + ' MiB';
+                cpu.textContent = last && now.atMs > last.atMs && now.cpuMicros >= last.cpuMicros
+                    ? ((now.cpuMicros - last.cpuMicros) / (now.atMs - last.atMs) / 10).toFixed(1) + '%' : 'Sampling…';
+                last = now;
+            } catch { memory.textContent = cpu.textContent = 'Unavailable'; }
+            finally { sampling = false; }
+        };
+        const repo = el('p', 'Git status is checked on demand.');
+        const actions = el('footer', '');
+        const inspect = el('button', 'Check Git', actions) as HTMLButtonElement;
+        inspect.disabled = root.length !== 1 || root[0].isSymbolicLink || !readable();
+        inspect.onclick = async () => {
+            if (!current() || !readable() || inspect.disabled) return;
+            inspect.disabled = true;
+            repo.textContent = 'Reading Git status…';
+            try {
+                this.git ??= this.connection.createProxy<GitService>(gitServicePath);
+                const info = await this.git.inspect(root[0].resource.path.fsPath());
+                if (current() && readable()) repo.textContent = info.branch + ' · ' + info.status.length + ' changed · ' + info.conflicts.length + ' conflicts';
+            } catch { repo.textContent = 'Git status unavailable for this folder.'; }
+            finally { inspect.disabled = false; }
+        };
+        for (const [label, command] of [['Tests','requirements'], ['Diagnostics','language'], ['Agent','agent'], ['Security','security']]) {
+            el('button', label, actions).onclick = () => {
+                panel.close();
+                void commands.executeCommand('nexcode:' + command + ':toggle');
+            };
+        }
+        const switched = this.session.onDidSwitch(() => panel.close());
+        const changed = this.permissions.onDidChange(() => panel.close());
+        document.body.append(panel);
+        panel.showModal();
+        void sample();
+        const timer = window.setInterval(() => void sample(), 3000);
+        panel.onclose = () => { window.clearInterval(timer); switched.dispose(); changed.dispose(); panel.remove(); };
+    }
+}

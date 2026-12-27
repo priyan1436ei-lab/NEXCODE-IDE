@@ -783,6 +783,23 @@ test('generates and approves an agent plan before test execution', { timeout: 90
     await page.getByRole('heading', { name: 'Agent Studio' }).waitFor({ timeout: 30_000 });
     await mkdir('release-evidence/desktop', { recursive: true });
     await page.screenshot({ path: 'release-evidence/desktop/agent-studio.png' });
+    const memory = page.locator('.nx-memory');
+    await memory.locator('summary').click();
+    const notes = memory.getByLabel('Project notes', { exact: true });
+    const pass = memory.getByLabel('Memory passphrase', { exact: true });
+    await notes.fill('Use the attendance fixture for regression tests.');
+    await pass.fill('desktop fixture password');
+    await memory.getByText('Save memory', { exact: true }).click();
+    await memory.getByText('Project memory saved.', { exact: true }).waitFor();
+    await memory.getByText('Lock memory', { exact: true }).click();
+    assert.equal(await notes.inputValue(), '');
+    await pass.fill('desktop fixture password');
+    await memory.getByText('Load memory', { exact: true }).click();
+    await memory.getByText('Project memory loaded.', { exact: true }).waitFor();
+    assert.equal(await notes.inputValue(), 'Use the attendance fixture for regression tests.');
+    assert.ok(!(await page.getByLabel('Agent task', {exact:true}).inputValue()).includes('regression tests'));
+    await page.screenshot({path:'release-evidence/desktop/memory.png'});
+    await memory.locator('summary').click();
     await page.getByLabel('Agent role', { exact: true }).selectOption('testing');
     await page.getByLabel('Agent endpoint').fill(`http://127.0.0.1:${address.port}`);
     assert.equal(await page.getByLabel('Agent model', { exact: true }).inputValue(), '');
@@ -1515,6 +1532,13 @@ test('shows Git branch and commits changes through the workbench', { timeout: 90
     assert.ok((await page.locator('.nexcode-git-result').textContent()).includes('BRANCH\nmain'));
     assert.ok((await page.locator('.nexcode-git-result').textContent()).includes('CONFLICTS\nnone'));
 
+    await page.getByRole('button', {name:'Project Pulse', exact:true}).click();
+    const pulse = page.getByRole('dialog',{name:'Project Pulse'});
+    await pulse.getByText(/MiB$/).first().waitFor({timeout:15000});
+    await pulse.getByText('Check Git',{exact:true}).click();
+    await pulse.getByText(/main · 1 changed · 0 conflicts/).waitFor({timeout:15000});
+    await page.screenshot({path:'release-evidence/desktop/project-pulse.png'});
+    await pulse.getByText('Close',{exact:true}).click();
     await page.getByRole('button', { name: 'Review unstaged diff for sample.txt', exact: true }).click();
     assert.equal(await page.getByLabel('Git file path', { exact: true }).inputValue(), 'sample.txt');
     await page.getByRole('button', { name: 'Review Diff', exact: true }).click();
@@ -1634,6 +1658,11 @@ test('analyzes saved cross-file TypeScript sources through the Languages view', 
     await page.locator('[data-mode-id="typescript"]').first().waitFor();
     await page.getByText('View', { exact: true }).click();
     await page.getByRole('menuitem', { name: 'Languages', exact: true }).click();
+    await page.getByLabel('Stack trace', {exact:true}).fill('TypeError: missing\n    at run (main.ts:1:3)');
+    await page.getByRole('button', {name:'Analyze stack trace',exact:true}).click();
+    await page.locator('.nx-trace-results button').filter({hasText:'main.ts:1:3'}).first().waitFor();
+    await page.getByRole('button', {name:'Clear traces',exact:true}).click();
+    assert.equal(await page.locator('.nx-trace-results button').count(),0);
     await page.getByLabel('Live JS/TS diagnostics').check();
     // Only main.ts is open, so its local import should surface as TS2307.
     const issue = page.locator('.nx-live-locations button').filter({ hasText: 'TS2307' }).first();

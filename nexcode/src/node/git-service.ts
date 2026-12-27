@@ -10,10 +10,16 @@ const execFileAsync = promisify(execFile);
 export class GitServiceImpl implements GitService {
     async inspect(workspacePath: string): Promise<GitResult> {
         const root = this.resolveWorkspace(workspacePath);
-        const hasHead = await this.hasHead(root);
-        const branch = await this.git(root, ['branch', '--show-current']);
-        const branchesOutput = await this.git(root, ['branch', '--format=%(refname:short)']);
-        const statusOutput = await this.git(root, ['status', '--porcelain=v1', '--untracked-files=all', '-z'], true);
+        // Read HEAD alongside local refs. Keep the two independent reads bounded.
+        const [refs, statusOutput] = await Promise.all([
+            this.git(root, ['for-each-ref', '--format=%(HEAD)%(refname:short)', 'refs/heads/'], true),
+            this.git(root, ['--no-optional-locks', 'status', '--porcelain=v1', '--untracked-files=all', '-z'], true)
+        ]);
+        const lines = refs.split(/\r?\n/).filter(Boolean);
+        const selected = lines.find(line => line.startsWith('*'));
+        // Detached and unborn repositories have no selected local ref.
+        const branch = selected ? selected.slice(1) : await this.git(root, ['branch', '--show-current']);
+        const hasHead = Boolean(selected) || await this.hasHead(root);
         const status: Array<{ status: string; path: string }> = [];
         const records = statusOutput.split('\0');
         for (let i = 0; i < records.length; i++) {
@@ -28,11 +34,14 @@ export class GitServiceImpl implements GitService {
         const conflicts = status.filter(entry =>
             entry.status.includes('U') || entry.status === 'AA' || entry.status === 'DD'
         );
-        const diff = await this.git(root, ['diff', '--stat']);
-        const logOutput = hasHead ? await this.git(root, ['log', '-n', '10', '--pretty=%h %s']) : '';
+        const unstaged = status.some(entry => entry.status !== '??' && entry.status[1] !== ' ');
+        const [diff, logOutput] = await Promise.all([
+            unstaged ? this.git(root, ['diff', '--no-ext-diff', '--stat']) : '',
+            hasHead ? this.git(root, ['log', '-n', '10', '--pretty=%h %s']) : ''
+        ]);
         return {
             branch: branch || '(detached HEAD)',
-            branches: branchesOutput.split(/\r?\n/).filter(Boolean),
+            branches: lines.map(line => line.slice(1)),
             status,
             conflicts,
             diff,

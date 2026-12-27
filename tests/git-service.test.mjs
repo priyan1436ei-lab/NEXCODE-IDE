@@ -199,3 +199,29 @@ test('reviews nested untracked files with spaces without changing the index', as
     assert.equal(await service.diffFile(workspace, name, true), '');
     assert.deepEqual((await service.inspect(workspace)).status, before.status);
 });
+
+test('fast status preserves unborn and detached HEAD, branch names and staged-only state', async t => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'nx-status-'));
+    t.after(() => rm(dir, {recursive:true,force:true}));
+    const git = (...args) => execFileAsync('git', args, {cwd:dir});
+    const service = new GitServiceImpl();
+    await git('init','-q','-b','main');
+    const empty = await service.inspect(dir);
+    assert.equal(empty.branch, 'main');
+    assert.deepEqual(empty.log, []);
+    await writeFile(path.join(dir,'note.txt'), 'v1');
+    await git('add','.');
+    await git('-c','user.name=Test','-c','user.email=test@example.invalid','commit','-qm','first');
+    await git('branch','a-first');
+    await writeFile(path.join(dir,'note.txt'), 'v2');
+    await git('add','.');
+    const staged = await service.inspect(dir);
+    assert.equal(staged.branch,'main');
+    assert.deepEqual(staged.branches,['a-first','main']);
+    assert.equal(staged.diff,'');
+    assert.equal(staged.status[0].status,'M ');
+    await git('switch','--detach');
+    const detached = await service.inspect(dir);
+    assert.equal(detached.branch,'(detached HEAD)');
+    assert.equal(detached.log.length,1);
+});

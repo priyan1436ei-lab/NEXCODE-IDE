@@ -90,3 +90,24 @@ test('auto and manual backups cannot be interchanged even for the same key and f
     await assert.rejects(openDrafts('file:///folder', passphrase, raw));
     assert.deepEqual(await openDrafts('auto:file:///folder', passphrase, raw), drafts);
 });
+
+import { memoryName, saveNotes, readNotes, memoryLimit } from '../nexcode/lib/browser/project-memory.js';
+test('project memory is encrypted, bound to the full root and separated from editor snapshots', async () => {
+    const folder = 'file:///one/demo';
+    const other = 'file:///two/demo';
+    const note = 'Login convention • தமிழ்';
+    const raw = await saveNotes(folder, passphrase, note);
+    assert.doesNotMatch(raw, /Login|demo|தமிழ்/);
+    assert.match(await memoryName(folder), /^nexcode-memory-[0-9a-f]{64}\.enc$/);
+    assert.notEqual(await memoryName(folder), await memoryName(other));
+    assert.equal(await readNotes(folder, passphrase, raw), note);
+    await assert.rejects(readNotes(other, passphrase, raw));
+    await assert.rejects(readNotes(folder, 'wrong passphrase', raw));
+    await assert.rejects(openDrafts(folder, passphrase, raw));
+});
+test('memory refuses missing workspace, oversized notes, empty notes and short passphrases', async () => {
+    await assert.rejects(memoryName(''));
+    await assert.rejects(saveNotes('folder', passphrase, 'x'.repeat(memoryLimit + 1)));
+    await assert.rejects(saveNotes('folder', passphrase, '  '));
+    await assert.rejects(saveNotes('folder', 'short', 'note'));
+});

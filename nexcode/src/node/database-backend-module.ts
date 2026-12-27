@@ -1,3 +1,4 @@
+import { metricsPath, WorkbenchMetrics } from '../common/workbench-metrics';
 import { SecurityAuditTrail } from './security-audit';
 import { securityAuditPath } from '../common/security-audit';
 import { ContainerModule } from '@theia/core/shared/inversify';
@@ -25,6 +26,12 @@ import { NexcodeSearchServer } from './rust-search';
 
 export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     rebind(SearchInWorkspaceServer).to(NexcodeSearchServer).inTransientScope();
+    bind(ConnectionHandler).toDynamicValue(() => new RpcConnectionHandler<WorkbenchMetrics>(metricsPath, () => ({
+        async sample() {
+            const cpu = process.cpuUsage();
+            return { rssMiB: Math.round(process.memoryUsage.rss() / 1048576), cpuMicros: cpu.user + cpu.system, atMs: performance.now() };
+        }
+    }))).inSingletonScope();
     bind(SecurityAuditTrail).toSelf().inSingletonScope();
     // Expose a read-only facade so a renderer cannot manufacture audit records.
     bind(ConnectionHandler).toDynamicValue(ctx => new RpcConnectionHandler(securityAuditPath, () => ({

@@ -443,8 +443,8 @@ export class SettingsWidget extends BaseWidget {
         section.append(heading, info, select, controls, draftSummary, status, fields, json);
         attachSavedProfiles(section, json, display, status);
         const panel = document.createElement('details');
-        const summary = document.createElement('summary');
-        summary.textContent = 'Sync profile over HTTPS';
+        const syncSummary = document.createElement('summary');
+        syncSummary.textContent = 'Sync profile over HTTPS';
         const url = document.createElement('input');
         url.type = 'url';
         url.placeholder = 'https://your-server/profile.json';
@@ -456,7 +456,7 @@ export class SettingsWidget extends BaseWidget {
         token.setAttribute('aria-label', 'Profile bearer token');
         const pull = button('Download draft');
         const push = button('Upload draft');
-        panel.append(summary, url, token, pull, push);
+        panel.append(syncSummary, url, token, pull, push);
         section.append(panel);
         let sync = new ProfileSync();
         let pending: AbortController | undefined;

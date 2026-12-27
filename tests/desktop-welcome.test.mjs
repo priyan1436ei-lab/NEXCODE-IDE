@@ -2006,3 +2006,21 @@ test('cancels a pending file-change request without leaving applicable edits', {
     assert.equal(await page.getByRole('button', { name: 'Apply Approved Changes', exact: true }).isEnabled(), false);
 });
 
+
+test('starts bundled Pyright from the command palette in a trusted workspace', {timeout: 110000}, async t => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'nexcode-python-'));
+    t.after(() => cleanupDirectory(dir));
+    await writeFile(path.join(dir,'example.py'), 'x: int = "wrong"\n');
+    const {page} = await openWorkbench(t,dir);
+    await page.getByRole('button',{name:'Open Folder'}).click();
+    await page.getByRole('button',{name:'Yes, I trust the authors'}).click();
+    await page.keyboard.press('Control+Shift+P');
+    const input = page.locator('.quick-input-widget input');
+    await input.fill('>NEXCODE: Start Language Server');
+    await page.locator('.quick-input-list .monaco-list-row').filter({hasText:'Start Language Server'}).first().click();
+    await page.locator('.quick-input-list .monaco-list-row').filter({hasText:'Pyright'}).first().click();
+    await page.getByRole('button',{name:'Start',exact:true}).click();
+    await page.getByText('Pyright is ready.',{exact:false}).first().waitFor({timeout:30000});
+    await page.keyboard.press('Control+Shift+P');
+    await runPaletteCommand(page,input,'NEXCODE: Stop Language Servers');
+});

@@ -2190,7 +2190,10 @@ test('recover a selected encrypted draft after abrupt desktop exit and missing p
     await writeFile(file, 'original');
     const open = async page => {
         await page.getByRole('button',{name:'Open Folder'}).click();
-        await page.getByRole('button',{name:"No, I don't trust the authors"}).click();
+        const restricted = page.getByRole('button',{name:"No, I don't trust the authors"});
+        const entry = page.getByText('draft.txt',{exact:true}).first();
+        await restricted.or(entry).first().waitFor({timeout:30000});
+        if (await restricted.isVisible()) await restricted.click();
         await page.keyboard.press('Control+Shift+E');
         await page.getByText('draft.txt',{exact:true}).first().waitFor();
     };
@@ -2228,30 +2231,44 @@ test('recover a selected encrypted draft after abrupt desktop exit and missing p
     // Only the isolated fixture process is terminated. No application shutdown hooks run.
     const child = first.app.process();
     const exited = new Promise(resolve => child.once('exit',resolve));
-    assert.ok(child.kill('SIGKILL'));
+    assert.ok(child.pid && child.exitCode === null && child.signalCode === null);
+    if (process.platform === 'win32') {
+        // Include only this fixture's subprocesses. A surviving Theia backend can
+        // keep inherited Playwright pipes and the old config directory open.
+        execFileSync('taskkill.exe',['/PID',String(child.pid),'/T','/F'],{timeout:15000, windowsHide:true});
+    } else assert.ok(child.kill('SIGKILL'));
     await exited;
     assert.equal(await readFile(file,'utf8'),'original');
+    console.log('Recovery fixture closed after writing encrypted history');
     const second = await openWorkbench(t,dir,config);
-    await open(second.page);
-    const recovery = await dialog(second.page);
-    await recovery.getByText('Recover auto',{exact:true}).click();
-    const text = recovery.getByLabel('Recovered text');
-    await text.waitFor();
-    assert.equal(await text.inputValue(),marker);
-    // Simulate loss of only the latest copy inside this temporary config.
-    await rm(slot.slice(0,-2));
-    await recovery.getByLabel('Recovery passphrase').fill(password);
-    await recovery.getByText('History',{exact:true}).click();
-    await recovery.getByText('Cancel history',{exact:true}).click();
-    await recovery.getByText('Cancelled.',{exact:true}).waitFor();
-    await recovery.getByLabel('Recovery passphrase').fill(password);
-    await recovery.getByText('History',{exact:true}).click();
-    await recovery.getByText('Open history version',{exact:true}).click();
-    await text.waitFor();
-    assert.equal(await text.inputValue(),marker);
-    await second.page.screenshot({path:'release-evidence/desktop/recovery-after-exit.png'});
-    await recovery.getByText('Restore selected file',{exact:true}).click();
-    await second.page.locator('.monaco-editor .view-line').filter({hasText:marker}).first().waitFor();
-    assert.equal(await readFile(file,'utf8'),'original');
+    try {
+        await open(second.page);
+        const recovery = await dialog(second.page);
+        await recovery.getByText('Recover auto',{exact:true}).click();
+        const text = recovery.getByLabel('Recovered text');
+        await text.waitFor();
+        assert.equal(await text.inputValue(),marker);
+        // Simulate loss of only the latest copy inside this temporary config.
+        await rm(slot.slice(0,-2));
+        await recovery.getByLabel('Recovery passphrase').fill(password);
+        await recovery.getByText('History',{exact:true}).click();
+        await recovery.getByText('Cancel history',{exact:true}).click();
+        await recovery.getByText('Cancelled.',{exact:true}).waitFor();
+        await recovery.getByLabel('Recovery passphrase').fill(password);
+        await recovery.getByText('History',{exact:true}).click();
+        await recovery.getByText('Open history version',{exact:true}).click();
+        await text.waitFor();
+        assert.equal(await text.inputValue(),marker);
+        await second.page.screenshot({path:'release-evidence/desktop/recovery-after-exit.png'});
+        await recovery.getByText('Restore selected file',{exact:true}).click();
+        await second.page.locator('.monaco-editor .view-line').filter({hasText:marker}).first().waitFor();
+        assert.equal(await readFile(file,'utf8'),'original');
+    } catch (error) {
+        await second.page.screenshot({path:'release-evidence/desktop/recovery-error.png'}).catch(() => {});
+        throw error;
+    }
+    // Close the disposable process without a Save As prompt on the recovered tab.
+    await second.app.evaluate(({app}) => { setImmediate(() => app.exit(0)); });
+    if (second.app.process().exitCode === null) await new Promise(resolve => second.app.process().once('exit',resolve));
     t.after(async () => { await cleanupDirectory(dir); await cleanupDirectory(config); });
 });

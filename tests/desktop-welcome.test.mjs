@@ -11,7 +11,7 @@ import { TestExecutionServiceImpl } from '../nexcode/lib/node/test-execution-ser
 
 const require = createRequire(import.meta.url);
 
-async function openWorkbench(t, location, configDir) {
+async function openWorkbench(t, location, configDir, resuming = false) {
     const userDataDir = await mkdtemp(path.join(os.tmpdir(), 'nexcode-e2e-'));
     const app = await electron.launch({
         // Use Playwright's project Electron loader. Explicit executablePath is
@@ -63,7 +63,7 @@ async function openWorkbench(t, location, configDir) {
     const page = await app.firstWindow();
     const window = await app.browserWindow(page);
     await window.evaluate(win => win.setSize(1280, 850));
-    await page.getByRole('button', { name: 'Create Project' }).waitFor({ timeout: 60_000 });
+    if (!resuming) await page.getByRole('button', { name: 'Create Project' }).waitFor({ timeout: 60_000 });
     return { app, page };
 }
 
@@ -2307,9 +2307,24 @@ test('recover a selected encrypted draft after abrupt desktop exit and missing p
     await exited;
     assert.equal(await readFile(file,'utf8'),'original');
     console.log('Recovery fixture closed after writing encrypted history');
-    const second = await openWorkbench(t,dir,config);
+    const second = await openWorkbench(t,dir,config,true);
     try {
-        await open(second.page);
+        // With no bootstrap file passed as a workspace, Theia may reopen the
+        // previous folder directly. Accept either launch state, never a different project.
+        const page = second.page;
+        const welcome = page.getByRole('button',{name:'Create Project',exact:true});
+        const trust = page.getByRole('button',{name:"No, I don't trust the authors"});
+        const title = page.locator('#theia-custom-title').filter({hasText:path.basename(dir)});
+        await welcome.or(trust).or(title).first().waitFor({timeout:60000});
+        if (await welcome.isVisible()) await open(page);
+        else {
+            const draft = page.getByText('draft.txt',{exact:true}).first();
+            await trust.or(draft).first().waitFor({timeout:30000});
+            if (await trust.isVisible()) await trust.click();
+            await page.keyboard.press('Control+Shift+E');
+            await draft.waitFor();
+        }
+        await title.waitFor({timeout:30000});
         const recovery = await dialog(second.page);
         await recovery.getByText('Recover auto',{exact:true}).click();
         const text = recovery.getByLabel('Recovered text');

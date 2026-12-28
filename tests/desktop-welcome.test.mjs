@@ -37,7 +37,13 @@ async function openWorkbench(t, location, configDir) {
         try {
             await Promise.race([app.close(), new Promise((_, reject) => {
                 timer = setTimeout(() => {
-                    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+                    if (child.exitCode === null && child.signalCode === null) {
+                        try {
+                            if (process.platform === 'win32') {
+                                execFileSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], {timeout:15000, windowsHide:true});
+                            } else child.kill('SIGKILL');
+                        } catch (error) { reject(error); return; }
+                    }
                     reject(new Error('Desktop fixture failed to close within 15 seconds'));
                 }, 15000);
             })]);
@@ -1484,6 +1490,11 @@ test('opens, edits, and saves a file with external network access blocked', { ti
         await page.waitForTimeout(100);
     }
     assert.equal(savedText, 'Saved from NEXCODE');
+    // Disk writes can complete before Monaco receives the clean model notification.
+    await page.locator('.lm-TabBar-tab.theia-mod-dirty').waitFor({ state: 'detached', timeout: 10000 });
+    await page.locator('.lm-TabBar-tab.lm-mod-current').filter({hasText:'sample.txt'}).locator('.lm-TabBar-tabCloseIcon').click();
+    await editor.waitFor({ state: 'hidden', timeout: 10000 });
+    await page.unrouteAll({ behavior: 'wait' });
 });
 
 test('creates files and folders from Explorer', { timeout: 90_000 }, async t => {

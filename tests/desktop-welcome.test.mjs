@@ -14,7 +14,8 @@ const require = createRequire(import.meta.url);
 async function openWorkbench(t, location, configDir) {
     const userDataDir = await mkdtemp(path.join(os.tmpdir(), 'nexcode-e2e-'));
     const app = await electron.launch({
-        executablePath: require('electron'),
+        // Use Playwright's project Electron loader. Explicit executablePath is
+        // for packaged apps and leaves its debugging flags in process.argv.
         args: [
             // Theia skips argv[1] as the application entry point. Putting a switch
             // first made the bootstrap script look like a workspace argument.

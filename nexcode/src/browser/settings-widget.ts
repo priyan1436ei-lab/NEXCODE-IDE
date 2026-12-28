@@ -164,6 +164,14 @@ export class SettingsWidget extends BaseWidget {
             row.append(select);
             section.append(row);
         }
+        const sync = (event: StorageEvent) => {
+            if (event.key !== glassStorageKey && event.key !== null) return;
+            Object.assign(settings, loadGlass());
+            for (const [key, select] of inputs) select.value = settings[key];
+            status.textContent = 'Appearance updated from another window.';
+        };
+        window.addEventListener('storage', sync);
+        this.toDispose.push({ dispose: () => window.removeEventListener('storage', sync) });
         const reset = document.createElement('button');
         reset.type = 'button';
         reset.className = 'theia-button secondary';

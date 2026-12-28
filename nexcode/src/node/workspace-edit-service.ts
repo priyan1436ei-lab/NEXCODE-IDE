@@ -1,3 +1,4 @@
+import { runSandbox } from './windows-sandbox';
 import { SecurityAuditTrail } from './security-audit';
 import { inject, injectable, optional } from '@theia/core/shared/inversify';
 import { createHash, randomUUID } from 'node:crypto';
@@ -80,6 +81,16 @@ export class WorkspaceEditServiceImpl implements WorkspaceEditService {
         }
         this.rememberReview(await this.reviewKey(workspacePath, previews));
         return previews;
+    }
+
+    async sandboxProposal(workspacePath: string, preview: WorkspaceFilePreview, approved: boolean): Promise<void> {
+        if (approved !== true) throw new Error('Sandbox approval required.');
+        this.validatePreview(preview);
+        const extension = /\.(js|cjs|mjs)$/i.exec(preview.path)?.[1];
+        if (!extension) throw new Error('Review one standalone JavaScript proposal.');
+        const key = await this.reviewKey(workspacePath, [preview]);
+        if ((this.reviews.get(key) ?? 0) <= Date.now()) throw new Error('Generate a fresh matching preview.');
+        await runSandbox(preview.proposedContent, extension.toLowerCase());
     }
 
     async applyFiles(workspacePath: string, previews: WorkspaceFilePreview[], allowApply: boolean): Promise<void> {

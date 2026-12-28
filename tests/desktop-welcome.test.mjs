@@ -251,6 +251,10 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
         await page.getByRole('button', { name: 'Use NEXCODE Glass ' + mode, exact: true }).click();
         await page.waitForFunction(id => document.body.dataset.nxGlass === id, mode.toLowerCase());
     }
+    await page.getByLabel('Glass lighting', { exact: true }).selectOption('tide');
+    await page.getByLabel('Control shape', { exact: true }).selectOption('round');
+    await page.locator('body[data-nx-lighting="tide"][data-nx-shape="round"]').waitFor();
+    await page.screenshot({path:'release-evidence/desktop/tide.png'});
     await page.getByLabel('Glass accent', { exact: true }).selectOption('mint');
     await page.getByLabel('Glass material', { exact: true }).selectOption('solid');
     await page.getByLabel('Interface motion', { exact: true }).selectOption('reduced');
@@ -809,6 +813,8 @@ test('generates and approves an agent plan before test execution', { timeout: 90
     await page.getByRole('heading', { name: 'Agent Studio' }).waitFor({ timeout: 30_000 });
     await mkdir('release-evidence/desktop', { recursive: true });
     await page.screenshot({ path: 'release-evidence/desktop/agent-studio.png' });
+    await page.getByRole('button', {name:'Preview in Windows Sandbox', exact:true}).click();
+    await page.getByText('Generate a single standalone JavaScript proposal first.', {exact:true}).waitFor();
     const memory = page.locator('.nx-memory');
     await memory.locator('summary').click();
     const notes = memory.getByLabel('Project notes', { exact: true });

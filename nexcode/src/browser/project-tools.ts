@@ -1,4 +1,4 @@
-import { SourceIndex, sameOverlay, verifyRenameTargets } from '../common/source-index';
+import { ProjectScanCache, SourceIndex, sameOverlay, verifyRenameTargets } from '../common/source-index';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { CommandRegistry, MessageService } from '@theia/core/lib/common';
 import URI from '@theia/core/lib/common/uri';
@@ -18,7 +18,7 @@ interface Index { index: SourceIndex; disk: Map<string, string>; config?: string
 
 @injectable()
 export class ProjectTools {
-    private cache = new Map<string, Promise<Index>>();
+    private cache = new ProjectScanCache<Index>();
     private revision = 0;
     constructor(@inject(WorkspaceService) private workspace: WorkspaceService,
         @inject(FileService) private files: FileService,
@@ -81,13 +81,10 @@ export class ProjectTools {
         };
         guard();
         const key = root.toString();
-        let pending = this.cache.get(key);
-        if (!pending) {
-            pending = this.scan(root, guard);
-            if (!once) this.cache.set(key, pending);
-        }
+        const scan = () => this.scan(root, guard);
+        const pending = once ? scan() : this.cache.resolve(key, scan);
         const { index, disk, config } = await pending.catch(e => {
-            if (this.cache.get(key) === pending) this.cache.delete(key);
+            this.cache.remove(key, pending);
             throw e;
         });
         guard();
@@ -128,7 +125,7 @@ export class ProjectTools {
                 if (!stat.isFile || stat.isSymbolicLink) throw new Error('Rename target is no longer a regular file.');
                 return (await this.files.read(target, { limits: { size: 12582912 } })).value;
             }).catch(error => {
-                if (this.cache.get(key) === pending) this.cache.delete(key);
+                this.cache.remove(key, pending);
                 throw error;
             });
             guard();

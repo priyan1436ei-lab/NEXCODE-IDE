@@ -14,6 +14,7 @@ export interface WorkspaceFilePreview {
 }
 
 export interface WorkspaceEditService {
+    sandboxProposal(workspacePath: string, preview: WorkspaceFilePreview, approved: boolean): Promise<void>;
     previewFiles(workspacePath: string, edits: WorkspaceFileEdit[]): Promise<WorkspaceFilePreview[]>;
     applyFiles(workspacePath: string, previews: WorkspaceFilePreview[], allowApply: boolean): Promise<void>;
     previewFile(workspacePath: string, filePath: string, proposedContent: string): Promise<WorkspaceFilePreview>;

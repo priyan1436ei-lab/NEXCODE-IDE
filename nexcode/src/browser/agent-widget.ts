@@ -225,6 +225,34 @@ export class AgentWidget extends BaseWidget {
         restore.textContent = 'Restore Latest';
         actions.append(approve, generateChange, cancelChange, applyChange, run, cancelTests, checkpoint, restore);
 
+        const sandbox = document.createElement('button');
+        sandbox.className = 'theia-button';
+        sandbox.type = 'button';
+        sandbox.textContent = 'Preview in Windows Sandbox';
+        sandbox.title = 'Run one standalone .js, .mjs or .cjs proposal in an offline guest before applying it.';
+        actions.append(sandbox);
+        this.addEventListener(sandbox, 'click', async () => {
+            const edits = this.pendingEdits;
+            const epoch = this.session.epoch;
+            const root = this.pendingWorkspace;
+            const allowed = () => this.permissions.get('shell') !== 'deny' && this.permissions.get('workspace-read') !== 'deny';
+            if (!root || edits?.length !== 1 || !/\.(?:js|cjs|mjs)$/i.test(edits[0].path)) {
+                status.textContent = 'Generate a single standalone JavaScript proposal first.';
+                return;
+            }
+            sandbox.disabled = true;
+            try {
+                if (!allowed() || !await this.trust.getWorkspaceTrust()) throw new Error('A trusted project and shell and read permissions are required.');
+                if (edits !== this.pendingEdits || epoch !== this.session.epoch || !allowed()) return;
+                if (!window.confirm('Run ' + edits[0].path + ' in an offline Windows Sandbox? A temporary plaintext copy and Node.js will be shared read-only. No other project files are shared. Close the guest when done.')) return;
+                status.textContent = 'Opening Windows Sandbox. Inspect output in the guest window.';
+                await this.session.track('Sandbox preview', () => this.workspaceEdits.sandboxProposal(root, edits[0], true));
+                if (epoch === this.session.epoch) status.textContent = 'Sandbox launcher exited. No changes applied.';
+            } catch (error) {
+                if (epoch === this.session.epoch) status.textContent = error instanceof Error ? error.message : 'Sandbox unavailable.';
+            } finally { sandbox.disabled = false; }
+        });
+
         const changePreview = document.createElement('pre');
         changePreview.className = 'nexcode-agent-change-preview';
         changePreview.textContent = 'No file change proposed.';

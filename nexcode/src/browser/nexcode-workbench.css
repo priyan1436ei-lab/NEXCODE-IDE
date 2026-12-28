@@ -487,3 +487,24 @@ body[data-nx-glass] .nx-recent-list .nx-project {
     box-shadow: inset 0 1px var(--nx-rim);
 }
 body[data-nx-glass] .nx-recent-list .nx-project:focus-visible { outline-offset: -2px; }
+
+/* The menu can grow after the desktop title was centered (fonts and extensions). */
+@media (max-width: 960px) {
+    #theia-custom-title { visibility: hidden; }
+}
+@media (max-height: 740px) {
+    .nexcode-welcome-widget main.nexcode-welcome-content { margin-block: 14px; }
+    .nx-start, .nx-recent { padding: 16px; }
+    .nx-start .nexcode-welcome-actions { gap: 6px; margin: 12px 0 0; }
+    .nx-start .nexcode-welcome-status:empty { display: none; }
+    .nexcode-welcome-widget main .nx-start h1 {
+        display: flex; align-items: center; justify-content: center;
+        gap: 10px; margin: 0; font-size: clamp(18px, 3cqw, 24px);
+    }
+    .nexcode-welcome-widget main .nx-start h1::before {
+        width: 46px; height: 46px; margin: 0; flex: none;
+        background-size: 22px 24px, 22px 24px, auto, auto, auto;
+    }
+    .nx-recent > div { max-height: 200px; }
+    body[data-nx-glass] .nx-contours { margin-top: 8px; max-height: 102px; }
+}

@@ -11,7 +11,7 @@ import { TestExecutionServiceImpl } from '../nexcode/lib/node/test-execution-ser
 
 const require = createRequire(import.meta.url);
 
-async function openWorkbench(t, location) {
+async function openWorkbench(t, location, configDir) {
     const userDataDir = await mkdtemp(path.join(os.tmpdir(), 'nexcode-e2e-'));
     const app = await electron.launch({
         executablePath: require('electron'),
@@ -21,7 +21,7 @@ async function openWorkbench(t, location) {
         ],
         cwd: process.cwd(),
         // Electron user data and Theia user preferences have separate locations.
-        env: { ...process.env, THEIA_CONFIG_DIR: path.join(userDataDir, 'theia-config') },
+        env: { ...process.env, THEIA_CONFIG_DIR: configDir ?? path.join(userDataDir, 'theia-config') },
         timeout: 60_000
     });
     t.after(async () => {
@@ -29,6 +29,10 @@ async function openWorkbench(t, location) {
         // Terminate only this test's isolated child, and still fail the test.
         let timer;
         const child = app.process();
+        if (child.exitCode !== null || child.signalCode !== null) {
+            await cleanupDirectory(userDataDir);
+            return;
+        }
         try {
             await Promise.race([app.close(), new Promise((_, reject) => {
                 timer = setTimeout(() => {
@@ -1527,6 +1531,7 @@ test('shows Git branch and commits changes through the workbench', { timeout: 90
     await page.getByText('View', { exact: true }).click();
     await page.getByRole('menuitem', { name: 'Git', exact: true }).click();
     await page.getByText('On main • 1 changed path', { exact: true }).waitFor({ timeout: 30_000 });
+    await page.locator('.nexcode-git-content summary').click();
     const branchSelector = page.getByLabel('Git branch', { exact: true });
     await page.getByLabel('New Git branch', { exact: true }).fill('topic');
     page.once('dialog', dialog => void dialog.accept());
@@ -2078,21 +2083,175 @@ test('developer journey: undo, redo, save, search and review in one Git workspac
         await hit.dblclick();
         await page.getByText('View',{exact:true}).click();
         await page.getByRole('menuitem',{name:'Git',exact:true}).click();
-        await page.getByRole('button',{name:'Review unstaged diff for review notes.txt',exact:true}).click();
+        const panel = page.locator('.nexcode-git-content');
+        const pointer = async (target, hoverShot) => {
+            await target.waitFor({state:'visible'});
+            await target.scrollIntoViewIfNeeded();
+            const r = await target.boundingBox();
+            assert.ok(r && r.width > 0 && r.height > 0);
+            const x = r.x + r.width / 2, y = r.y + r.height / 2;
+            await page.mouse.move(x, y, {steps: 14});
+            assert.ok(await target.evaluate((el,p) => el.matches(':hover') &&
+                el.contains(document.elementFromPoint(p.x,p.y)), {x,y}), 'Pointer intercepted: ' + await target.innerText());
+            if (hoverShot) await capture(hoverShot);
+            await page.mouse.down();
+            await page.mouse.up();
+        };
+        const measures = [];
+        const measure = async (root, size) => {
+            const report = await root.evaluate(el => {
+                const controls = [...el.querySelectorAll('button, input, select, summary')].filter(n => n.getClientRects().length);
+                const canvas = document.createElement('canvas').getContext('2d');
+                const placeholders = [...el.querySelectorAll('input[placeholder]')].filter(n => n.clientWidth && !n.value)
+                    .map(n => {
+                        const css = getComputedStyle(n);
+                        canvas.font = css.font;
+                        return {text:n.placeholder, fits:canvas.measureText(n.placeholder).width <=
+                            n.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)};
+                    });
+                return {placeholders, width: el.clientWidth, overflow: el.scrollWidth - el.clientWidth,
+                    controls: controls.map(n => {
+                        const css = getComputedStyle(n);
+                        return {name:n.getAttribute('aria-label') || n.innerText, font:css.fontFamily,
+                            px:parseFloat(css.fontSize), height:n.getBoundingClientRect().height,
+                            clipped:n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1};
+                    })};
+            });
+            measures.push({size,...report});
+            await writeFile('release-evidence/desktop/pointer-layout.json', JSON.stringify(measures,null,2));
+            assert.ok(report.overflow <= 1, 'Horizontal overflow');
+            for (const field of report.placeholders) assert.ok(field.fits, 'Placeholder clipped: ' + field.text);
+            for (const c of report.controls) {
+                assert.ok(c.px >= 12, 'Small font on ' + c.name);
+                assert.ok(!c.clipped, 'Clipped content on ' + c.name);
+            }
+        };
+        await pointer(panel.locator('summary'), 'hover-branches');
+        await panel.getByLabel('New Git branch').waitFor();
+        await measure(panel, '1024 branches');
+        await capture('branches');
+        await pointer(panel.locator('summary'));
+        await panel.getByLabel('New Git branch').waitFor({state:'hidden'});
+        await pointer(panel.getByRole('button',{name:'Review unstaged diff for review notes.txt',exact:true}), 'hover-file');
         assert.equal(await page.getByRole('button',{name:'Review unstaged diff for review notes.txt',exact:true}).getAttribute('aria-pressed'), 'true');
         await page.getByText('Reviewed unstaged diff for review notes.txt.',{exact:true}).waitFor();
+        assert.equal(await panel.getByRole('button',{name:'Resolve with Current Branch'}).count(),0);
+        const hunk = panel.locator('.nexcode-git-hunk').first();
+        await hunk.waitFor();
+        assert.ok(await hunk.evaluate(el => {
+            const r = el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2));
+        }), 'Diff hunk outside visible sidebar');
+        assert.ok(await panel.locator('.nexcode-git-result').evaluate((pre, text) => {
+            const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+            const box = pre.getBoundingClientRect();
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                const at = node.data.indexOf(text);
+                if (at < 0) continue;
+                const range = document.createRange();
+                range.setStart(node, at);
+                range.setEnd(node, at + text.length);
+                const r = range.getBoundingClientRect();
+                return r.top >= box.top && r.bottom <= box.bottom;
+            }
+            return false;
+        }, '+' + marker), 'New code must be visible without manual scrolling');
         await capture('git');
-        await page.getByRole('button',{name:'Project Pulse',exact:true}).click();
-        const pulse = page.getByRole('dialog',{name:'Project Pulse'});
-        await pulse.getByRole('button',{name:'Check Git'}).click();
-        await pulse.getByText('main · 1 changed · 0 conflicts',{exact:true}).waitFor();
-        await pulse.getByText('1 open · 0 unsaved',{exact:true}).waitFor();
-        await capture('pulse');
-        await page.keyboard.press('Escape');
-        await pulse.waitFor({state:'detached'});
+        await pointer(hunk);
+        await page.getByText('Opened review notes.txt in the editor.',{exact:true}).waitFor();
+        for (const [width,height] of [[1024,768],[1280,850],[1920,1080]]) {
+            await win.evaluate((w,size) => w.setSize(...size), [width,height]);
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+            await measure(panel, width + ' Git');
+            await pointer(page.getByRole('button',{name:'Project Pulse',exact:true}));
+            const pulse = page.getByRole('dialog',{name:'Project Pulse'});
+            await pointer(pulse.getByRole('button',{name:'Check Git'}));
+            await pulse.getByText('main · 1 changed · 0 conflicts',{exact:true}).waitFor();
+            await pulse.getByText('1 open · 0 unsaved',{exact:true}).waitFor();
+            await measure(pulse, width + ' Pulse');
+            await capture('pulse-' + width);
+            if (width === 1280) await pointer(pulse.getByRole('button',{name:'Close',exact:true}));
+            else await page.keyboard.press('Escape');
+            await pulse.waitFor({state:'detached'});
+        }
         assert.equal(git('diff','--cached','--name-only'),'');
     } catch (error) {
         await capture('failure').catch(() => {});
         throw error;
     }
+});
+
+test('recover a selected encrypted draft after abrupt desktop exit and missing primary copy', {timeout: 180000}, async t => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'nx-recovery-project-'));
+    const config = await mkdtemp(path.join(os.tmpdir(), 'nx-recovery-config-'));
+    const file = path.join(dir,'draft.txt');
+    const marker = 'RECOVER_AFTER_EXIT_207';
+    const password = 'isolated test passphrase';
+    await writeFile(file, 'original');
+    const open = async page => {
+        await page.getByRole('button',{name:'Open Folder'}).click();
+        await page.getByRole('button',{name:"No, I don't trust the authors"}).click();
+        await page.keyboard.press('Control+Shift+E');
+        await page.getByText('draft.txt',{exact:true}).first().waitFor();
+    };
+    const dialog = async page => {
+        await page.keyboard.press('Control+Shift+P');
+        await runPaletteCommand(page,page.locator('.quick-input-widget input'),'Encrypted Draft Recovery');
+        const panel = page.locator('dialog.nx-recovery');
+        await panel.getByLabel('Recovery passphrase').fill(password);
+        return panel;
+    };
+    const first = await openWorkbench(t,dir,config);
+    await open(first.page);
+    await first.page.getByText('draft.txt',{exact:true}).first().dblclick();
+    const editor = first.page.locator('.monaco-editor').first();
+    await editor.click();
+    const panel = await dialog(first.page);
+    await panel.getByText('Enable auto',{exact:true}).click();
+    await panel.getByText(/Automatic recovery enabled/).waitFor();
+    await panel.getByText('Close',{exact:true}).click();
+    await editor.click();
+    await first.page.keyboard.press('Control+A');
+    await first.page.keyboard.insertText(marker);
+    await editor.locator('.view-line').filter({hasText:marker}).first().waitFor();
+    let slot;
+    for (let i=0; i<100; i++) {
+        const name = (await readdir(config,{recursive:true})).find(n => /nexcode-drafts-.*-auto\.enc\.[0-7]$/.test(n));
+        if (name) {
+            const bytes = await readFile(path.join(config,name),'utf8');
+            assert.ok(!bytes.includes(marker));
+            if (bytes.endsWith('}')) { slot = path.join(config,name); break; }
+        }
+        await new Promise(resolve => setTimeout(resolve,150));
+    }
+    assert.ok(slot,'Automatic encrypted history was not persisted');
+    // Only the isolated fixture process is terminated. No application shutdown hooks run.
+    const child = first.app.process();
+    const exited = new Promise(resolve => child.once('exit',resolve));
+    assert.ok(child.kill('SIGKILL'));
+    await exited;
+    assert.equal(await readFile(file,'utf8'),'original');
+    const second = await openWorkbench(t,dir,config);
+    await open(second.page);
+    const recovery = await dialog(second.page);
+    await recovery.getByText('Recover auto',{exact:true}).click();
+    const text = recovery.getByLabel('Recovered text');
+    await text.waitFor();
+    assert.equal(await text.inputValue(),marker);
+    // Simulate loss of only the latest copy inside this temporary config.
+    await rm(slot.slice(0,-2));
+    await recovery.getByLabel('Recovery passphrase').fill(password);
+    await recovery.getByText('History',{exact:true}).click();
+    await recovery.getByText('Cancel history',{exact:true}).click();
+    await recovery.getByText('Cancelled.',{exact:true}).waitFor();
+    await recovery.getByLabel('Recovery passphrase').fill(password);
+    await recovery.getByText('History',{exact:true}).click();
+    await recovery.getByText('Open history version',{exact:true}).click();
+    await text.waitFor();
+    assert.equal(await text.inputValue(),marker);
+    await second.page.screenshot({path:'release-evidence/desktop/recovery-after-exit.png'});
+    await recovery.getByText('Restore selected file',{exact:true}).click();
+    await second.page.locator('.monaco-editor .view-line').filter({hasText:marker}).first().waitFor();
+    assert.equal(await readFile(file,'utf8'),'original');
+    t.after(async () => { await cleanupDirectory(dir); await cleanupDirectory(config); });
 });

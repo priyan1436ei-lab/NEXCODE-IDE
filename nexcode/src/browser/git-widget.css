@@ -9,13 +9,13 @@
 
 .nexcode-git-content input {
     box-sizing: border-box;
-    width: calc(100% - 110px);
-    margin: 8px 4px 8px 0;
+    width: 100%;
+    margin: 4px 0;
     border: 1px solid var(--theia-widget-border);
     border-radius: 4px;
     background: var(--theia-input-background);
     color: var(--theia-input-foreground);
-    padding: 8px;
+    padding: 6px;
 }
 
 .nexcode-git-content label {
@@ -34,13 +34,13 @@
 
 .nexcode-git-content select {
     box-sizing: border-box;
-    max-width: 100%;
-    margin: 8px 4px 8px 0;
+    width: 100%;
+    margin: 4px 0;
     border: 1px solid var(--theia-widget-border);
     border-radius: 4px;
     background: var(--theia-input-background);
     color: var(--theia-input-foreground);
-    padding: 8px;
+    padding: 6px;
 }
 
 .nexcode-git-status {
@@ -49,14 +49,18 @@
 }
 
 .nexcode-git-result {
-    max-height: 420px;
+    max-height: min(32vh, 300px);
     overflow: auto;
     white-space: pre-wrap;
     border: 1px solid var(--theia-widget-border);
     border-radius: 4px;
     background: var(--theia-editor-background);
     padding: 8px;
-    font-size: var(--theia-ui-font-size0);
+    font-family: var(--theia-code-font-family, monospace);
+    font-size: inherit;
+    line-height: 1.45;
+    margin: 6px 0;
+    scroll-margin: 8px;
 }
 
 .nexcode-git-paths {
@@ -96,17 +100,6 @@
     overflow-wrap: anywhere;
 }
 
-@container (max-width: 360px) {
-    .nexcode-git-content input:not([type="checkbox"]),
-    .nexcode-git-content select,
-    .nexcode-git-content .theia-button {
-        display: block;
-        width: 100%;
-        min-width: 0;
-        margin: 4px 0;
-    }
-}
-
 .nexcode-git-hunk {
     display: block;
     width: 100%;
@@ -127,8 +120,63 @@
     text-decoration: underline;
 }
 
+/* Keep the current change and its patch visible on narrow laptop sidebars. */
+.nexcode-git-content {
+    font-family: var(--theia-ui-font-family, system-ui);
+    font-size: var(--theia-ui-font-size1, 13px);
+    line-height: 1.4;
+}
+.nexcode-git-content :is(input, select, button, summary) {
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.35;
+}
+.nexcode-git-content header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 4px;
+}
+.nexcode-git-content h2 { font-size: 1.12em; margin: 0; }
+.nexcode-git-content .theia-button {
+    margin: 4px 0;
+    width: 100%;
+    padding: 5px 6px;
+    min-height: 30px;
+}
+.nexcode-git-content header .theia-button {
+    width: auto;
+    margin: 0;
+}
+.nexcode-git-content details { margin-bottom: 8px; }
+.nexcode-git-content summary {
+    cursor: pointer;
+    padding: 6px 2px;
+    color: var(--theia-textLink-foreground);
+}
+.nexcode-git-content :is(summary,.theia-button:not(:disabled)):hover {
+    text-decoration: underline;
+}
+.nexcode-git-content :is(button, input, select, summary, pre):focus-visible {
+    outline: 2px solid var(--theia-focusBorder);
+    outline-offset: -2px;
+}
+.nexcode-git-content .nx-git-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 70px), 1fr));
+    gap: 6px;
+}
+.nexcode-git-content .nexcode-git-path strong { display: block; font-weight: 600; }
+.nexcode-git-content .nexcode-git-path span { color: var(--theia-descriptionForeground); }
+.nexcode-git-path { background: var(--theia-input-background); }
+.nexcode-git-content :is(.nx-git-feedback,.nexcode-git-status) { margin: 6px 0; }
+.nexcode-git-content .nexcode-git-hunk { min-height: 28px; }
+.nexcode-git-content :is(.nx-git-feedback, .nexcode-git-result):empty { display: none; }
 .nexcode-git-path[aria-pressed="true"] {
     background: var(--theia-list-activeSelectionBackground);
     color: var(--theia-list-activeSelectionForeground);
     box-shadow: inset 3px 0 var(--theia-focusBorder);
 }
+
+.nexcode-git-content .nexcode-git-path[aria-pressed="true"] span { color: inherit; }

@@ -20,7 +20,7 @@ export class NexcodeThemeContribution implements FrontendApplicationContribution
             this.monaco.registerParsedTheme(theme);
         }
         applyGlass(loadGlass());
-        window.addEventListener('storage', e => { if (e.key === glassStorageKey) applyGlass(loadGlass()); });
+        window.addEventListener('storage', e => { if (e.key === glassStorageKey || e.key === null) applyGlass(loadGlass()); });
         const sync = (): void => {
             const current = this.themes.getCurrentTheme().id;
             const glass = nexcodeThemes.find(t => t.id === current && t.id.startsWith('nexcode-glass-'));

@@ -7,7 +7,7 @@ import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service
 import { FileService } from '@theia/filesystem/lib/browser/file-service';
 import { WorkspaceSession } from './workspace-session';
 import { PermissionService } from './permission-service';
-import { draftKey, openDrafts, sealDrafts, Draft } from './draft-codec';
+import { draftKey, openDrafts, sealDrafts, restoreOrder, draftRange, Draft } from './draft-codec';
 
 @injectable()
 export class Recovery implements CommandContribution {
@@ -68,14 +68,23 @@ export class Recovery implements CommandContribution {
     }
     private capture(root: URI): Draft[] {
         const drafts: Draft[] = [];
+        const focused = this.editors.currentEditor;
+        const captured = new Set<string>();
         let length = 0;
         for (const view of this.editors.all) {
             const path = root.relative(view.editor.uri)?.toString();
             if (view.editor.uri.scheme !== 'file' || !path || view.isDisposed || /(^|\/)\.|\.(pem|key|p12|pfx|kdbx)$|credentials|secrets?/i.test(path)) continue;
+            // Split views share the document. Prefer the focused view's selection.
+            if (captured.has(path) || (focused && !focused.isDisposed && focused !== view &&
+                focused.editor.document === view.editor.document)) continue;
+            captured.add(path);
             const text = (view.editor.document as { getText?: () => string }).getText?.();
             if (text === undefined) continue;
             if ((length += text.length) > 1048576 || drafts.length >= 32) throw new Error();
-            drafts.push({ path, text });
+            drafts.push({
+                path, text, active: view === focused,
+                selection: draftRange(view.editor.selection as unknown as Draft['selection'])
+            });
         }
         return drafts;
     }
@@ -142,7 +151,7 @@ export class Recovery implements CommandContribution {
         const heading = document.createElement('h2');
         heading.textContent = 'Encrypted draft recovery';
         const note = document.createElement('p');
-        note.textContent = 'Manual and automatic snapshots are separate. Auto retains up to eight encrypted minute slots and updates 1.5 s after edits until restart, project or permission change. Includes open text files and unsaved edits (32 files, 1 MiB total). Hidden paths and common secret files are skipped. Keep your passphrase. Recover to preview, then reopen copies as untitled tabs.';
+        note.textContent = 'Manual and automatic snapshots are separate. Auto retains up to eight encrypted minute slots and updates 1.5 s after edits until restart, project or permission change. Includes open text files, edits, selections and active tab (32 files, 1 MiB total). Hidden paths and common secret files are skipped. Keep your passphrase. Recover to preview, then reopen copies as untitled tabs.';
         const password = document.createElement('input');
         password.type = 'password';
         password.autocomplete = 'off';
@@ -265,18 +274,19 @@ export class Recovery implements CommandContribution {
                     if (!current()) return;
                     list.replaceChildren(...drafts.map((d, i) => new Option(d.path, String(i))));
                     list.onchange = () => { preview.value = drafts[list.selectedIndex].text; };
-                    preview.value = drafts[0].text;
+                    list.selectedIndex = Math.max(0, drafts.findIndex(d => d.active));
+                    preview.value = drafts[list.selectedIndex].text;
                     single.hidden = restore.hidden = list.hidden = preview.hidden = false;
                     const reopen = async (copies: Draft[]) => {
                         if (this.busy || !current()) return;
                         this.busy = true;
                         try {
-                            for (const draft of copies) {
+                            for (const draft of restoreOrder(copies)) {
                                 if (!current()) return;
                                 const suffix = draft.path.match(/\.[a-z0-9]{1,10}$/i)?.[0] ?? '.txt';
                                 const resource = await this.untitled.createUntitledResource(draft.text, suffix);
                                 if (!current()) { resource.dispose(); return; }
-                                await this.editors.open(resource.uri, { preview: false });
+                                await this.editors.open(resource.uri, { preview: false, selection: draft.selection });
                             }
                             panel.close();
                         } catch { status.textContent = 'Some tabs could not be opened. The backup is unchanged.'; }

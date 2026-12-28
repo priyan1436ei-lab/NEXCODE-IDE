@@ -178,7 +178,15 @@ body[data-nx-glass] {
     --nx-frost: blur(14px) saturate(135%);
     --nx-pane: color-mix(in srgb, var(--theia-sideBar-background) var(--nx-weight), transparent);
     --nx-rim: color-mix(in srgb, var(--theia-foreground) 17%, transparent);
-    --nx-glint: linear-gradient(125deg, #ffffff17, transparent 35%, var(--nx-tint));
+    --nx-light: #57dcca;
+    --nx-corner: 9px;
+    --nx-outer: 18px;
+    --nx-dock: 999px;
+    --nx-haze: color-mix(in srgb, var(--nx-light) 11%, transparent);
+    --nx-vapor: color-mix(in srgb, var(--nx-ambient) 12%, transparent);
+    --nx-glint: linear-gradient(115deg, var(--nx-haze), #ffffff09 28%, transparent 50%, var(--nx-vapor));
+    --nx-wash: radial-gradient(ellipse at 0 0, var(--nx-haze), transparent 55%),
+        radial-gradient(ellipse at 100% 45%, var(--nx-vapor), transparent 70%);
     --nx-tint: color-mix(in srgb, var(--nx-accent) 9%, transparent);
     --nx-chrome: var(--nx-glint), var(--theia-sideBar-background);
     --theia-focusBorder: var(--nx-accent);
@@ -199,10 +207,15 @@ body[data-nx-glass="midnight"][data-nx-accent="amber"] { --nx-accent: #ffca81; }
 body[data-nx-glass="dawn"][data-nx-accent="violet"] { --nx-accent: #6535b5; }
 body[data-nx-glass="dawn"][data-nx-accent="mint"] { --nx-accent: #04654d; }
 body[data-nx-glass="dawn"][data-nx-accent="amber"] { --nx-accent: #90450b; }
+body[data-nx-glass][data-nx-lighting="tide"] { --nx-light: #2bdce1; --nx-ambient: #3083fa; }
+body[data-nx-glass][data-nx-lighting="ember"] { --nx-light: #ffb951; --nx-ambient: #fa688a; }
+body[data-nx-glass][data-nx-lighting="neutral"] { --nx-light: transparent; --nx-ambient: transparent; }
+body[data-nx-glass][data-nx-shape="square"] { --nx-corner: 3px; --nx-outer: 6px; --nx-dock: 5px; }
+body[data-nx-glass][data-nx-shape="round"] { --nx-corner: 16px; --nx-outer: 26px; }
 body[data-nx-glass][data-nx-material="clear"] { --nx-weight: 65%; --nx-frost: blur(7px); }
-body[data-nx-glass][data-nx-material="solid"] { --nx-weight: 100%; --nx-frost: none; --nx-glint: none; }
+body[data-nx-glass][data-nx-material="solid"] { --nx-weight: 100%; --nx-frost: none; --nx-glint: none; --nx-wash: none; --nx-light: transparent; --nx-ambient: transparent; }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
-    body[data-nx-glass][data-nx-material] { --nx-weight: 100%; --nx-frost: none; --nx-glint: none; }
+    body[data-nx-glass][data-nx-material] { --nx-weight: 100%; --nx-frost: none; --nx-glint: none; --nx-wash: none; --nx-light: transparent; --nx-ambient: transparent; }
 }
 [data-nx-glass] #nexcode-workspace-bar,
 [data-nx-glass] #theia-top-panel,
@@ -213,7 +226,7 @@ body[data-nx-glass][data-nx-material="solid"] { --nx-weight: 100%; --nx-frost: n
     box-shadow: inset 0 1px var(--nx-rim);
 }
 [data-nx-glass] #nexcode-workspace-bar .nx-command-search {
-    border-radius: 999px;
+    border-radius: var(--nx-dock);
     border-color: var(--nx-rim);
     background: var(--nx-glint), var(--theia-input-background);
     box-shadow: inset 0 1px #ffffff21, 0 2px 6px #0000000d;
@@ -227,7 +240,8 @@ body[data-nx-glass][data-nx-material="solid"] { --nx-weight: 100%; --nx-frost: n
 }
 [data-nx-glass] .nexcode-welcome-widget {
     background:
-        radial-gradient(ellipse at 12% 15%, color-mix(in srgb, var(--nx-accent) 29%, transparent), transparent 54%),
+        radial-gradient(ellipse at 12% 15%, color-mix(in srgb, var(--nx-light) 29%, transparent), transparent 54%),
+        radial-gradient(ellipse at 79% 8%, var(--nx-vapor), transparent 48%),
         radial-gradient(ellipse at 89% 92%, color-mix(in srgb, var(--nx-ambient) 24%, transparent), transparent 53%),
         var(--theia-editor-background);
 }
@@ -254,7 +268,7 @@ body[data-nx-glass][data-nx-material="solid"] { --nx-weight: 100%; --nx-frost: n
     background-color: var(--theia-list-activeSelectionBackground);
 }
 [data-nx-glass] main[class^="nexcode-"] :is(button, input, select, textarea) {
-    border-radius: 9px;
+    border-radius: var(--nx-corner);
 }
 [data-nx-glass] main[class^="nexcode-"] .theia-button { box-shadow: inset 0 1px #ffffff32, 0 2px 4px #0001; }
 [data-nx-glass] :is(button, input, select, textarea):focus-visible {
@@ -339,12 +353,12 @@ body[data-nx-glass][data-nx-material="solid"] { --nx-weight: 100%; --nx-frost: n
 
 /* A compact tool dock, with no layout or blur changes to the editor surface. */
 [data-nx-glass] #nexcode-workspace-bar .nx-pinned-tools {
-    border-radius: 999px;
+    border-radius: var(--nx-dock);
     background: var(--nx-glint), var(--theia-editor-background);
     box-shadow: inset 0 0 0 1px var(--nx-rim), 0 2px 6px #0001;
     padding-inline: 5px;
 }
-[data-nx-glass] #nexcode-workspace-bar button { border-radius: 999px; }
+[data-nx-glass] #nexcode-workspace-bar button { border-radius: var(--nx-dock); }
 [data-nx-glass] #nexcode-workspace-bar button[aria-label="Browse extension catalog"] {
     background: var(--nx-tint);
     color: var(--nx-accent);
@@ -356,7 +370,7 @@ body[data-nx-glass][data-nx-material="solid"] { --nx-weight: 100%; --nx-frost: n
 }
 [data-nx-glass] dialog.nx-discovery::backdrop { background: #070d184d; }
 [data-nx-glass] .nx-discovery :is(button,input,select) {
-    border-radius: 9px;
+    border-radius: var(--nx-corner);
     min-height: 28px;
     margin: 0;
     min-width: 0;
@@ -398,3 +412,99 @@ dialog.nx-pulse {
 }
 .nx-pulse button:disabled { cursor: default; }
 .nx-pulse :is(summary, button):focus-visible { outline: 2px solid var(--theia-focusBorder); outline-offset: 2px; }
+
+/* Light across the shell without a compositing layer per view, terminal or editor. */
+body[data-nx-glass] :is(.theia-side-panel, [class*="nexcode-"][class*="-widget"]:not(.nexcode-welcome-widget)) {
+    background-image: var(--nx-wash);
+    background-size: 100% 360px;
+    background-repeat: no-repeat;
+}
+body[data-nx-glass] :is(.nx-glass-controls, .nx-terminal-controls, .nx-memory, .nx-trace,
+    .nx-pulse section div, .nexcode-theme-gallery button) {
+    border-radius: var(--nx-outer);
+    background-image: var(--nx-glint);
+    box-shadow: inset 0 1px #ffffff24, inset 0 0 0 1px var(--nx-rim);
+}
+body[data-nx-glass] :is(dialog[class*="nx-"], .quick-input-widget, .nexcode-welcome-widget main.nexcode-welcome-content) {
+    border-radius: var(--nx-outer);
+}
+body[data-nx-glass] dialog[class*="nx-"] {
+    background: var(--nx-glint), var(--theia-editor-background);
+    border-color: var(--nx-rim);
+    box-shadow: inset 0 1px #ffffff3b, 0 20px 65px #0004;
+}
+body[data-nx-glass] dialog[class*="nx-"] :is(button, select, textarea, input:not([type="checkbox"])),
+body[data-nx-glass] main[class^="nexcode-"] :is(button, select, textarea, input:not([type="checkbox"])) {
+    border-radius: var(--nx-corner);
+}
+body[data-nx-glass] #theia-main-content-panel .lm-TabBar-tab.lm-mod-current {
+    background-image: var(--nx-glint);
+    border-radius: var(--nx-corner) var(--nx-corner) 0 0;
+    box-shadow: inset 0 -2px var(--nx-accent), inset 0 1px #ffffff14;
+}
+body[data-nx-glass] .nexcode-welcome-widget .nx-start {
+    background: var(--nx-wash), var(--nx-tint);
+    box-shadow: inset -1px 0 var(--nx-rim);
+}
+body[data-nx-glass] .nexcode-welcome-widget .nx-start h1 {
+    font-size: clamp(20px, 5cqw, 36px);
+    overflow-wrap: anywhere;
+}
+body[data-nx-glass] .nx-start h1::before {
+    border-radius: var(--nx-outer);
+    background:
+        linear-gradient(55deg, transparent 43%, white 44% 55%, transparent 56%) center/34px 38px no-repeat,
+        linear-gradient(90deg, white 20%, transparent 20% 80%, white 80%) center/34px 38px no-repeat,
+        radial-gradient(ellipse at 15% 0%, var(--nx-light), transparent 68%),
+        radial-gradient(ellipse at 85% 100%, var(--nx-ambient), transparent 72%), #3155ae;
+    box-shadow: inset 0 1px 3px #fffc, inset 0 -4px 6px #15298654, 0 8px 24px var(--nx-vapor);
+}
+.nx-start .nexcode-welcome-actions button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    height: auto;
+}
+.nx-start .nexcode-welcome-actions button .codicon { flex-shrink: 0; }
+.nx-contours { display: none; }
+body[data-nx-glass] .nx-contours {
+    display: block;
+    width: 100%;
+    margin: 24px auto 8px;
+    fill: none;
+    stroke: var(--nx-accent);
+    stroke-width: 1.1;
+    background: var(--nx-wash);
+    border-radius: var(--nx-outer);
+}
+body[data-nx-glass] .nx-empty-recent { text-align: center; line-height: 1.5; }
+body[data-nx-glass] .nx-recent-list .nx-project {
+    background-image: var(--nx-glint);
+    margin-bottom: 5px;
+    box-shadow: inset 0 1px var(--nx-rim);
+}
+body[data-nx-glass] .nx-recent-list .nx-project:focus-visible { outline-offset: -2px; }
+
+/* The menu can grow after the desktop title was centered (fonts and extensions). */
+@media (max-width: 960px) {
+    #theia-custom-title { visibility: hidden; }
+}
+@media (max-height: 740px) {
+    .nexcode-welcome-widget main.nexcode-welcome-content { margin-block: 14px; }
+    .nx-start, .nx-recent { padding: 16px; }
+    .nx-start .nexcode-welcome-actions { gap: 6px; margin: 12px 0 0; }
+    .nx-start .nexcode-welcome-status:empty { display: none; }
+    .nexcode-welcome-widget main .nx-start h1 {
+        display: flex; align-items: center; justify-content: center;
+        gap: 10px; margin: 0; font-size: clamp(18px, 3cqw, 24px);
+    }
+    .nexcode-welcome-widget main .nx-start h1::before {
+        width: 46px; height: 46px; margin: 0; flex: none;
+        background-size: 22px 24px, 22px 24px, auto, auto, auto;
+    }
+    .nx-recent > div { max-height: 200px; }
+    body[data-nx-glass] .nx-contours { margin-top: 8px; max-height: 102px; }
+}

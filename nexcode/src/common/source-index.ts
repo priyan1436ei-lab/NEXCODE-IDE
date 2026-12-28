@@ -4,6 +4,31 @@ const maxFiles = 1024;
 const maxBytes = 12 * 1024 * 1024;
 const readWidth = 4;
 
+// A scan can retain 12 MiB of text or 250,000 paths. Keep only the two
+// most recently used roots. Active callers keep their own scan promises.
+export class ProjectScanCache<T> {
+    private readonly roots = new Map<string, Promise<T>>();
+    private idle?: ReturnType<typeof setTimeout>;
+    clear(): void {
+        clearTimeout(this.idle);
+        this.idle = undefined;
+        this.roots.clear();
+    }
+    resolve(key: string, scan: () => Promise<T>): Promise<T> {
+        const value = this.roots.get(key) ?? scan();
+        this.roots.delete(key);
+        this.roots.set(key, value);
+        if (this.roots.size > 2) this.roots.delete(this.roots.keys().next().value!);
+        clearTimeout(this.idle);
+        this.idle = setTimeout(() => this.clear(), 60000);
+        return value;
+    }
+    remove(key: string, value: Promise<T>): void {
+        if (this.roots.get(key) === value) this.roots.delete(key);
+        if (!this.roots.size) this.clear();
+    }
+}
+
 export class SourceIndex {
     readonly paths = new Map<string, number>();
     bytes = 0;

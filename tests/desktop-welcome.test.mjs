@@ -189,8 +189,14 @@ test('creates a project from Welcome and reopens it through Open Recent', { time
     const parentDir = await mkdtemp(path.join(os.tmpdir(), 'nexcode-projects-'));
     t.after(() => cleanupDirectory(parentDir));
     const { page } = await openWorkbench(t, parentDir);
-    await page.getByLabel('Filter recent projects', { exact: true }).fill('nexcode-no-match-987654');
+    const filter = page.getByLabel('Filter recent projects', { exact: true });
+    await page.locator('.nx-contours').waitFor();
+    await mkdir('release-evidence/desktop', {recursive:true});
+    await page.screenshot({path:'release-evidence/desktop/welcome-glass.png',animations:'disabled'});
+    await filter.fill('nexcode-no-match-987654');
     await page.getByText('No matching projects.', { exact: true }).waitFor({ timeout: 10_000 });
+    await filter.press('Escape');
+    assert.equal(await filter.inputValue(), '');
     const createProject = page.getByRole('button', { name: 'Create Project' });
     await createProject.click();
 
@@ -209,6 +215,13 @@ test('creates a project from Welcome and reopens it through Open Recent', { time
     await page.getByRole('menuitem', { name: 'Close Workspace' }).click();
     const openRecent = page.getByRole('button', { name: 'Open Recent' });
     await openRecent.waitFor({ timeout: 30_000 });
+    await filter.fill('NexcodeSmoke');
+    const projectRow = page.locator('.nx-recent-list .nx-project').filter({hasText:'NexcodeSmoke'}).first();
+    await projectRow.waitFor({timeout:10000});
+    await filter.press('ArrowDown');
+    assert.ok(await projectRow.evaluate(node => node === document.activeElement));
+    await projectRow.press('ArrowUp');
+    assert.ok(await filter.evaluate(node => node === document.activeElement));
     await openRecent.click();
 
     await page.getByPlaceholder('Type the name of the workspace you want to open').waitFor();
@@ -257,6 +270,10 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
         await page.getByRole('button', { name: 'Use NEXCODE Glass ' + mode, exact: true }).click();
         await page.waitForFunction(id => document.body.dataset.nxGlass === id, mode.toLowerCase());
     }
+    await page.getByLabel('Glass depth', {exact:true}).selectOption('quiet');
+    await page.locator('body[data-nx-depth="quiet"]').waitFor();
+    await page.getByLabel('Glass depth', {exact:true}).selectOption('deep');
+    await page.locator('body[data-nx-depth="deep"]').waitFor();
     await page.getByLabel('Glass lighting', { exact: true }).selectOption('tide');
     await page.getByLabel('Control shape', { exact: true }).selectOption('round');
     await page.locator('body[data-nx-lighting="tide"][data-nx-shape="round"]').waitFor();
@@ -273,6 +290,7 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
     await page.getByRole('button', { name: 'Reset Terminal cursor shape', exact: true }).click();
     await page.getByText('Terminal cursor shape reset.', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Reset glass controls' }).click();
+    assert.equal(await page.getByLabel('Glass depth', {exact:true}).inputValue(), 'prism');
     assert.equal(await page.getByLabel('Glass accent', { exact: true }).inputValue(), 'blue');
     await mkdir('release-evidence/desktop', { recursive: true });
     await page.screenshot({ path: 'release-evidence/desktop/glass-settings.png' });
@@ -834,6 +852,11 @@ test('generates and approves an agent plan before test execution', { timeout: 90
     await memory.getByText('Save memory', { exact: true }).click();
     await memory.getByText(/Memory operation failed/).waitFor();
     assert.equal(await notes.inputValue(), 'Do not overwrite the saved note.');
+    page.once('dialog', dialog => void dialog.dismiss());
+    await memory.getByText('Lock memory', { exact: true }).click();
+    await memory.getByText(/Unsaved notes kept/).waitFor();
+    assert.equal(await notes.inputValue(), 'Do not overwrite the saved note.');
+    page.once('dialog', dialog => void dialog.accept());
     await memory.getByText('Lock memory', { exact: true }).click();
     assert.equal(await notes.inputValue(), '');
     await pass.fill('desktop fixture password');

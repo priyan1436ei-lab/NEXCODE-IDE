@@ -228,7 +228,7 @@ export class LanguageWidget extends BaseWidget {
         const title = document.createElement('h3');
         title.textContent = 'Local stack trace';
         const note = document.createElement('small');
-        note.textContent = 'Paste JavaScript, Python or Go traces, TypeScript compiler errors or Rust compiler locations. Up to 48 unique project frames. The last 8 summaries stay in this view only. Nothing is sent to AI.';
+        note.textContent = 'Paste JavaScript, Python or Go traces, or compiler diagnostics from TypeScript, Rust, C/C++, C# or Java. Up to 48 unique project frames. The last 8 summaries stay in this view only. Nothing is sent to AI.';
         const input = document.createElement('textarea');
         input.setAttribute('aria-label', 'Stack trace');
         input.placeholder = 'TypeError: missing value\n    at render (src/view.ts:14:5)';
@@ -273,6 +273,7 @@ export class LanguageWidget extends BaseWidget {
         this.toDispose.push({ dispose: reset });
         const render = (report: TraceReport) => {
             const ticket = ++revision;
+            let latestClick = 0;
             links.replaceChildren();
             output.textContent = report.category + ' · ' + report.hint
                 + (report.frames.length ? '' : ' No supported project frames found.');
@@ -280,13 +281,19 @@ export class LanguageWidget extends BaseWidget {
                 const button = document.createElement('button');
                 button.textContent = point.path + ':' + point.line + ':' + point.column;
                 button.onclick = async () => {
-                    const valid = () => !this.isDisposed && revision === ticket;
+                    if (this.isDisposed || revision !== ticket) return;
+                    const click = ++latestClick;
+                    const valid = () => !this.isDisposed && revision === ticket && click === latestClick;
                     try {
                         const access = permissions.get('workspace-read');
                         if (access === 'deny') throw new Error('Workspace reads are disabled.');
-                        if (access === 'ask' && !window.confirm('Open local source ' + point.path + '?')) return;
+                        if (access === 'ask' && !window.confirm('Open local source ' + point.path + '?')) {
+                            if (valid()) output.textContent = 'Opening cancelled.';
+                            return;
+                        }
                         const roots = this.workspace.tryGetRoots();
                         if (!valid() || roots.length !== 1 || roots[0].isSymbolicLink || roots[0].resource.scheme !== 'file') return;
+                        output.textContent = 'Opening ' + button.textContent + '…';
                         let uri = roots[0].resource;
                         const parts = point.path.split('/');
                         for (const [i, part] of parts.entries()) {
@@ -299,6 +306,7 @@ export class LanguageWidget extends BaseWidget {
                             }
                         }
                         await open(this.opener, uri.withFragment('L' + point.line + ',' + point.column));
+                        if (valid()) output.textContent = report.category + ' · ' + report.hint;
                     } catch (error) {
                         if (valid()) output.textContent = error instanceof Error ? error.message : 'Unable to open the source.';
                     }
@@ -313,6 +321,9 @@ export class LanguageWidget extends BaseWidget {
         run.onclick = () => {
             const roots = this.workspace.tryGetRoots();
             if (roots.length !== 1 || roots[0].isSymbolicLink || roots[0].resource.scheme !== 'file') {
+                revision++;
+                links.replaceChildren();
+                history.selectedIndex = -1;
                 output.textContent = 'Open a single local project folder first.';
                 return;
             }
@@ -329,6 +340,7 @@ export class LanguageWidget extends BaseWidget {
             } catch (error) {
                 revision++;
                 links.replaceChildren();
+                history.selectedIndex = -1;
                 output.textContent = error instanceof Error ? error.message : 'Check the trace format.';
             }
         };

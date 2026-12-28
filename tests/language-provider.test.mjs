@@ -67,3 +67,34 @@ test('compiler and Go frames support colored local paths without opening externa
         {path:'cmd/main.go', line:72, column:1}
     ]);
 });
+
+test('compiler traces map MSVC, Roslyn, Clang, javac and pretty TypeScript diagnostics', () => {
+    const report = analyzeTrace([
+        'C:\\Work Space\\src\\lib.cpp(25): fatal error C1083: Cannot open include file',
+        'src/lib.cpp:25:1: error: duplicate location',
+        'src/Foo.cs(10,4): error CS0029: Cannot convert',
+        'src/தமிழ்.hpp:4:9: warning: unused',
+        'src/Hello.java:16: error: missing symbol',
+        '\x1b[96msrc/web.tsx\x1b[0m:11:5 - error TS2322: mismatch'
+    ].join('\n'), 'C:\\Work Space');
+    assert.equal(report.category, 'Missing dependency');
+    assert.deepEqual(report.frames, [
+        {path:'src/lib.cpp', line:25, column:1},
+        {path:'src/Foo.cs', line:10, column:4},
+        {path:'src/தமிழ்.hpp', line:4, column:9},
+        {path:'src/Hello.java', line:16, column:1},
+        {path:'src/web.tsx', line:11, column:5}
+    ]);
+});
+
+test('compiler traces reject unsafe paths and invalid coordinates without guessing a file', () => {
+    assert.deepEqual(analyzeTrace([
+        '../src/bad.hpp:4:2: warning: bad',
+        'https://bad.example/X.java:14: error: bad',
+        'C:\\Other\\file.cpp(3): error C1083: bad',
+        'src/nul.cs(1,1): error CS0246: bad',
+        'src/hello.ts:0:1 - error TS2307: bad',
+        'src/test.c:12:0: error: bad',
+        'src/.hidden/x.h:2:1: error: bad'
+    ].join('\n'), 'C:\\Work Space').frames, []);
+});

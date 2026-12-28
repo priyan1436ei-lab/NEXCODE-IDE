@@ -29,6 +29,33 @@ export function projectMemoryControls(files: FileService, permittedKey: () => st
     let generation = 0;
     let inserted = false;
     let baseline: string | undefined;
+    let cleanText = '';
+    const dirty = () => notes.value !== cleanText;
+    const renderState = () => {
+        title.textContent = dirty() ? 'Project memory · Unsaved changes' : 'Project memory';
+    };
+    const markClean = () => {
+        cleanText = notes.value;
+        renderState();
+    };
+    notes.oninput = () => {
+        renderState();
+        status.textContent = dirty() ? 'Save before switching projects or changing permissions.' : '';
+    };
+    const confirmDiscard = (action: string) => {
+        if (notes.readOnly) {
+            panel.open = true;
+            status.textContent = 'Wait for the memory operation to finish.';
+            return false;
+        }
+        if (!dirty() || window.confirm(action + ' and discard unsaved project notes?')) return true;
+        panel.open = true;
+        password.value = '';
+        status.textContent = 'Unsaved notes kept. Save them before continuing.';
+        notes.focus();
+        return false;
+    };
+    const canClose = () => confirmDiscard('Close Agent Studio');
     const pending = (busy: boolean) => {
         notes.readOnly = password.disabled = busy;
         for (const button of Array.from(actions.querySelectorAll('button'))) button.disabled = busy;
@@ -38,6 +65,7 @@ export function projectMemoryControls(files: FileService, permittedKey: () => st
         baseline = undefined;
         pending(false);
         password.value = notes.value = '';
+        markClean();
         status.textContent = '';
     };
     const reset = () => {
@@ -51,6 +79,7 @@ export function projectMemoryControls(files: FileService, permittedKey: () => st
     };
     const act = async (label: string) => {
         if (label === 'Lock memory') {
+            if (!confirmDiscard('Lock memory')) return;
             clear();
             status.textContent = 'Memory locked. Copies already inserted in the task are separate.';
             return;
@@ -68,6 +97,7 @@ export function projectMemoryControls(files: FileService, permittedKey: () => st
             const combined = [text, plan].filter(Boolean).join('\n\n');
             if (combined.length > memoryLimit) { status.textContent = 'Only 16,384 characters fit. Copy the relevant lines manually.'; return; }
             notes.value = combined;
+            renderState();
             status.textContent = 'Review the appended plan before saving. This note is still unsaved.';
             return;
         }
@@ -89,7 +119,7 @@ export function projectMemoryControls(files: FileService, permittedKey: () => st
             status.textContent = 'Enter 1–16,384 characters of notes.';
             return;
         }
-        if (label === 'Load memory' && text && !window.confirm('Replace the visible notes with the saved copy?')) return;
+        if (label === 'Load memory' && dirty() && !window.confirm('Replace the visible notes with the saved copy?')) return;
         const id = ++generation;
         const current = () => generation === id && workspace === permittedKey();
         pending(true);
@@ -115,12 +145,15 @@ export function projectMemoryControls(files: FileService, permittedKey: () => st
                 if (recovered === undefined) { status.textContent = 'No saved notes for this folder.'; return; }
                 baseline = saved;
                 notes.value = recovered;
+                markClean();
                 status.textContent = 'Project memory loaded.';
                 return;
             }
             const deleting = label === 'Delete memory';
             if (deleting && !exists) { status.textContent = 'No saved notes for this folder.'; return; }
-            if (exists && !window.confirm(deleting ? 'Permanently delete the saved notes for this folder?'
+            const deletePrompt = dirty() ? 'Permanently delete saved notes and discard your unsaved edits?'
+                : 'Permanently delete the saved notes for this folder?';
+            if (exists && !window.confirm(deleting ? deletePrompt
                 : 'Overwrite the saved notes? The previous copy will be lost.')) {
                 status.textContent = 'Cancelled.';
                 return;
@@ -140,6 +173,7 @@ export function projectMemoryControls(files: FileService, permittedKey: () => st
                 else await files.create(uri, encrypted, { overwrite: false });
                 if (current()) {
                     baseline = encrypted;
+                    markClean();
                     status.textContent = 'Project memory saved.';
                 }
             }
@@ -157,5 +191,5 @@ export function projectMemoryControls(files: FileService, permittedKey: () => st
         button.onclick = () => act(label);
         actions.append(button);
     }
-    return { panel, reset };
+    return { panel, reset, canClose };
 }

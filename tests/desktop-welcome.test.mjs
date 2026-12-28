@@ -16,8 +16,10 @@ async function openWorkbench(t, location, configDir) {
     const app = await electron.launch({
         executablePath: require('electron'),
         args: [
-            `--user-data-dir=${userDataDir}`,
-            path.resolve('electron-app/lib/backend/electron-main.js')
+            // Theia skips argv[1] as the application entry point. Putting a switch
+            // first made the bootstrap script look like a workspace argument.
+            path.resolve('electron-app/lib/backend/electron-main.js'),
+            `--user-data-dir=${userDataDir}`
         ],
         cwd: process.cwd(),
         // Electron user data and Theia user preferences have separate locations.
@@ -192,6 +194,7 @@ test('creates a project from Welcome and reopens it through Open Recent', { time
     const filter = page.getByLabel('Filter recent projects', { exact: true });
     await page.locator('.nx-contours').waitFor();
     await mkdir('release-evidence/desktop', {recursive:true});
+    assert.equal(await page.getByText(/Not a valid workspace file:.*electron-main/i).count(), 0);
     await page.screenshot({path:'release-evidence/desktop/welcome-glass.png',animations:'disabled'});
     await filter.fill('nexcode-no-match-987654');
     await page.getByText('No matching projects.', { exact: true }).waitFor({ timeout: 10_000 });

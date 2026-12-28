@@ -83,7 +83,7 @@ export class WelcomeWidget extends BaseWidget {
         // Generate a single static contour motif per welcome view. No animation or canvas timers.
         const ns = 'http://www.w3.org/2000/svg';
         const landscape = document.createElementNS(ns, 'svg');
-        landscape.setAttribute('viewBox', '0 0 320 124');
+        landscape.setAttribute('viewBox', '0 -24 320 170');
         landscape.setAttribute('aria-hidden', 'true');
         landscape.classList.add('nx-contours');
         for (let i = 0; i < 36; i++) {

@@ -422,11 +422,11 @@ export class GitWidget extends BaseWidget {
                 if (await this.root() !== scope || !current()) return;
                 const root = scope;
                 const message = await session.track('Updating Git', () => run(root, current));
-                // A file watcher can refresh while the resolved path disappears.
-                // Report the completed write even if the follow-up read fails.
-                if (current()) feedback.textContent = outcome = message;
+                // Publish completion together with refreshed branch and file controls.
+                // A failed refresh still preserves the write outcome in its error handler.
+                if (current()) outcome = message;
             } catch (error) {
-                if (current()) feedback.textContent = outcome = failure + ' failed: ' + errorText(error);
+                if (current()) outcome = failure + ' failed: ' + errorText(error);
             } finally {
                 if (current()) {
                     writing = false;

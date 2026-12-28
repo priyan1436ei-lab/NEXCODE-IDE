@@ -6,7 +6,7 @@ import { WorkspaceSession } from './workspace-session';
 import { checkProviderAccess, selectionEvent, workspaceModels } from './model-session';
 import { WorkspaceTrustService } from '@theia/workspace/lib/browser/workspace-trust-service';
 import { inject, injectable } from '@theia/core/shared/inversify';
-import { BaseWidget } from '@theia/core/lib/browser';
+import { BaseWidget, Message } from '@theia/core/lib/browser';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
 import { PermissionService } from './permission-service';
 import {
@@ -42,6 +42,11 @@ export class AgentWidget extends BaseWidget {
     private testRunId?: string;
     private pendingEdits?: WorkspaceFilePreview[];
     private pendingWorkspace?: string;
+    private readonly canCloseMemory: () => boolean;
+
+    protected override onCloseRequest(msg: Message): void {
+        if (this.canCloseMemory()) super.onCloseRequest(msg);
+    }
 
     constructor(
         @inject(FileService) files: FileService,
@@ -262,6 +267,7 @@ export class AgentWidget extends BaseWidget {
                 && this.trust.currentWorkspaceTrust === true && this.permissions.get('workspace-read') === 'allow'
                 && this.session.key === roots[0].resource.toString() ? this.session.key : undefined;
         }, task, () => generateChange.disabled ? undefined : plan.textContent ?? undefined);
+        this.canCloseMemory = memory.canClose;
         this.toDispose.push(this.permissions.onDidChange(memory.reset));
         content.append(heading, roleHint, memory.panel, form, plan, changePreview, status, actions);
         this.node.append(content);

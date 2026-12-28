@@ -11,13 +11,16 @@ import { TestExecutionServiceImpl } from '../nexcode/lib/node/test-execution-ser
 
 const require = createRequire(import.meta.url);
 
-async function openWorkbench(t, location, configDir) {
+async function openWorkbench(t, location, configDir, resuming = false) {
     const userDataDir = await mkdtemp(path.join(os.tmpdir(), 'nexcode-e2e-'));
     const app = await electron.launch({
-        executablePath: require('electron'),
+        // Use Playwright's project Electron loader. Explicit executablePath is
+        // for packaged apps and leaves its debugging flags in process.argv.
         args: [
-            `--user-data-dir=${userDataDir}`,
-            path.resolve('electron-app/lib/backend/electron-main.js')
+            // Theia skips argv[1] as the application entry point. Putting a switch
+            // first made the bootstrap script look like a workspace argument.
+            path.resolve('electron-app/lib/backend/electron-main.js'),
+            `--user-data-dir=${userDataDir}`
         ],
         cwd: process.cwd(),
         // Electron user data and Theia user preferences have separate locations.
@@ -60,7 +63,7 @@ async function openWorkbench(t, location, configDir) {
     const page = await app.firstWindow();
     const window = await app.browserWindow(page);
     await window.evaluate(win => win.setSize(1280, 850));
-    await page.getByRole('button', { name: 'Create Project' }).waitFor({ timeout: 60_000 });
+    if (!resuming) await page.getByRole('button', { name: 'Create Project' }).waitFor({ timeout: 60_000 });
     return { app, page };
 }
 
@@ -189,8 +192,16 @@ test('creates a project from Welcome and reopens it through Open Recent', { time
     const parentDir = await mkdtemp(path.join(os.tmpdir(), 'nexcode-projects-'));
     t.after(() => cleanupDirectory(parentDir));
     const { page } = await openWorkbench(t, parentDir);
-    await page.getByLabel('Filter recent projects', { exact: true }).fill('nexcode-no-match-987654');
+    const filter = page.getByLabel('Filter recent projects', { exact: true });
+    await page.locator('.nx-contours').waitFor();
+    await mkdir('release-evidence/desktop', {recursive:true});
+    assert.equal(await page.getByText(/Not a valid workspace file:.*electron-main/i).count(), 0);
+    await page.screenshot({path:'release-evidence/desktop/welcome-glass.png',animations:'disabled'});
+    await filter.fill('nexcode-no-match-987654');
     await page.getByText('No matching projects.', { exact: true }).waitFor({ timeout: 10_000 });
+    await filter.click();
+    await filter.press('Escape');
+    assert.equal(await filter.inputValue(), '');
     const createProject = page.getByRole('button', { name: 'Create Project' });
     await createProject.click();
 
@@ -209,6 +220,14 @@ test('creates a project from Welcome and reopens it through Open Recent', { time
     await page.getByRole('menuitem', { name: 'Close Workspace' }).click();
     const openRecent = page.getByRole('button', { name: 'Open Recent' });
     await openRecent.waitFor({ timeout: 30_000 });
+    await filter.fill('NexcodeSmoke');
+    const projectRow = page.locator('.nx-recent-list .nx-project').filter({hasText:'NexcodeSmoke'}).first();
+    await projectRow.waitFor({timeout:10000});
+    await filter.click();
+    await filter.press('ArrowDown');
+    assert.ok(await projectRow.evaluate(node => node === document.activeElement));
+    await projectRow.press('ArrowUp');
+    assert.ok(await filter.evaluate(node => node === document.activeElement));
     await openRecent.click();
 
     await page.getByPlaceholder('Type the name of the workspace you want to open').waitFor();
@@ -257,6 +276,10 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
         await page.getByRole('button', { name: 'Use NEXCODE Glass ' + mode, exact: true }).click();
         await page.waitForFunction(id => document.body.dataset.nxGlass === id, mode.toLowerCase());
     }
+    await page.getByLabel('Glass depth', {exact:true}).selectOption('quiet');
+    await page.locator('body[data-nx-depth="quiet"]').waitFor();
+    await page.getByLabel('Glass depth', {exact:true}).selectOption('deep');
+    await page.locator('body[data-nx-depth="deep"]').waitFor();
     await page.getByLabel('Glass lighting', { exact: true }).selectOption('tide');
     await page.getByLabel('Control shape', { exact: true }).selectOption('round');
     await page.locator('body[data-nx-lighting="tide"][data-nx-shape="round"]').waitFor();
@@ -273,6 +296,7 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
     await page.getByRole('button', { name: 'Reset Terminal cursor shape', exact: true }).click();
     await page.getByText('Terminal cursor shape reset.', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Reset glass controls' }).click();
+    assert.equal(await page.getByLabel('Glass depth', {exact:true}).inputValue(), 'prism');
     assert.equal(await page.getByLabel('Glass accent', { exact: true }).inputValue(), 'blue');
     await mkdir('release-evidence/desktop', { recursive: true });
     await page.screenshot({ path: 'release-evidence/desktop/glass-settings.png' });
@@ -834,6 +858,11 @@ test('generates and approves an agent plan before test execution', { timeout: 90
     await memory.getByText('Save memory', { exact: true }).click();
     await memory.getByText(/Memory operation failed/).waitFor();
     assert.equal(await notes.inputValue(), 'Do not overwrite the saved note.');
+    page.once('dialog', dialog => void dialog.dismiss());
+    await memory.getByText('Lock memory', { exact: true }).click();
+    await memory.getByText(/Unsaved notes kept/).waitFor();
+    assert.equal(await notes.inputValue(), 'Do not overwrite the saved note.');
+    page.once('dialog', dialog => void dialog.accept());
     await memory.getByText('Lock memory', { exact: true }).click();
     assert.equal(await notes.inputValue(), '');
     await pass.fill('desktop fixture password');
@@ -1681,8 +1710,14 @@ test('shows merge conflicts and opens a conflicted file for manual resolution', 
     assert.match(await readFile(path.join(workspaceDir, 'conflict.txt'), 'utf8'), /<<<<<<< HEAD/);
     page.once('dialog', dialog => void dialog.accept());
     await page.getByRole('button', { name: 'Resolve with Current Branch', exact: true }).click();
-    await page.getByText(/Resolved conflict\.txt with the current branch version and staged it\. Checkpoint:/)
-        .waitFor({ timeout: 30_000 });
+    try {
+        await page.getByText(/Resolved conflict\.txt with the current branch version and staged it\. Checkpoint:/)
+            .waitFor({ timeout: 30_000 });
+        await page.locator('.nexcode-git-result').filter({hasText:/CONFLICTS\nnone/}).waitFor({timeout:15000});
+    } catch (error) {
+        console.log('Conflict status', await page.locator('.nx-git-feedback, .nexcode-git-status').allTextContents());
+        throw error;
+    }
     assert.equal((await readFile(path.join(workspaceDir, 'conflict.txt'), 'utf8')).replace(/\r\n/g, '\n'), 'main\n');
     assert.match(await page.locator('.nexcode-git-result').textContent(), /CONFLICTS\nnone/);
 });
@@ -2272,9 +2307,24 @@ test('recover a selected encrypted draft after abrupt desktop exit and missing p
     await exited;
     assert.equal(await readFile(file,'utf8'),'original');
     console.log('Recovery fixture closed after writing encrypted history');
-    const second = await openWorkbench(t,dir,config);
+    const second = await openWorkbench(t,dir,config,true);
     try {
-        await open(second.page);
+        // With no bootstrap file passed as a workspace, Theia may reopen the
+        // previous folder directly. Accept either launch state, never a different project.
+        const page = second.page;
+        const welcome = page.getByRole('button',{name:'Create Project',exact:true});
+        const trust = page.getByRole('button',{name:"No, I don't trust the authors"});
+        const title = page.locator('#theia-custom-title').filter({hasText:path.basename(dir)});
+        await welcome.or(trust).or(title).first().waitFor({timeout:60000});
+        if (await welcome.isVisible()) await open(page);
+        else {
+            const draft = page.getByText('draft.txt',{exact:true}).first();
+            await trust.or(draft).first().waitFor({timeout:30000});
+            if (await trust.isVisible()) await trust.click();
+            await page.keyboard.press('Control+Shift+E');
+            await draft.waitFor();
+        }
+        await title.waitFor({timeout:30000});
         const recovery = await dialog(second.page);
         await recovery.getByText('Recover auto',{exact:true}).click();
         const text = recovery.getByLabel('Recovered text');

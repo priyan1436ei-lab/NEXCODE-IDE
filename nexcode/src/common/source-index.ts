@@ -3,6 +3,20 @@ import { safeSourcePath } from './language-analysis';
 const maxFiles = 1024;
 const maxBytes = 12 * 1024 * 1024;
 const readWidth = 4;
+const extensions = ['.ts', '.tsx', '.d.ts', '.js', '.jsx', '.mjs', '.cjs'] as const;
+
+// Count UTF-8 bytes without allocating a buffer the size of each source file.
+// encodeInto consumes whole code points, even when an emoji crosses the boundary.
+function utf8Bytes(text: string, encoder: TextEncoder, buffer: Uint8Array): number {
+    let bytes = 0;
+    let offset = 0;
+    while (offset < text.length) {
+        const { read, written } = encoder.encodeInto(text.slice(offset), buffer);
+        offset += read;
+        bytes += written;
+    }
+    return bytes;
+}
 
 // A scan can retain 12 MiB of text or 250,000 paths. Keep only the two
 // most recently used roots. Active callers keep their own scan promises.
@@ -42,9 +56,11 @@ export class SourceIndex {
     dependencies(path: string, text: string): string[] {
         const results = new Set<string>();
         const imports = /\b(?:from\s*|import\s*(?:\(\s*)?|require\s*\(\s*)['"](\.{1,2}\/[^'"\r\n]+)['"]/g;
+        const base = path.split('/');
+        base.pop();
         let match: RegExpExecArray | null;
         while ((match = imports.exec(text))) {
-            const parts = path.split('/').slice(0, -1);
+            const parts = base.slice();
             let valid = true;
             for (const part of match[1].split('/')) {
                 if (part === '..') { if (!parts.pop()) { valid = false; break; } }
@@ -53,18 +69,25 @@ export class SourceIndex {
             if (!valid) continue;
             const key = parts.join('/');
             const stem = key.replace(/\.jsx?$/, '');
-            const extensions = ['.ts', '.tsx', '.d.ts', '.js', '.jsx', '.mjs', '.cjs'];
-            const found = [...extensions.map(ext => stem + ext), key, ...extensions.map(ext => key + '/index' + ext)]
-                .find(candidate => this.paths.has(candidate));
+            // Most imports resolve on the first probe. Avoid building 15 candidates per edge.
+            const found = this.probe(stem) ?? (this.paths.has(key) ? key : this.probe(key + '/index'));
             if (found) results.add(found);
         }
         return [...results];
+    }
+    private probe(stem: string): string | undefined {
+        for (const extension of extensions) {
+            const candidate = stem + extension;
+            if (this.paths.has(candidate)) return candidate;
+        }
+        return undefined;
     }
     async snapshot(entry: string, open: Map<string, string>, read: (path: string) => Promise<string>): Promise<Map<string, string>> {
         const files = new Map<string, string>();
         const seen = new Set([entry, ...open.keys()]);
         const queue = [...seen];
         const encoder = new TextEncoder();
+        const scratch = new Uint8Array(16 * 1024);
         let bytes = 0;
         const limitError = () => new Error('Active dependency graph exceeds the compiler snapshot limit.');
         for (let cursor = 0; cursor < queue.length;) {
@@ -88,7 +111,7 @@ export class SourceIndex {
                 await Promise.all(queue.slice(start, cursor).map(path => read(path)));
             for (const [i, text] of texts.entries()) {
                 const path = queue[start + i];
-                bytes += encoder.encode(text).length;
+                bytes += utf8Bytes(text, encoder, scratch);
                 if (bytes > maxBytes) throw new Error('Active dependency graph exceeds 12 MiB.');
                 files.set(path, text);
                 for (const dependency of this.dependencies(path, text)) {

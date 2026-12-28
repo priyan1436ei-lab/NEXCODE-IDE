@@ -41,3 +41,23 @@ test('snapshot checks indexed and actual byte limits before reading the next bat
     }), /12 MiB/);
     assert.deepEqual(reads, ['a.ts', 'b.ts', 'c.ts', 'd.ts']);
 });
+
+test('large index probes retain source substitution, explicit file and directory precedence', () => {
+    const index = new SourceIndex();
+    for (const path of ['src/mod.js', 'src/mod.ts', 'src/mod/index.ts', 'src/exact.mjs',
+        'src/exact.mjs/index.ts', 'shared/index.jsx', 'outside.ts']) index.add(path, 1);
+    assert.deepEqual(index.dependencies('src/entry.ts', [
+        "import './mod.js'", "import './exact.mjs'", "import '../shared'",
+        "import '../../outside'", "import './mod'"
+    ].join('\n')), ['src/mod.ts', 'src/exact.mjs', 'shared/index.jsx']);
+});
+
+test('snapshot counts whole code points across reusable byte-buffer boundaries', async () => {
+    const index = new SourceIndex();
+    const prefix = 'a'.repeat(16383) + '😀' + 'தமிழ்';
+    const limit = 12 * 1024 * 1024;
+    const text = prefix + ' '.repeat(limit - Buffer.byteLength(prefix));
+    const snapshot = value => index.snapshot('app.ts', new Map([['app.ts', value]]), async () => assert.fail('unexpected read'));
+    assert.equal((await snapshot(text)).get('app.ts'), text);
+    await assert.rejects(snapshot(text + 'x'), /12 MiB/);
+});

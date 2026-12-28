@@ -393,7 +393,9 @@ export class GitWidget extends BaseWidget {
                 unlocked();
             } catch (error) {
                 if (!current()) return;
+                const completed = outcome;
                 clear();
+                feedback.textContent = completed;
                 status.textContent = 'Git inspection failed: ' + errorText(error);
             } finally {
                 if (current()) {
@@ -420,6 +422,8 @@ export class GitWidget extends BaseWidget {
                 if (await this.root() !== scope || !current()) return;
                 const root = scope;
                 const message = await session.track('Updating Git', () => run(root, current));
+                // Publish completion together with refreshed branch and file controls.
+                // A failed refresh still preserves the write outcome in its error handler.
                 if (current()) outcome = message;
             } catch (error) {
                 if (current()) outcome = failure + ' failed: ' + errorText(error);

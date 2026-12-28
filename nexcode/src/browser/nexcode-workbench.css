@@ -508,3 +508,58 @@ body[data-nx-glass] .nx-recent-list .nx-project:focus-visible { outline-offset: 
     .nx-recent > div { max-height: 200px; }
     body[data-nx-glass] .nx-contours { margin-top: 8px; max-height: 102px; }
 }
+
+/* The depth setting changes static paint, with no frame loop or additional blur layers. */
+body[data-nx-glass] {
+    --nx-wave-start: color-mix(in srgb, var(--nx-accent) 54%, var(--nx-light));
+    --nx-wave-end: color-mix(in srgb, var(--nx-accent) 40%, var(--nx-ambient));
+}
+body[data-nx-glass][data-nx-depth="quiet"] {
+    --nx-frost: none;
+    --nx-glint: none;
+    --nx-wash: none;
+    --nx-weight: 100%;
+    --nx-wave-start: var(--nx-accent);
+    --nx-wave-end: var(--theia-descriptionForeground);
+}
+@media (prefers-reduced-transparency: no-preference) and (forced-colors: none) and (prefers-contrast: no-preference) {
+    body[data-nx-glass][data-nx-depth="deep"]:not([data-nx-material="solid"]) {
+        --nx-haze: color-mix(in srgb, var(--nx-light) 22%, transparent);
+        --nx-vapor: color-mix(in srgb, var(--nx-ambient) 25%, transparent);
+    }
+    body[data-nx-glass]:not([data-nx-depth="quiet"]):not([data-nx-material="solid"]) .nexcode-welcome-widget {
+        background:
+            radial-gradient(ellipse 56% 73% at 14% 18%, color-mix(in srgb, var(--nx-light) 29%, transparent), transparent),
+            radial-gradient(ellipse 60% 78% at 85% 82%, color-mix(in srgb, var(--nx-ambient) 36%, transparent), transparent),
+            linear-gradient(140deg, var(--nx-tint), transparent 44%, var(--nx-vapor)), var(--theia-editor-background);
+    }
+    body[data-nx-glass]:not([data-nx-depth="quiet"]):not([data-nx-material="solid"]) main.nexcode-welcome-content {
+        box-shadow: inset 0 1px 0 #ffffff59, inset 1px 0 1px #ffffff24, 0 22px 60px #080e242b, 0 3px 8px #080e241a;
+    }
+}
+.nx-recent h2 { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.nx-recent-count:not(:empty) {
+    padding: 3px 9px; font-size: .75em; font-variant-numeric: tabular-nums;
+    border-radius: 99px; color: var(--theia-textLink-foreground); background: var(--nx-tint, var(--theia-sideBar-background));
+}
+.nx-recent .nx-more-projects { width: 100%; margin: 0; }
+body[data-nx-glass] .nx-recent input {
+    background: var(--nx-glint), var(--theia-input-background);
+    border: 1px solid var(--nx-rim); box-shadow: inset 0 2px 4px #0001;
+}
+body[data-nx-glass] .nx-start .nexcode-welcome-actions button {
+    justify-content: flex-start; gap: 12px;
+    border: 1px solid var(--nx-rim); margin: 0;
+    box-shadow: inset 0 1px #ffffff30, 0 2px 5px #0001;
+}
+body[data-nx-glass] .nx-start .nexcode-welcome-actions button:not(:first-child) {
+    color: var(--theia-foreground); background: var(--nx-glint), var(--nx-tint);
+}
+body[data-nx-glass] .nx-start .nexcode-welcome-actions button:not(:first-child):hover,
+body[data-nx-glass] .nx-recent-list .nx-project:focus-visible {
+    border-color: var(--nx-accent); background-color: var(--theia-list-activeSelectionBackground);
+}
+body[data-nx-glass] .nx-start .nexcode-welcome-actions .codicon { font-size: 17px; }
+body[data-nx-glass] .nx-start .nexcode-welcome-actions button:not(:first-child) .codicon { color: var(--nx-accent); }
+body[data-nx-glass] .nx-memory:has(textarea:focus) { border-color: var(--nx-accent); }
+body[data-nx-glass] .nx-memory summary { color: var(--nx-accent); }

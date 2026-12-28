@@ -93,6 +93,9 @@ export const glassFields = [
     { key: 'material', label: 'Glass material', options: [
         ['frosted', 'Frosted'], ['clear', 'Clear'], ['solid', 'Solid · no blur']
     ] },
+    { key: 'depth', label: 'Glass depth', options: [
+        ['quiet', 'Quiet · low effects'], ['prism', 'Prism'], ['deep', 'Deep glow']
+    ] },
     { key: 'lighting', label: 'Glass lighting', options: [
         ['aurora', 'Aurora'], ['tide', 'Tidal blue'], ['ember', 'Ember'], ['neutral', 'Neutral']
     ] },
@@ -112,7 +115,7 @@ export const glassFields = [
         ['compact', 'Compact'], ['regular', 'Regular'], ['relaxed', 'Relaxed']
     ] }
 ] as const;
-export const defaultGlass = { accent: 'blue', material: 'frosted', lighting: 'aurora', shape: 'soft', motion: 'system', agentFace: 'system', agentSize: '14', agentSpacing: 'regular' };
+export const defaultGlass = { accent: 'blue', material: 'frosted', depth: 'prism', lighting: 'aurora', shape: 'soft', motion: 'system', agentFace: 'system', agentSize: '14', agentSpacing: 'regular' };
 export function loadGlass(): typeof defaultGlass {
     const settings = { ...defaultGlass };
     try {
@@ -123,7 +126,7 @@ export function loadGlass(): typeof defaultGlass {
     } catch { /* An invalid or unavailable local store falls back to the defaults. */ }
     return settings;
 }
-export function applyGlass({ accent, material, lighting, shape, motion, agentFace, agentSize, agentSpacing }: typeof defaultGlass): void {
-    Object.assign(document.body.dataset, { nxAccent: accent, nxMaterial: material, nxLighting: lighting, nxShape: shape, nxMotion: motion,
+export function applyGlass({ accent, material, depth, lighting, shape, motion, agentFace, agentSize, agentSpacing }: typeof defaultGlass): void {
+    Object.assign(document.body.dataset, { nxAccent: accent, nxMaterial: material, nxDepth: depth, nxLighting: lighting, nxShape: shape, nxMotion: motion,
         nxAgentFace: agentFace, nxAgentSize: agentSize, nxAgentSpacing: agentSpacing });
 }

@@ -74,18 +74,24 @@ export class WelcomeWidget extends BaseWidget {
         filter.type = 'search';
         filter.placeholder = 'Filter projects';
         filter.setAttribute('aria-label', 'Filter recent projects');
+        const count = document.createElement('span');
+        count.className = 'nx-recent-count';
+        count.setAttribute('role', 'status');
+        title.append(count);
         const list = document.createElement('div');
         list.className = 'nx-recent-list';
         // Generate a single static contour motif per welcome view. No animation or canvas timers.
         const ns = 'http://www.w3.org/2000/svg';
         const landscape = document.createElementNS(ns, 'svg');
-        landscape.setAttribute('viewBox', '0 0 320 124');
+        landscape.setAttribute('viewBox', '0 -24 320 170');
         landscape.setAttribute('aria-hidden', 'true');
         landscape.classList.add('nx-contours');
-        for (let i = 0; i < 16; i++) {
+        for (let i = 0; i < 36; i++) {
             const curve = document.createElementNS(ns, 'path');
-            curve.setAttribute('d', `M0 ${72+i*2} C80 ${-75+i*9} 98 ${173-i*7} 170 ${64+i*2} S250 ${22+i*8} 320 ${68-i*2}`);
-            curve.setAttribute('opacity', String(0.9 - i * 0.04));
+            const t = i / 35;
+            curve.setAttribute('d', `M-6 ${93-55*t} C76 ${-68+175*t} 116 ${174-168*t} 185 ${64+10*t} S258 ${-34+180*t} 328 ${65-18*t}`);
+            curve.setAttribute('opacity', String(.42 + .54 * Math.abs(2*t-1)));
+            curve.style.stroke = `color-mix(in srgb, var(--nx-wave-start) ${100-i*100/35}%, var(--nx-wave-end))`;
             landscape.append(curve);
         }
         recent.append(title, filter, list);
@@ -93,10 +99,14 @@ export class WelcomeWidget extends BaseWidget {
         void this.workspaceService.recentWorkspaces().then(paths => {
             if (this.isDisposed) return;
             const projects = Array.from(new Set(paths)).filter(path => path.startsWith('file:')).map(path => new URI(path));
+            const index = projects.map(uri => ({ uri, key: uri.path.fsPath().toLowerCase() }));
+            let limit = 12;
             const render = (): void => {
                 list.replaceChildren();
                 const query = filter.value.trim().toLowerCase();
-                for (const uri of projects.filter(item => item.path.fsPath().toLowerCase().includes(query)).slice(0, 12)) {
+                const results = query ? index.filter(item => item.key.includes(query)) : index;
+                count.textContent = results.length ? String(results.length) : '';
+                for (const { uri } of results.slice(0, limit)) {
                     const button = this.createAction(uri.path.base || uri.path.fsPath(), 'nx-project');
                     const location = document.createElement('small');
                     location.textContent = uri.path.dir.fsPath();
@@ -107,6 +117,16 @@ export class WelcomeWidget extends BaseWidget {
                     };
                     list.append(button);
                 }
+                if (results.length > limit) {
+                    const more = this.createAction('Show more projects', 'nx-more-projects theia-button secondary');
+                    more.onclick = () => {
+                        const next = limit;
+                        limit += 12;
+                        render();
+                        list.querySelectorAll<HTMLButtonElement>('.nx-project')[next]?.focus();
+                    };
+                    list.append(more);
+                }
                 if (!list.childElementCount) {
                     if (!query) list.append(landscape);
                     const empty = document.createElement('p');
@@ -115,7 +135,38 @@ export class WelcomeWidget extends BaseWidget {
                     list.append(empty);
                 }
             };
-            filter.oninput = render;
+            filter.oninput = () => { limit = 12; render(); list.scrollTop = 0; };
+            // Theia handles shortcuts on document capture. Handle only our own focused controls first.
+            const navigate = (e: KeyboardEvent) => {
+                if (e.target !== filter && !(e.target instanceof HTMLButtonElement && list.contains(e.target))) return;
+                if (e.defaultPrevented || e.shiftKey) return;
+                if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
+                if (e.target === filter) {
+                    if (!['Escape', 'ArrowDown', 'Enter'].includes(e.key) || (e.key === 'Escape' && !filter.value)) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (e.key === 'Escape') {
+                        filter.value = '';
+                        limit = 12;
+                        render();
+                    } else {
+                        const first = list.querySelector<HTMLButtonElement>('.nx-project');
+                        if (e.key === 'Enter') first?.click();
+                        else first?.focus();
+                    }
+                    return;
+                }
+                if (!(e.target instanceof HTMLButtonElement)) return;
+                if (!['ArrowDown','ArrowUp','Escape'].includes(e.key)) return;
+                e.preventDefault();
+                e.stopPropagation();
+                if (e.key === 'Escape') { filter.focus(); return; }
+                const next = e.key === 'ArrowDown' ? e.target.nextElementSibling : e.target.previousElementSibling;
+                if (next instanceof HTMLButtonElement) next.focus();
+                else if (e.key === 'ArrowUp') filter.focus();
+            };
+            window.addEventListener('keydown', navigate, true);
+            this.toDispose.push({ dispose: () => window.removeEventListener('keydown', navigate, true) });
             render();
         }).catch(() => { list.textContent = 'Recent projects are unavailable.'; });
         this.node.append(content);

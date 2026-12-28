@@ -1,4 +1,19 @@
 import type { DebugAdapterContribution } from '@theia/debug/lib/common/debug-model';
+import type { DebugConfiguration } from '@theia/debug/lib/common/debug-configuration';
+
+// Theia runs preLaunchTask and checks for debugServer before asking for an executable.
+// Its resolver registry catches thrown errors and retains the original configuration.
+// Return an inert request instead so the executable hook can report the rejection.
+export function localLaunch(config: DebugConfiguration): DebugConfiguration {
+    if (config.request === 'launch' && !('debugServer' in config)) return config;
+    return { name: config.name, type: config.type, request: 'unsupported-local-request' };
+}
+
+export function requireLocalLaunch(config: DebugConfiguration): void {
+    if (config.request !== 'launch' || 'debugServer' in config) {
+        throw new Error('Only local launch is supported. Use request "launch" and remove debugServer.');
+    }
+}
 
 // Both adapters speak DAP on stdin/stdout. Never take the adapter executable from launch.json.
 function adapter(type: string, label: string, languages: string[], command: string, program: string): DebugAdapterContribution {
@@ -7,8 +22,10 @@ function adapter(type: string, label: string, languages: string[], command: stri
         provideDebugConfigurations: () => [{
             name: label, type, request: 'launch', program, cwd: '${workspaceFolder}', args: []
         }],
+        resolveDebugConfiguration: localLaunch,
+        resolveDebugConfigurationWithSubstitutedVariables: localLaunch,
         provideDebugAdapterExecutable(config) {
-            if (config.request !== 'launch') throw new Error('Only local launch is supported.');
+            requireLocalLaunch(config);
             return { command, args: command === 'gdb' ? ['-nx', '-i=dap'] : [] };
         }
     };

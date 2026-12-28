@@ -1,5 +1,9 @@
 import { safeSourcePath } from './language-analysis';
 
+const maxFiles = 1024;
+const maxBytes = 12 * 1024 * 1024;
+const readWidth = 4;
+
 export class SourceIndex {
     readonly paths = new Map<string, number>();
     bytes = 0;
@@ -8,7 +12,7 @@ export class SourceIndex {
         this.paths.set(path, size);
         this.bytes += size;
     }
-    get large(): boolean { return this.paths.size > 1024 || this.bytes > 12582912; }
+    get large(): boolean { return this.paths.size > maxFiles || this.bytes > maxBytes; }
     // Only resolve literal relative imports to files already found by the workspace scan.
     dependencies(path: string, text: string): string[] {
         const results = new Set<string>();
@@ -33,16 +37,42 @@ export class SourceIndex {
     }
     async snapshot(entry: string, open: Map<string, string>, read: (path: string) => Promise<string>): Promise<Map<string, string>> {
         const files = new Map<string, string>();
-        const queue = new Set([entry, ...open.keys()]);
+        const seen = new Set([entry, ...open.keys()]);
+        const queue = [...seen];
+        const encoder = new TextEncoder();
         let bytes = 0;
-        for (const path of queue) {
-            if (files.size >= 1024 || (!open.has(path) && (this.paths.get(path) ?? Infinity) > 12582912 - bytes))
-                throw new Error('Active dependency graph exceeds the compiler snapshot limit.');
-            const text = open.get(path) ?? await read(path);
-            bytes += new TextEncoder().encode(text).length;
-            if (bytes > 12582912) throw new Error('Active dependency graph exceeds 12 MiB.');
-            files.set(path, text);
-            for (const dependency of this.dependencies(path, text)) queue.add(dependency);
+        const limitError = () => new Error('Active dependency graph exceeds the compiler snapshot limit.');
+        for (let cursor = 0; cursor < queue.length;) {
+            if (queue.length > maxFiles) throw limitError();
+            // Batch adjacent disk reads only. Reserve indexed sizes before dispatch and
+            // recheck actual UTF-8 sizes in discovery order, even for stale metadata.
+            const start = cursor;
+            let remaining = maxBytes - bytes;
+            while (cursor < queue.length && cursor - start < readWidth) {
+                const path = queue[cursor];
+                if (open.has(path)) break;
+                const size = this.paths.get(path) ?? Infinity;
+                if (size > remaining) {
+                    if (cursor === start) throw limitError();
+                    break;
+                }
+                remaining -= size;
+                cursor++;
+            }
+            const texts = cursor === start ? [open.get(queue[cursor++])!] :
+                await Promise.all(queue.slice(start, cursor).map(path => read(path)));
+            for (const [i, text] of texts.entries()) {
+                const path = queue[start + i];
+                bytes += encoder.encode(text).length;
+                if (bytes > maxBytes) throw new Error('Active dependency graph exceeds 12 MiB.');
+                files.set(path, text);
+                for (const dependency of this.dependencies(path, text)) {
+                    if (seen.has(dependency)) continue;
+                    if (queue.length === maxFiles) throw limitError();
+                    seen.add(dependency);
+                    queue.push(dependency);
+                }
+            }
         }
         return files;
     }

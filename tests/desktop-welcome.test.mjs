@@ -817,6 +817,11 @@ test('generates and approves an agent plan before test execution', { timeout: 90
     await pass.fill('desktop fixture password');
     await memory.getByText('Save memory', { exact: true }).click();
     await memory.getByText('Project memory saved.', { exact: true }).waitFor();
+    await notes.fill('Do not overwrite the saved note.');
+    await pass.fill('incorrect test password');
+    await memory.getByText('Save memory', { exact: true }).click();
+    await memory.getByText(/Memory operation failed/).waitFor();
+    assert.equal(await notes.inputValue(), 'Do not overwrite the saved note.');
     await memory.getByText('Lock memory', { exact: true }).click();
     assert.equal(await notes.inputValue(), '');
     await pass.fill('desktop fixture password');
@@ -1736,6 +1741,15 @@ test('analyzes saved cross-file TypeScript sources through the Languages view', 
     await page.getByLabel('Filter code locations').fill('function total');
     await page.getByRole('button', { name: /function total — model.ts/ }).click();
     await page.locator('.lm-TabBar-tabLabel').filter({ hasText: 'model.ts' }).waitFor({ timeout: 30_000 });
+    if (!await liveChecks.isVisible()) {
+        await page.getByText('View', { exact: true }).click();
+        await page.getByRole('menuitem', { name: 'Languages', exact: true }).click();
+    }
+    await page.getByLabel('Stack trace', {exact:true}).fill('main.ts(1,50): error TS2345: wrong argument');
+    await page.getByRole('button', {name:'Analyze stack trace',exact:true}).click();
+    await page.locator('.nx-trace-results button').filter({hasText:'main.ts:1:50'}).click();
+    await page.locator('.monaco-editor .view-lines').filter({hasText:'wrong'}).first().waitFor();
+    await page.screenshot({path:'release-evidence/desktop/trace-navigation.png'});
 });
 
 test('finds matching text in workspace files', { timeout: 90_000 }, async t => {

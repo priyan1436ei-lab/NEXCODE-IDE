@@ -133,7 +133,7 @@ import { ProfileSync, profileEndpoint } from '../nexcode/lib/browser/profile-syn
 test('HTTPS sync rejects credentials in URLs and refuses non-profile content before upload', async t => {
     for (const url of ['http://example.org/a.json','https://a:b@example.org/a.json','https://example.org/a.json?token=abc'])
         assert.throws(() => profileEndpoint(url));
-    const sync = new ProfileSync();
+    const sync = new ProfileSync(async () => 'unmanaged');
     const fetch = t.mock.method(globalThis,'fetch',async () => new Response('x'.repeat(24001)));
     const signal = new AbortController().signal;
     await assert.rejects(sync.transfer('https://example.org/a.json','',signal,'{"password":"secret"}'));
@@ -142,7 +142,7 @@ test('HTTPS sync rejects credentials in URLs and refuses non-profile content bef
 });
 
 test('profile uploads use conditional writes and never reuse a token', async t => {
-    const sync = new ProfileSync();
+    const sync = new ProfileSync(async () => 'unmanaged');
     const signal = new AbortController().signal;
     const url = 'https://example.org/a.json';
     const draft = serializeWorkbenchProfile(workbenchPresets[0]);
@@ -162,4 +162,20 @@ test('profile uploads use conditional writes and never reuse a token', async t =
     assert.equal(requests[2].headers.get('If-Match'),'"v1"');
     await sync.transfer('https://example.org/b.json','',signal,draft);
     assert.equal(requests[3].headers.get('If-None-Match'),'*');
+});
+
+test('sync honors managed policy and cancellation before sending any bytes', async t => {
+    const fetch = t.mock.method(globalThis,'fetch',async () => assert.fail('Unexpected transfer'));
+    const url = 'https://example.org/a.json';
+    const controller = new AbortController();
+    for (const mode of ['deny','local-only',undefined]) {
+        const sync = new ProfileSync(async () => mode);
+        await assert.rejects(sync.transfer(url,'test',controller.signal), /Administrator/);
+    }
+    const waiting = Promise.withResolvers();
+    const pending = new ProfileSync(() => waiting.promise).transfer(url,'test',controller.signal);
+    controller.abort();
+    waiting.resolve('unmanaged');
+    await assert.rejects(pending, {name:'AbortError'});
+    assert.equal(fetch.mock.callCount(),0);
 });

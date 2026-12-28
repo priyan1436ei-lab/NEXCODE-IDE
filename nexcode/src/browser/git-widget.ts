@@ -145,6 +145,13 @@ export class GitWidget extends BaseWidget {
 
         let generation = 0;
         let action = 0;
+        let diffSequence = 0;
+        const reflectSelection = () => {
+            rows.querySelectorAll<HTMLButtonElement>('.nexcode-git-path').forEach(button => {
+                const selected = button.dataset.path === filePath.value && (button.dataset.kind === 'staged') === stagedDiff.checked;
+                button.setAttribute('aria-pressed', String(selected));
+            });
+        };
         let scope: string | undefined;
         let ready = false;
         let writing = false;
@@ -238,7 +245,10 @@ export class GitWidget extends BaseWidget {
             if (!ready || writing || !scope) return;
             const access = this.permissions.get('workspace-read');
             if (access === 'deny' || (access === 'ask' && !window.confirm('Read this file diff?'))) return;
-            const current = request(background);
+            const valid = request(background);
+            const sequence = ++diffSequence;
+            const current = () => valid() && sequence === diffSequence;
+            reflectSelection();
             const path = filePath.value;
             const staged = stagedDiff.checked;
             const mode = staged ? 'staged' : 'unstaged';
@@ -251,7 +261,7 @@ export class GitWidget extends BaseWidget {
                 const diff = await this.git.diffFile(scope, path, staged);
                 if (!current()) return;
                 renderPatch(diff || `No ${mode} diff for ${path}.`);
-                if (!background) {
+                if (!background || feedback.textContent === 'Loading diff…') {
                     feedback.textContent = `Reviewed ${mode} diff for ${path}.`;
                     result.scrollIntoView({ block: 'nearest' });
                 }
@@ -272,6 +282,8 @@ export class GitWidget extends BaseWidget {
             state.textContent = kind;
             button.append(name, state);
             button.title = path;
+            button.dataset.path = path;
+            button.dataset.kind = kind;
             button.setAttribute('aria-label', 'Review ' + kind + ' diff for ' + path);
             button.onclick = () => {
                 filePath.value = path;
@@ -296,6 +308,7 @@ export class GitWidget extends BaseWidget {
                 }
             }
             rows.replaceChildren(fragment);
+            reflectSelection();
             pager.hidden = changes.length <= pageSize;
             range.textContent = pager.hidden ? '' : (offset + 1) + '–' + end + ' of ' + changes.length + ' paths';
             previous.disabled = !offset;
@@ -356,6 +369,8 @@ export class GitWidget extends BaseWidget {
                 if (filePath.value && !git.status.some(entry => entry.path === filePath.value)
                     && document.activeElement !== filePath && initialAction === action) {
                     filePath.value = '';
+                    reflectSelection();
+                    feedback.textContent = '';
                     preview = false;
                     action++;
                 }
@@ -499,6 +514,7 @@ export class GitWidget extends BaseWidget {
             });
         });
         const invalidate = (): void => {
+            reflectSelection();
             if (writing) return;
             action++;
             resolution.hidden = !conflictPaths.has(filePath.value);

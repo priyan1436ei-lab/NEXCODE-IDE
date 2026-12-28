@@ -1,3 +1,4 @@
+import { SecurityService } from '../common/security-service';
 import { ProfileSync, profileEndpoint } from './profile-sync';
 import { PermissionService } from './permission-service';
 import { WorkspaceSession } from './workspace-session';
@@ -13,7 +14,8 @@ import { PreferenceScope, PreferenceService } from '@theia/core/lib/common';
 export class SettingsWidget extends BaseWidget {
     static readonly ID = 'nexcode.settings';
 
-    constructor(@inject(PermissionService) private readonly permissions: PermissionService,
+    constructor(@inject(SecurityService) private readonly securityService: SecurityService,
+        @inject(PermissionService) private readonly permissions: PermissionService,
         @inject(WorkspaceSession) private readonly session: WorkspaceSession,
         @inject(PreferenceService) private readonly preferences: PreferenceService) {
         super();
@@ -458,12 +460,13 @@ export class SettingsWidget extends BaseWidget {
         const push = button('Upload draft');
         panel.append(syncSummary, url, token, pull, push);
         section.append(panel);
-        let sync = new ProfileSync();
+        const createSync = () => new ProfileSync(() => this.securityService.managedNetworkMode());
+        let sync = createSync();
         let pending: AbortController | undefined;
         const reset = () => {
             pending?.abort();
             token.value = '';
-            sync = new ProfileSync();
+            sync = createSync();
         };
         this.toDispose.push(this.permissions.onDidChange(reset));
         this.toDispose.push(this.session.onDidSwitch(reset));

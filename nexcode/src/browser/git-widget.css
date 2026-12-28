@@ -173,3 +173,10 @@
 .nexcode-git-content :is(.nx-git-feedback,.nexcode-git-status) { margin: 6px 0; }
 .nexcode-git-content .nexcode-git-hunk { min-height: 28px; }
 .nexcode-git-content :is(.nx-git-feedback, .nexcode-git-result):empty { display: none; }
+.nexcode-git-path[aria-pressed="true"] {
+    background: var(--theia-list-activeSelectionBackground);
+    color: var(--theia-list-activeSelectionForeground);
+    box-shadow: inset 3px 0 var(--theia-focusBorder);
+}
+
+.nexcode-git-content .nexcode-git-path[aria-pressed="true"] span { color: inherit; }

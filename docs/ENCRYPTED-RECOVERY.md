@@ -11,3 +11,11 @@ Open a single local folder, set workspace read access to Allow, and open a text 
 Each slot holds up to 32 files and 1 MiB of serialized JSON in Theia user storage. Both slots use AES-GCM and separate authenticated contexts. Common secret filenames and hidden paths are skipped. This is a filename filter and cannot detect secrets in source text. Other IDE features such as checkpoints have separate storage policies.
 
 Use one window per folder. Multiple windows can replace the same slot. Recovery covers file-backed text buffers only. Untitled buffers, cursor positions, layout, terminals, running agents and database connections are outside this feature.
+
+## Restart and historical recovery
+
+After a restart, open the same folder and use **Recover auto** with the original passphrase. If the latest copy is unavailable or unreadable, select **History**. Choose a version (newest first) and click **Open history version**. Cancel history to return to the dialog. Minute slots are populated on automatic saves after edits and reused modulo eight minutes.
+
+After previewing, use **Restore selected file** for just one untitled tab, or **Restore as new tabs** for all recovered documents. Originals remain untouched. Save As is still required. **Delete auto** removes all history for this folder after confirmation, including when the latest copy is missing.
+
+The Windows regression test terminates a disposable Electron test process after a completed encrypted write and opens a fresh application instance with the same Theia configuration. It also removes the temporary primary copy and checks recovery from history. This does not simulate a power failure during a write or recover terminal and debugger state.

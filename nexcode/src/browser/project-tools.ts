@@ -1,4 +1,4 @@
-import { SourceIndex } from '../common/source-index';
+import { SourceIndex, sameOverlay, verifyRenameTargets } from '../common/source-index';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { CommandRegistry, MessageService } from '@theia/core/lib/common';
 import URI from '@theia/core/lib/common/uri';
@@ -54,7 +54,7 @@ export class ProjectTools {
                 if (!path || !child.isFile) continue;
                 if ((path === 'tsconfig.json' || (path === 'jsconfig.json' && !config)) && (child.size ?? 0) <= 262144) {
                     guard();
-                    config = (await this.files.read(child.resource)).value;
+                    config = (await this.files.read(child.resource, { limits: { size: 262144 } })).value;
                 } else if (safeSourcePath(path)) {
                     index.add(path, child.size ?? 0);
                 }
@@ -65,7 +65,7 @@ export class ProjectTools {
             for (let i = 0; i < sources.length; i += 12) {
                 guard();
                 const paths = sources.slice(i, i + 12);
-                const values = await Promise.all(paths.map(path => this.files.read(root.resolve(path))));
+                const values = await Promise.all(paths.map(path => this.files.read(root.resolve(path), { limits: { size: 12582912 } })));
                 paths.forEach((path, j) => disk.set(path, values[j].value));
             }
         }
@@ -91,28 +91,49 @@ export class ProjectTools {
             throw e;
         });
         guard();
-        let all = new Map(disk);
-        for (const view of this.editors.all) {
-            const path = root.relative(view.editor.uri)?.toString();
-            if (!view.isDisposed && path && safeSourcePath(path) && this.workspace.getWorkspaceRootUri(view.editor.uri)?.isEqual(root))
-                {
+        const overlay = () => {
+            const open = new Map<string,string>();
+            for (const view of this.editors.all) {
+                if (view.isDisposed) continue;
+                const path = root.relative(view.editor.uri)?.toString();
+                if (!path || !safeSourcePath(path) || !this.workspace.getWorkspaceRootUri(view.editor.uri)?.isEqual(root)) continue;
                 const text = (view.editor.document as { getText?: () => string }).getText?.();
                 if (text === undefined) throw new Error('Editor text unavailable.');
-                all.set(path, text);
+                open.set(path, text);
             }
-        }
+            return open;
+        };
+        const before = overlay();
+        let all = new Map(disk);
+        for (const [path, text] of before) all.set(path, text);
         if (index.large) {
             if (request.action === 'rename' || request.action === 'references')
                 throw new Error('Project-wide references and rename require a complete snapshot. Open a smaller workspace.');
             all = await index.snapshot(request.entry, all, async path => {
                 guard();
-                return (await this.files.read(root.resolve(path))).value;
+                return (await this.files.read(root.resolve(path), { limits: { size: 12582912 } })).value;
             });
             guard();
         }
         const files = Array.from(all, ([path, text]) => ({ path, text }));
         const result = await this.compiler.analyze({ ...request, project: true, files, config });
         guard();
+        if (request.action === 'rename' && result.edits?.length) {
+            await verifyRenameTargets(result.edits.map(e => e.path), all, async path => {
+                guard();
+                if (before.has(path)) return before.get(path)!;
+                const target = root.resolve(path);
+                const stat = await this.files.resolve(target);
+                guard();
+                if (!stat.isFile || stat.isSymbolicLink) throw new Error('Rename target is no longer a regular file.');
+                return (await this.files.read(target, { limits: { size: 12582912 } })).value;
+            }).catch(error => {
+                if (this.cache.get(key) === pending) this.cache.delete(key);
+                throw error;
+            });
+            guard();
+        }
+        if (!sameOverlay(before, overlay())) throw new Error('Open sources changed during analysis. Retry.');
         if (index.large) result.truncated = true;
         return { result, all, resource: (path: string) => Uri.parse(root.resolve(path).toString()) };
     }
@@ -181,6 +202,7 @@ export class ProjectTools {
                     const model = current && editor.getModel(Uri.parse(current.toString()));
                     if (!model || !live()) return this.messages.info('Open a JS/TS editor and enable live checks first.');
                     const answer = await query(model, action);
+                    if (!this.editors.currentEditor?.editor.uri.isEqual(current!)) return;
                     if (!answer?.result.edits?.length) return this.messages.info('No applicable import changes.');
                     if (answer.result.edits.some(e => answer.resource(e.path).toString() !== model.uri.toString())) throw new Error('Expected only current file edits.');
                     if (!allow(label + ' in the active file?')) return;

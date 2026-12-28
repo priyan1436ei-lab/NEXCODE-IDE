@@ -1,3 +1,4 @@
+import { enforceNetworkMode, NetworkMode } from '../common/managed-network';
 import { parseWorkbenchProfile, serializeWorkbenchProfile } from './workbench-profile';
 
 export function profileEndpoint(value: string): string {
@@ -14,9 +15,12 @@ function clean(text: string): string {
 }
 
 export class ProfileSync {
+    constructor(private readonly mode: () => Promise<NetworkMode>) {}
     private version?: { url: string; tag: string };
     async transfer(url: string, token: string, signal: AbortSignal, upload?: string): Promise<string | undefined> {
         url = profileEndpoint(url);
+        enforceNetworkMode(await this.mode(), url);
+        signal.throwIfAborted();
         const headers = new Headers();
         if (token) headers.set('Authorization', 'Bearer ' + token);
         const put = upload !== undefined;

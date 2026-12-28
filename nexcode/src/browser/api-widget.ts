@@ -26,6 +26,7 @@ function isApiMethod(value: string): value is ApiMethod {
 export class ApiWidget extends BaseWidget {
     static readonly ID = 'nexcode.api';
     private activeRequest?: AbortController;
+    private revision = 0;
 
     constructor(
         @inject(KeyStoreService) private readonly credentialStore: KeyStoreService,
@@ -157,11 +158,22 @@ export class ApiWidget extends BaseWidget {
         const label = document.createElement('label');
         label.append(use, ' Use saved token for one request');
         const reset = () => { token.value = ''; use.checked = false; };
+        const invalidate = () => {
+            this.revision++;
+            this.activeRequest?.abort();
+            this.activeRequest = undefined;
+            responseBody.textContent = responseHeaders.textContent = responseStatus.textContent = '';
+            send.disabled = false;
+            cancel.disabled = true;
+        };
+        for (const field of [method, url, headers, body]) this.addEventListener(field, 'input', invalidate);
+        this.addEventListener(method, 'change', invalidate);
+        this.addEventListener(loadRequest, 'click', invalidate);
         this.addEventListener(url, 'input', reset);
         this.addEventListener(loadRequest, 'click', reset);
         this.toDispose.push(this.permissions.onDidChange(() => {
             reset();
-            if (this.permissions.get('network') === 'deny' || this.permissions.get('secret') === 'deny') this.activeRequest?.abort();
+            invalidate();
         }));
         vault.append(title, token);
         for (const action of ['Save token', 'Delete token']) {
@@ -272,9 +284,12 @@ export class ApiWidget extends BaseWidget {
         status: HTMLElement
     ): Promise<void> {
         try {
+            const revision = this.revision;
+            const name = select.value;
             const key = await this.collectionStorageKey();
+            if (this.isDisposed || revision !== this.revision || name !== select.value) return;
             const requests = this.readSavedRequests(window.localStorage.getItem(key));
-            const savedRequest = requests.find(request => request.name === select.value);
+            const savedRequest = requests.find(request => request.name === name);
             if (!savedRequest) {
                 throw new Error('Select a saved request first.');
             }
@@ -411,6 +426,7 @@ export class ApiWidget extends BaseWidget {
         if (this.activeRequest) {
             return;
         }
+        this.revision++;
         const controller = new AbortController();
         this.activeRequest = controller;
         let timedOut = false;
@@ -466,10 +482,13 @@ export class ApiWidget extends BaseWidget {
             response.headers.forEach((value, name) => headerLines.push(`${name}: ${value}`));
             const headersText = headerLines.join('\n');
             const text = await readBoundedResponse(response);
+            controller.signal.throwIfAborted();
+            if (this.activeRequest !== controller || this.isDisposed) return;
             responseStatus.textContent = `${response.status} ${response.statusText}`;
             responseHeaders.textContent = headersText;
             responseBody.textContent = text;
         } catch (error) {
+            if (this.activeRequest !== controller || this.isDisposed) return;
             responseStatus.textContent = timedOut ? 'Request timed out after 30 seconds.' : controller.signal.aborted
                 ? 'Request cancelled.'
                 : `Request failed: ${error instanceof Error ? error.message : String(error)}`;
@@ -477,9 +496,9 @@ export class ApiWidget extends BaseWidget {
             clearTimeout(timeout);
             if (this.activeRequest === controller) {
                 this.activeRequest = undefined;
+                send.disabled = false;
+                cancel.disabled = true;
             }
-            send.disabled = false;
-            cancel.disabled = true;
         }
     }
 }

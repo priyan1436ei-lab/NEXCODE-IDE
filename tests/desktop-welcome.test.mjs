@@ -11,7 +11,7 @@ import { TestExecutionServiceImpl } from '../nexcode/lib/node/test-execution-ser
 
 const require = createRequire(import.meta.url);
 
-async function openWorkbench(t, location) {
+async function openWorkbench(t, location, configDir) {
     const userDataDir = await mkdtemp(path.join(os.tmpdir(), 'nexcode-e2e-'));
     const app = await electron.launch({
         executablePath: require('electron'),
@@ -21,14 +21,19 @@ async function openWorkbench(t, location) {
         ],
         cwd: process.cwd(),
         // Electron user data and Theia user preferences have separate locations.
-        env: { ...process.env, THEIA_CONFIG_DIR: path.join(userDataDir, 'theia-config') },
+        env: { ...process.env, THEIA_CONFIG_DIR: configDir ?? path.join(userDataDir, 'theia-config') },
         timeout: 60_000
     });
+    // Playwright releases the Electron handle as soon as the process exits.
+    const child = app.process();
     t.after(async () => {
         // An unsaved editor may hold Electron open after an assertion fails.
         // Terminate only this test's isolated child, and still fail the test.
         let timer;
-        const child = app.process();
+        if (child.exitCode !== null || child.signalCode !== null) {
+            await cleanupDirectory(userDataDir);
+            return;
+        }
         try {
             await Promise.race([app.close(), new Promise((_, reject) => {
                 timer = setTimeout(() => {
@@ -471,6 +476,14 @@ test('sends an API request and inspects the response', { timeout: 90_000 }, asyn
     await page.getByText('201 Created', { exact: true }).waitFor({ timeout: 30_000 });
     await page.getByText('{"received":"{\\"name\\":\\"NEXCODE\\"}"}', { exact: true })
         .waitFor({ timeout: 30_000 });
+    await page.getByLabel('Request URL').fill(`http://127.0.0.1:${address.port}/slow`);
+    assert.equal(await page.locator('.nexcode-api-response-body').textContent(), '');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await page.getByText('Sending request...', { exact: true }).waitFor();
+    await page.getByLabel('Request URL').fill(`http://127.0.0.1:${address.port}/second`);
+    await page.getByLabel('Request body').fill('second');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await page.getByText('{"received":"second"}', { exact: true }).waitFor();
     await page.getByLabel('Request URL').fill(`http://127.0.0.1:${address.port}/slow`);
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await page.getByText('Sending request...', { exact: true }).waitFor({ timeout: 30_000 });
@@ -2121,6 +2134,7 @@ test('developer journey: undo, redo, save, search and review in one Git workspac
         await pointer(panel.locator('summary'));
         await panel.getByLabel('New Git branch').waitFor({state:'hidden'});
         await pointer(panel.getByRole('button',{name:'Review unstaged diff for review notes.txt',exact:true}), 'hover-file');
+        assert.equal(await page.getByRole('button',{name:'Review unstaged diff for review notes.txt',exact:true}).getAttribute('aria-pressed'), 'true');
         await page.getByText('Reviewed unstaged diff for review notes.txt.',{exact:true}).waitFor();
         assert.equal(await panel.getByRole('button',{name:'Resolve with Current Branch'}).count(),0);
         const hunk = panel.locator('.nexcode-git-hunk').first();
@@ -2166,4 +2180,98 @@ test('developer journey: undo, redo, save, search and review in one Git workspac
         await capture('failure').catch(() => {});
         throw error;
     }
+});
+
+test('recover a selected encrypted draft after abrupt desktop exit and missing primary copy', {timeout: 180000}, async t => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'nx-recovery-project-'));
+    const config = await mkdtemp(path.join(os.tmpdir(), 'nx-recovery-config-'));
+    const file = path.join(dir,'draft.txt');
+    const marker = 'RECOVER_AFTER_EXIT_207';
+    const password = 'isolated test passphrase';
+    await writeFile(file, 'original');
+    const open = async page => {
+        await page.getByRole('button',{name:'Open Folder'}).click();
+        const restricted = page.getByRole('button',{name:"No, I don't trust the authors"});
+        const entry = page.getByText('draft.txt',{exact:true}).first();
+        await restricted.or(entry).first().waitFor({timeout:30000});
+        if (await restricted.isVisible()) await restricted.click();
+        await page.keyboard.press('Control+Shift+E');
+        await page.getByText('draft.txt',{exact:true}).first().waitFor();
+    };
+    const dialog = async page => {
+        await page.keyboard.press('Control+Shift+P');
+        await runPaletteCommand(page,page.locator('.quick-input-widget input'),'Encrypted Draft Recovery');
+        const panel = page.locator('dialog.nx-recovery');
+        await panel.getByLabel('Recovery passphrase').fill(password);
+        return panel;
+    };
+    const first = await openWorkbench(t,dir,config);
+    await open(first.page);
+    await first.page.getByText('draft.txt',{exact:true}).first().dblclick();
+    const editor = first.page.locator('.monaco-editor').first();
+    await editor.click();
+    const panel = await dialog(first.page);
+    await panel.getByText('Enable auto',{exact:true}).click();
+    await panel.getByText(/Automatic recovery enabled/).waitFor();
+    await panel.getByText('Close',{exact:true}).click();
+    await editor.click();
+    await first.page.keyboard.press('Control+A');
+    await first.page.keyboard.insertText(marker);
+    await editor.locator('.view-line').filter({hasText:marker}).first().waitFor();
+    let slot;
+    for (let i=0; i<100; i++) {
+        const name = (await readdir(config,{recursive:true})).find(n => /nexcode-drafts-.*-auto\.enc\.[0-7]$/.test(n));
+        if (name) {
+            const bytes = await readFile(path.join(config,name),'utf8');
+            assert.ok(!bytes.includes(marker));
+            if (bytes.endsWith('}')) { slot = path.join(config,name); break; }
+        }
+        await new Promise(resolve => setTimeout(resolve,150));
+    }
+    assert.ok(slot,'Automatic encrypted history was not persisted');
+    // Only the isolated fixture process is terminated. No application shutdown hooks run.
+    const child = first.app.process();
+    const exited = new Promise(resolve => child.once('exit',resolve));
+    assert.ok(child.pid && child.exitCode === null && child.signalCode === null);
+    if (process.platform === 'win32') {
+        // Include only this fixture's subprocesses. A surviving Theia backend can
+        // keep inherited Playwright pipes and the old config directory open.
+        execFileSync('taskkill.exe',['/PID',String(child.pid),'/T','/F'],{timeout:15000, windowsHide:true});
+    } else assert.ok(child.kill('SIGKILL'));
+    await exited;
+    assert.equal(await readFile(file,'utf8'),'original');
+    console.log('Recovery fixture closed after writing encrypted history');
+    const second = await openWorkbench(t,dir,config);
+    try {
+        await open(second.page);
+        const recovery = await dialog(second.page);
+        await recovery.getByText('Recover auto',{exact:true}).click();
+        const text = recovery.getByLabel('Recovered text');
+        await text.waitFor();
+        assert.equal(await text.inputValue(),marker);
+        // Simulate loss of only the latest copy inside this temporary config.
+        await rm(slot.slice(0,-2));
+        await recovery.getByLabel('Recovery passphrase').fill(password);
+        await recovery.getByText('History',{exact:true}).click();
+        await recovery.getByText('Cancel history',{exact:true}).click();
+        await recovery.getByText('Cancelled.',{exact:true}).waitFor();
+        await recovery.getByLabel('Recovery passphrase').fill(password);
+        await recovery.getByText('History',{exact:true}).click();
+        await recovery.getByText('Open history version',{exact:true}).click();
+        await text.waitFor();
+        assert.equal(await text.inputValue(),marker);
+        await second.page.screenshot({path:'release-evidence/desktop/recovery-after-exit.png'});
+        await recovery.getByText('Restore selected file',{exact:true}).click();
+        await second.page.locator('.monaco-editor .view-line').filter({hasText:marker}).first().waitFor();
+        assert.equal(await readFile(file,'utf8'),'original');
+    } catch (error) {
+        await second.page.screenshot({path:'release-evidence/desktop/recovery-error.png'}).catch(() => {});
+        throw error;
+    }
+    // Close the disposable process without a Save As prompt on the recovered tab.
+    const reopened = second.app.process();
+    const closed = new Promise(resolve => reopened.once('exit', resolve));
+    await second.app.evaluate(({app}) => { setTimeout(() => app.exit(0), 200); });
+    await closed;
+    t.after(async () => { await cleanupDirectory(dir); await cleanupDirectory(config); });
 });

@@ -36,15 +36,28 @@ export class Recovery implements CommandContribution {
         const id = Array.from(new Uint8Array(hash), x => x.toString(16).padStart(2, '0')).join('');
         return new URI('user-storage:/user/nexcode-drafts-' + id + (automatic ? '-auto.enc' : '.enc'));
     }
+    private async versions(uri: URI, current: () => boolean): Promise<{ uri: URI; time: number }[]> {
+        const entries: { uri: URI; time: number }[] = [];
+        for (let i = 0; i < 8 && current(); i++) {
+            const file = new URI(uri.toString() + '.' + i);
+            if (!await this.files.exists(file) || !current()) continue;
+            entries.push({ uri: file, time: (await this.files.resolve(file)).mtime ?? 0 });
+        }
+        return entries.sort((a, b) => b.time - a.time);
+    }
+
     private async offerRecovery(): Promise<void> {
         const epoch = this.session.epoch;
         const eligible = () => this.session.epoch === epoch && this.permissions.get('workspace-read') === 'allow';
         if (!eligible() || this.offered === epoch || this.workspace.tryGetRoots().length !== 1) return;
         try {
             const uri = await this.location(this.session.key, true);
-            if (!await this.files.exists(uri) || !eligible() || this.offered === epoch || this.auto) return;
+            if (!eligible() || this.offered === epoch || this.auto) return;
+            const latest = await this.files.exists(uri);
+            if (latest === false && !(await this.versions(uri, eligible)).length) return;
+            if (!eligible() || this.offered === epoch || this.auto) return;
             this.offered = epoch;
-            const answer = await this.messages.info('An encrypted automatic snapshot is available for this folder.', 'Review snapshot');
+            const answer = await this.messages.info(latest ? 'An encrypted automatic snapshot is available for this folder.' : 'An older encrypted draft is available. Choose History to review it.', 'Review snapshot');
             if (answer === 'Review snapshot' && eligible()) this.show();
         } catch { /* Storage may still be starting. The palette command remains available. */ }
     }
@@ -85,15 +98,15 @@ export class Recovery implements CommandContribution {
             try {
                 const drafts = this.capture(root);
                 if (!drafts.length) return;
-                const body = await sealDrafts('auto:' + workspace, key, drafts);
-                if (!active()) return;
-                this.pending = this.files.create(uri, body, { overwrite: true });
-                await this.pending;
-                // Keep encrypted data only. Rotate after the current snapshot was saved.
-                if (active()) {
+                this.pending = (async () => {
+                    const body = await sealDrafts('auto:' + workspace, key, drafts);
+                    if (!active()) return;
+                    await this.files.create(uri, body, { overwrite: true });
+                    if (!active()) return;
                     const slot = Math.floor(Date.now() / 60000) % 8;
                     await this.files.create(new URI(uri.toString() + '.' + slot), body, { overwrite: true });
-                }
+                })();
+                await this.pending;
             } catch {
                 if (active()) {
                     this.stop();
@@ -148,6 +161,10 @@ export class Recovery implements CommandContribution {
         preview.style.cssText = 'width:98%;height:34vh;font-family:monospace';
         list.hidden = preview.hidden = true;
         const current = () => panel.open && this.session.epoch === epoch && this.permissions.get('workspace-read') === 'allow';
+        const single = document.createElement('button');
+        single.className = 'theia-button';
+        single.textContent = 'Restore selected file';
+        single.hidden = true;
         const restore = document.createElement('button');
         restore.className = 'theia-button';
         restore.textContent = 'Restore as new tabs';
@@ -172,8 +189,8 @@ export class Recovery implements CommandContribution {
             if (!deleting && secret.length < 12) { status.textContent = 'Enter at least 12 characters.'; return; }
             password.value = '';
             this.busy = true;
-            restore.hidden = list.hidden = preview.hidden = true;
-            restore.onclick = null;
+            single.hidden = restore.hidden = list.hidden = preview.hidden = true;
+            single.onclick = restore.onclick = null;
             preview.value = '';
             list.replaceChildren();
             list.onchange = null;
@@ -183,24 +200,27 @@ export class Recovery implements CommandContribution {
                 if (mode === 'History') {
                     const history = document.createElement('select');
                     history.setAttribute('aria-label', 'Encrypted local history');
-                    for (let i = 0; i < 8; i++) {
-                        const file = new URI(uri.toString() + '.' + i);
-                        if (!await this.files.exists(file)) continue;
-                        const stat = await this.files.resolve(file);
-                        history.add(new Option(new Date(stat.mtime ?? 0).toLocaleString(), file.toString()));
+                    for (const version of await this.versions(uri, current)) {
+                        history.add(new Option(new Date(version.time).toLocaleString(), version.uri.toString()));
                     }
                     if (!history.length || !current()) { status.textContent = 'No automatic history yet.'; return; }
                     const use = document.createElement('button');
                     use.className = 'theia-button';
                     use.textContent = 'Open history version';
+                    const cancel = document.createElement('button');
+                    cancel.className = 'theia-button';
+                    cancel.textContent = 'Cancel history';
                     const selected = await new Promise<string>(resolve => {
+                        cancel.onclick = () => resolve('');
                         use.onclick = () => resolve(history.value);
                         panel.addEventListener('close', () => resolve(''), { once: true });
-                        panel.append(history, use);
+                        panel.append(history, use, cancel);
                     });
                     history.remove();
                     use.remove();
-                    if (!selected || !current()) return;
+                    cancel.remove();
+                    if (!current()) return;
+                    if (!selected) { status.textContent = 'Cancelled.'; return; }
                     uri = new URI(selected);
                 }
                 const context = automatic ? 'auto:' + workspace : workspace;
@@ -223,28 +243,35 @@ export class Recovery implements CommandContribution {
                         return;
                     }
                     status.textContent = 'Encrypted snapshot saved (' + drafts.length + ' files).';
-                } else if (!exists) status.textContent = 'No snapshot for this folder.';
-                else if (deleting) {
+                } else if (deleting) {
                     if (automatic && this.auto) { status.textContent = 'Stop auto before deleting its snapshot.'; return; }
-                    if (!window.confirm('Permanently delete this encrypted snapshot?')) { status.textContent = 'Cancelled.'; return; }
-                    await this.files.delete(uri);
-                    if (automatic) for (let i = 0; i < 8; i++) {
-                        const file = new URI(uri.toString() + '.' + i);
-                        if (current() && await this.files.exists(file)) await this.files.delete(file);
+                    const entries = automatic ? await this.versions(uri, current) : [];
+                    if (!current()) return;
+                    if (!exists && !entries.length) { status.textContent = 'No snapshot for this folder.'; return; }
+                    const question = automatic ? 'Permanently delete the automatic snapshot and all its history for this folder?'
+                        : 'Permanently delete this encrypted snapshot?';
+                    if (!window.confirm(question)) { status.textContent = 'Cancelled.'; return; }
+                    // Delete the current copy last so a failed cleanup can be retried.
+                    for (const entry of entries) {
+                        if (!current()) return;
+                        await this.files.delete(entry.uri);
                     }
+                    if (exists && current()) await this.files.delete(uri);
                     status.textContent = 'Snapshot deleted.';
+                } else if (!exists) {
+                    status.textContent = automatic ? 'Snapshot unavailable. Try History for an earlier copy.' : 'No snapshot for this folder.';
                 } else {
                     const drafts = await openDrafts(context, secret, (await this.files.read(uri)).value);
                     if (!current()) return;
                     list.replaceChildren(...drafts.map((d, i) => new Option(d.path, String(i))));
                     list.onchange = () => { preview.value = drafts[list.selectedIndex].text; };
                     preview.value = drafts[0].text;
-                    restore.hidden = list.hidden = preview.hidden = false;
-                    restore.onclick = async () => {
+                    single.hidden = restore.hidden = list.hidden = preview.hidden = false;
+                    const reopen = async (copies: Draft[]) => {
                         if (this.busy || !current()) return;
                         this.busy = true;
                         try {
-                            for (const draft of drafts) {
+                            for (const draft of copies) {
                                 if (!current()) return;
                                 const suffix = draft.path.match(/\.[a-z0-9]{1,10}$/i)?.[0] ?? '.txt';
                                 const resource = await this.untitled.createUntitledResource(draft.text, suffix);
@@ -255,10 +282,13 @@ export class Recovery implements CommandContribution {
                         } catch { status.textContent = 'Some tabs could not be opened. The backup is unchanged.'; }
                         finally { this.busy = false; }
                     };
+                    restore.onclick = () => void reopen(drafts);
+                    single.onclick = () => { if (list.selectedIndex >= 0) void reopen([drafts[list.selectedIndex]]); };
                     status.textContent = 'Select a file and copy the text you need. Originals are unchanged.';
                 }
             } catch {
-                status.textContent = mode === 'Recover' ? 'Could not decrypt. Check the passphrase and snapshot.' : 'Operation failed. Check storage access and snapshot limits.';
+                status.textContent = mode === 'Recover auto' ? 'Could not read the automatic copy. Check the passphrase or try History.'
+                    : !saving && !deleting ? 'Could not decrypt. Check the passphrase and snapshot.' : 'Operation failed. Check storage access and snapshot limits.';
             } finally { this.busy = false; }
         };
         panel.append(heading, note, password);
@@ -274,15 +304,16 @@ export class Recovery implements CommandContribution {
             button.onclick = () => name === 'Close' ? panel.close() : void run(name);
             panel.append(button);
         }
-        panel.append(status, list, preview, restore);
+        panel.append(status, list, preview, single, restore);
         panel.onclose = () => {
             password.value = preview.value = '';
             list.onchange = null;
-            restore.onclick = null;
+            single.onclick = restore.onclick = null;
             panel.remove();
             if (this.panel === panel) this.panel = undefined;
         };
         document.body.append(panel);
         panel.showModal();
+        password.focus();
     }
 }

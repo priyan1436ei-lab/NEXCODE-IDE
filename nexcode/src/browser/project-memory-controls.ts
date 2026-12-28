@@ -28,12 +28,14 @@ export function projectMemoryControls(files: FileService, permittedKey: () => st
 
     let generation = 0;
     let inserted = false;
+    let baseline: string | undefined;
     const pending = (busy: boolean) => {
         notes.readOnly = password.disabled = busy;
         for (const button of Array.from(actions.querySelectorAll('button'))) button.disabled = busy;
     };
     const clear = () => {
         generation++;
+        baseline = undefined;
         pending(false);
         password.value = notes.value = '';
         status.textContent = '';
@@ -97,28 +99,48 @@ export function projectMemoryControls(files: FileService, permittedKey: () => st
             if (!current()) return;
             const exists = await files.exists(uri);
             if (!current()) return;
-            if (label === 'Save memory') {
-                if (exists && !window.confirm('Overwrite the saved notes using the entered passphrase? The previous copy will be lost.')) {
-                    status.textContent = 'Cancelled.';
-                    return;
-                }
-                const encrypted = await saveNotes(workspace, secret, text);
-                if (!current()) return;
-                await files.create(uri, encrypted, { overwrite: exists });
-                if (current()) status.textContent = 'Project memory saved.';
+            const saved = exists ? (await files.read(uri)).value : undefined;
+            if (!current()) return;
+            const conflict = () => {
+                status.textContent = 'Saved notes changed elsewhere. Copy your edits before reloading.';
+            };
+            if (label !== 'Load memory' && baseline !== undefined && baseline !== saved) {
+                conflict();
+                return;
+            }
+            // Authenticate the existing note before destructive actions, even on a fresh panel.
+            const recovered = saved === undefined ? undefined : await readNotes(workspace, secret, saved);
+            if (!current()) return;
+            if (label === 'Load memory') {
+                if (recovered === undefined) { status.textContent = 'No saved notes for this folder.'; return; }
+                baseline = saved;
+                notes.value = recovered;
+                status.textContent = 'Project memory loaded.';
+                return;
+            }
+            const deleting = label === 'Delete memory';
+            if (deleting && !exists) { status.textContent = 'No saved notes for this folder.'; return; }
+            if (exists && !window.confirm(deleting ? 'Permanently delete the saved notes for this folder?'
+                : 'Overwrite the saved notes? The previous copy will be lost.')) {
+                status.textContent = 'Cancelled.';
+                return;
+            }
+            if (!current()) return;
+            const encrypted = deleting ? undefined : await saveNotes(workspace, secret, text);
+            if (!current()) return;
+            // Recheck after the confirmation and key derivation. Equal-size edits can share metadata.
+            const latest = exists ? await files.read(uri) : undefined;
+            if (!current()) return;
+            if (latest?.value !== saved) { conflict(); return; }
+            if (encrypted === undefined) {
+                await files.delete(uri);
+                if (current()) { clear(); status.textContent = 'Saved memory deleted.'; }
             } else {
-                if (!exists) { status.textContent = 'No saved notes for this folder.'; return; }
-                const { value } = await files.read(uri);
-                if (!current()) return;
-                const recovered = await readNotes(workspace, secret, value);
-                if (!current()) return;
-                if (label === 'Delete memory') {
-                    if (!window.confirm('Permanently delete the saved notes for this folder?')) { status.textContent = 'Cancelled.'; return; }
-                    await files.delete(uri);
-                    if (current()) { clear(); status.textContent = 'Saved memory deleted.'; }
-                } else {
-                    notes.value = recovered;
-                    status.textContent = 'Project memory loaded.';
+                if (latest) await files.write(uri, encrypted, { mtime: latest.mtime, etag: latest.etag });
+                else await files.create(uri, encrypted, { overwrite: false });
+                if (current()) {
+                    baseline = encrypted;
+                    status.textContent = 'Project memory saved.';
                 }
             }
         } catch {
@@ -132,7 +154,7 @@ export function projectMemoryControls(files: FileService, permittedKey: () => st
         button.type = 'button';
         button.className = 'theia-button';
         button.textContent = label;
-        button.onclick = () => void act(label);
+        button.onclick = () => act(label);
         actions.append(button);
     }
     return { panel, reset };

@@ -1,5 +1,5 @@
 import type { DebugAdapterContribution } from '@theia/debug/lib/common/debug-model';
-import type { DebugConfiguration } from '@theia/debug/lib/common/debug-configuration';
+import { localLaunch, requireLocalLaunch } from './native-debug';
 
 /** Use Theia's standard DAP UI. Adapter resolution is independent of launch.json. */
 export const pythonDebug: DebugAdapterContribution = {
@@ -11,8 +11,10 @@ export const pythonDebug: DebugAdapterContribution = {
         program: '${file}', cwd: '${workspaceFolder}', console: 'internalConsole',
         justMyCode: true, stopOnEntry: false
     }],
-    provideDebugAdapterExecutable(config: DebugConfiguration) {
-        if (config.request !== 'launch') throw new Error('Only local Python launch is supported.');
+    resolveDebugConfiguration: localLaunch,
+    resolveDebugConfigurationWithSubstitutedVariables: localLaunch,
+    provideDebugAdapterExecutable(config) {
+        requireLocalLaunch(config);
         return { command: process.platform === 'win32' ? 'python' : 'python3', args: ['-I', '-m', 'debugpy.adapter'] };
     }
 };

@@ -50,3 +50,20 @@ test('stack trace navigation rejects nonlocal, traversal, metadata and oversized
     assert.equal(analyzeTrace(Array.from({ length: 60 }, (_, i) => 'at f' + i + '.js:1:2').join('\n'), '/project').frames.length, 48);
     assert.throws(() => analyzeTrace('x'.repeat(65537), '/project'));
 });
+
+test('compiler and Go frames support colored local paths without opening external sources', () => {
+    const report = analyzeTrace([
+        '\x1b[31msrc/main.tsx(11,9): error TS2322: mismatch\x1b[0m',
+        '  --> src/lib.rs:10:4',
+        '  C:\\Projects\\demo\\cmd\\main.go:72 +0x45',
+        '  --> ../outside.rs:2:4',
+        '  C:\\Other\\file.go:1 +0xa',
+        '  https://example.com/a.ts(1,1): error TS2345: no',
+        '  --> .git/hidden.rs:2:1'
+    ].join('\n'), 'C:\\Projects\\demo');
+    assert.deepEqual(report.frames, [
+        {path:'src/main.tsx', line:11, column:9},
+        {path:'src/lib.rs', line:10, column:4},
+        {path:'cmd/main.go', line:72, column:1}
+    ]);
+});

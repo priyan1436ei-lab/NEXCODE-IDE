@@ -228,7 +228,7 @@ export class LanguageWidget extends BaseWidget {
         const title = document.createElement('h3');
         title.textContent = 'Local stack trace';
         const note = document.createElement('small');
-        note.textContent = 'Paste JavaScript or Python errors. Up to 48 unique project frames. The last 8 summaries stay in this view only. Nothing is sent to AI.';
+        note.textContent = 'Paste JavaScript, Python or Go traces, TypeScript compiler errors or Rust compiler locations. Up to 48 unique project frames. The last 8 summaries stay in this view only. Nothing is sent to AI.';
         const input = document.createElement('textarea');
         input.setAttribute('aria-label', 'Stack trace');
         input.placeholder = 'TypeError: missing value\n    at render (src/view.ts:14:5)';
@@ -260,6 +260,12 @@ export class LanguageWidget extends BaseWidget {
             history.replaceChildren();
             history.hidden = true;
             links.replaceChildren();
+        };
+        input.oninput = () => {
+            revision++;
+            links.replaceChildren();
+            output.textContent = '';
+            history.selectedIndex = -1;
         };
         clear.onclick = reset;
         this.toDispose.push(permissions.onDidChange(reset));
@@ -300,7 +306,10 @@ export class LanguageWidget extends BaseWidget {
                 links.append(button);
             }
         };
-        history.onchange = () => render(reports[history.selectedIndex]);
+        history.onchange = () => {
+            const report = reports[history.selectedIndex];
+            if (report) render(report);
+        };
         run.onclick = () => {
             const roots = this.workspace.tryGetRoots();
             if (roots.length !== 1 || roots[0].isSymbolicLink || roots[0].resource.scheme !== 'file') {

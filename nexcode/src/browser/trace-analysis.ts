@@ -25,7 +25,7 @@ function workspacePath(raw: string, root: string): string | undefined {
         path = path.slice(root.length);
     }
     path = path.replace(/^\.\//, '');
-    if (path.length > 240 || !/\.(?:[cm]?[jt]sx?|pyw?)$/i.test(path)) return;
+    if (path.length > 240 || !/\.(?:[cm]?[jt]sx?|pyw?|rs|go)$/i.test(path)) return;
     if (path.split('/').some(part => !/^[\p{L}\p{M}\p{N}_@-][\p{L}\p{M}\p{N}_.@ ()-]*$/u.test(part)
         || /[. ]$/.test(part) || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part))) return;
     return path;
@@ -37,13 +37,17 @@ export function analyzeTrace(source: string, root: string): TraceReport {
     const seen = new Set<string>();
     for (const raw of source.split(/\r?\n/)) {
         if (raw.length > 1024) continue;
-        const line = raw.trim();
+        // Strip terminal color codes only, without interpreting terminal commands.
+        const line = raw.replace(/\x1b\[[0-9;]*m/g, '').trim();
         const python = /^File "([^"]+)", line (\d{1,7})(?:,.*)?$/.exec(line);
         const js = /^at (?:async )?(?:[^()]+ \((.+):(\d{1,7}):(\d{1,7})\)|(.+):(\d{1,7}):(\d{1,7}))$/.exec(line);
-        if (!python && !js) continue;
-        const path = workspacePath(python?.[1] || js?.[1] || js?.[4] || '', root);
-        const row = Number(python?.[2] || js?.[2] || js?.[5]);
-        const column = python ? 1 : Number(js?.[3] || js?.[6]);
+        const tsc = /^(.+\.([cm]?[jt]sx?))\((\d{1,7}),(\d{1,7})\): (?:error|warning) TS\d+:/i.exec(line);
+        const rust = /^-->\s+(.+\.rs):(\d{1,7}):(\d{1,7})$/.exec(line);
+        const go = /^(.+\.go):(\d{1,7})(?: \+0x[\da-f]+)?$/i.exec(line);
+        if (!python && !js && !tsc && !rust && !go) continue;
+        const path = workspacePath(python?.[1] || js?.[1] || js?.[4] || tsc?.[1] || rust?.[1] || go?.[1] || '', root);
+        const row = Number(python?.[2] || js?.[2] || js?.[5] || tsc?.[3] || rust?.[2] || go?.[2]);
+        const column = python || go ? 1 : Number(js?.[3] || js?.[6] || tsc?.[4] || rust?.[3]);
         if (!path || !row || !column) continue;
         const key = path + ':' + row + ':' + column;
         if (seen.has(key)) continue;
@@ -54,7 +58,7 @@ export function analyzeTrace(source: string, root: string): TraceReport {
     const match = guidance.find(([pattern]) => pattern.test(source));
     return {
         category: match?.[1] ?? 'Stack trace',
-        hint: match?.[2] ?? 'Start with the first application frame in JavaScript or the last application frame in Python.',
+        hint: match?.[2] ?? 'Inspect the reported source location. For Python, start with the last application frame.',
         frames
     };
 }

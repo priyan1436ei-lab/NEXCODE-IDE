@@ -393,7 +393,9 @@ export class GitWidget extends BaseWidget {
                 unlocked();
             } catch (error) {
                 if (!current()) return;
+                const completed = outcome;
                 clear();
+                feedback.textContent = completed;
                 status.textContent = 'Git inspection failed: ' + errorText(error);
             } finally {
                 if (current()) {
@@ -420,9 +422,11 @@ export class GitWidget extends BaseWidget {
                 if (await this.root() !== scope || !current()) return;
                 const root = scope;
                 const message = await session.track('Updating Git', () => run(root, current));
-                if (current()) outcome = message;
+                // A file watcher can refresh while the resolved path disappears.
+                // Report the completed write even if the follow-up read fails.
+                if (current()) feedback.textContent = outcome = message;
             } catch (error) {
-                if (current()) outcome = failure + ' failed: ' + errorText(error);
+                if (current()) feedback.textContent = outcome = failure + ' failed: ' + errorText(error);
             } finally {
                 if (current()) {
                     writing = false;

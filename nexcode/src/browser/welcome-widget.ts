@@ -136,29 +136,37 @@ export class WelcomeWidget extends BaseWidget {
                 }
             };
             filter.oninput = () => { limit = 12; render(); list.scrollTop = 0; };
-            filter.onkeydown = e => {
+            // Theia handles shortcuts on document capture. Handle only our own focused controls first.
+            const navigate = (e: KeyboardEvent) => {
+                if (e.target !== filter && !(e.target instanceof HTMLButtonElement && list.contains(e.target))) return;
+                if (e.defaultPrevented || e.shiftKey) return;
                 if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
-                if (e.key === 'Escape' && filter.value) {
+                if (e.target === filter) {
+                    if (!['Escape', 'ArrowDown', 'Enter'].includes(e.key) || (e.key === 'Escape' && !filter.value)) return;
                     e.preventDefault();
-                    filter.value = '';
-                    limit = 12;
-                    render();
-                } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
-                    e.preventDefault();
-                    const first = list.querySelector<HTMLButtonElement>('.nx-project');
-                    if (e.key === 'Enter') first?.click();
-                    else first?.focus();
+                    e.stopPropagation();
+                    if (e.key === 'Escape') {
+                        filter.value = '';
+                        limit = 12;
+                        render();
+                    } else {
+                        const first = list.querySelector<HTMLButtonElement>('.nx-project');
+                        if (e.key === 'Enter') first?.click();
+                        else first?.focus();
+                    }
+                    return;
                 }
-            };
-            list.onkeydown = e => {
                 if (!(e.target instanceof HTMLButtonElement)) return;
                 if (!['ArrowDown','ArrowUp','Escape'].includes(e.key)) return;
                 e.preventDefault();
+                e.stopPropagation();
                 if (e.key === 'Escape') { filter.focus(); return; }
                 const next = e.key === 'ArrowDown' ? e.target.nextElementSibling : e.target.previousElementSibling;
                 if (next instanceof HTMLButtonElement) next.focus();
                 else if (e.key === 'ArrowUp') filter.focus();
             };
+            window.addEventListener('keydown', navigate, true);
+            this.toDispose.push({ dispose: () => window.removeEventListener('keydown', navigate, true) });
             render();
         }).catch(() => { list.textContent = 'Recent projects are unavailable.'; });
         this.node.append(content);

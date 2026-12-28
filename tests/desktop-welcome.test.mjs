@@ -195,6 +195,7 @@ test('creates a project from Welcome and reopens it through Open Recent', { time
     await page.screenshot({path:'release-evidence/desktop/welcome-glass.png',animations:'disabled'});
     await filter.fill('nexcode-no-match-987654');
     await page.getByText('No matching projects.', { exact: true }).waitFor({ timeout: 10_000 });
+    await filter.click();
     await filter.press('Escape');
     assert.equal(await filter.inputValue(), '');
     const createProject = page.getByRole('button', { name: 'Create Project' });
@@ -218,6 +219,7 @@ test('creates a project from Welcome and reopens it through Open Recent', { time
     await filter.fill('NexcodeSmoke');
     const projectRow = page.locator('.nx-recent-list .nx-project').filter({hasText:'NexcodeSmoke'}).first();
     await projectRow.waitFor({timeout:10000});
+    await filter.click();
     await filter.press('ArrowDown');
     assert.ok(await projectRow.evaluate(node => node === document.activeElement));
     await projectRow.press('ArrowUp');
@@ -1704,8 +1706,14 @@ test('shows merge conflicts and opens a conflicted file for manual resolution', 
     assert.match(await readFile(path.join(workspaceDir, 'conflict.txt'), 'utf8'), /<<<<<<< HEAD/);
     page.once('dialog', dialog => void dialog.accept());
     await page.getByRole('button', { name: 'Resolve with Current Branch', exact: true }).click();
-    await page.getByText(/Resolved conflict\.txt with the current branch version and staged it\. Checkpoint:/)
-        .waitFor({ timeout: 30_000 });
+    try {
+        await page.getByText(/Resolved conflict\.txt with the current branch version and staged it\. Checkpoint:/)
+            .waitFor({ timeout: 30_000 });
+        await page.locator('.nexcode-git-result').filter({hasText:/CONFLICTS\nnone/}).waitFor({timeout:15000});
+    } catch (error) {
+        console.log('Conflict status', await page.locator('.nx-git-feedback, .nexcode-git-status').allTextContents());
+        throw error;
+    }
     assert.equal((await readFile(path.join(workspaceDir, 'conflict.txt'), 'utf8')).replace(/\r\n/g, '\n'), 'main\n');
     assert.match(await page.locator('.nexcode-git-result').textContent(), /CONFLICTS\nnone/);
 });

@@ -6,7 +6,15 @@ import { LanguageAnalysis, LanguageRequest, LanguageResult, LanguageLocation, MA
 
 @injectable()
 export class LanguageAnalysisImpl implements LanguageAnalysis {
+    private closed = false;
+    // Retire this connection immediately, even if its idle timer still has time left.
+    dispose(): void {
+        this.closed = true;
+        this.reset();
+    }
+
     async analyze(request: LanguageRequest): Promise<LanguageResult> {
+        if (this.closed) throw new Error('Language analysis connection closed.');
         if (!request || !Array.isArray(request.files) || !request.files.length || request.files.length > (request.project === true ? 1024 : MAX_LANGUAGE_FILES)
             || !safeSourcePath(request.entry)) {
             throw new Error('Provide 1–64 source files and a valid relative entry path.');
@@ -115,6 +123,7 @@ export class LanguageAnalysisImpl implements LanguageAnalysis {
     private reset(): void {
         clearTimeout(this.expiry);
         this.expiry = undefined;
+        this.config = undefined;
         this.session?.service.dispose();
         this.session = undefined;
     }

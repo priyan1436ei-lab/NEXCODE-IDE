@@ -47,6 +47,13 @@ export class WelcomeWidget extends BaseWidget {
         tools.onclick = () => { void this.commands.executeCommand('nexcode.tools.choose'); };
         const template = this.createAction('From Template', 'theia-button secondary');
         template.onclick = () => { void this.commands.executeCommand('nexcode.tools.template'); };
+        for (const [button, name] of [[createProject, 'new-folder'], [openFolder, 'folder-opened'],
+            [openRecent, 'history'], [template, 'files'], [tools, 'tools']] as const) {
+            const icon = document.createElement('span');
+            icon.className = 'codicon codicon-' + name;
+            icon.setAttribute('aria-hidden', 'true');
+            button.prepend(icon);
+        }
         actions.append(createProject, openFolder, openRecent, template, tools);
         actions.style.flexWrap = 'wrap';
 
@@ -68,6 +75,19 @@ export class WelcomeWidget extends BaseWidget {
         filter.placeholder = 'Filter projects';
         filter.setAttribute('aria-label', 'Filter recent projects');
         const list = document.createElement('div');
+        list.className = 'nx-recent-list';
+        // Generate a single static contour motif per welcome view. No animation or canvas timers.
+        const ns = 'http://www.w3.org/2000/svg';
+        const landscape = document.createElementNS(ns, 'svg');
+        landscape.setAttribute('viewBox', '0 0 320 124');
+        landscape.setAttribute('aria-hidden', 'true');
+        landscape.classList.add('nx-contours');
+        for (let i = 0; i < 16; i++) {
+            const curve = document.createElementNS(ns, 'path');
+            curve.setAttribute('d', `M0 ${72+i*2} C80 ${-75+i*9} 98 ${173-i*7} 170 ${64+i*2} S250 ${22+i*8} 320 ${68-i*2}`);
+            curve.setAttribute('opacity', String(0.9 - i * 0.04));
+            landscape.append(curve);
+        }
         recent.append(title, filter, list);
         content.append(start, recent);
         void this.workspaceService.recentWorkspaces().then(paths => {
@@ -87,7 +107,13 @@ export class WelcomeWidget extends BaseWidget {
                     };
                     list.append(button);
                 }
-                if (!list.childElementCount) list.textContent = query ? 'No matching projects.' : 'Projects you open will appear here.';
+                if (!list.childElementCount) {
+                    if (!query) list.append(landscape);
+                    const empty = document.createElement('p');
+                    empty.className = 'nx-empty-recent';
+                    empty.textContent = query ? 'No matching projects.' : 'Projects you open will appear here.';
+                    list.append(empty);
+                }
             };
             filter.oninput = render;
             render();

@@ -18,3 +18,13 @@ test('release gate runs production desktop smoke and checks installer artifacts'
     assert.ok(positions.every((position, index) => position >= 0 && (index === 0 || position > positions[index - 1])));
     assert.match(workflow, /if-no-files-found: error/);
 });
+
+test('Windows update policy rejects unsigned, prerelease and malformed packages', async () => {
+    const source = await readFile('scripts/update-windows.ps1', 'utf8');
+    assert.ok(source.includes('Assert-UpdateManifest $manifest'));
+    assert.ok(source.includes('Install-Verified $PreviousInstaller $current'));
+    if (process.platform === 'win32') {
+        const { execFileSync } = await import('node:child_process');
+        execFileSync('pwsh.exe', ['-NoProfile','-NonInteractive','-File','scripts/test-update-policy.ps1']);
+    }
+});

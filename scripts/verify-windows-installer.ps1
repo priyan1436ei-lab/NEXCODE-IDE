@@ -6,7 +6,8 @@ $installer = (Resolve-Path (Join-Path dist $artifact.file)).Path
 if ((Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant() -ne $artifact.sha256) {
     throw 'Installer SHA-256 disagrees with release manifest'
 }
-$destination = Join-Path $env:RUNNER_TEMP ("nexcode-installed-" + [guid]::NewGuid().ToString('N'))
+$tempRoot = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
+$destination = Join-Path $tempRoot ("nexcode-installed-" + [guid]::NewGuid().ToString('N'))
 $report = [ordered]@{
     schemaVersion = 1; revision = $manifest.commit; installer = $artifact.file
     sha256 = $artifact.sha256; install = 'not-performed'; launch = 'not-performed'
@@ -32,6 +33,12 @@ try {
     $install = Start-Process -FilePath $installer -ArgumentList "/S /D=$destination" -Wait -PassThru
     if ($install.ExitCode -ne 0 -or !(Test-Path $exe -PathType Leaf)) { throw "Silent installation failed: $($install.ExitCode)" }
     if (!(Test-Path (Join-Path $destination "resources/server-plugins/nexcode-language-host/pyright/dist/pyright-langserver.js"))) { throw "Missing bundled Pyright server" }
+    if ($env:NEXCODE_REQUIRE_SIGNED -eq '1') {
+        $appSignature = Get-AuthenticodeSignature -LiteralPath $exe
+        if ($appSignature.Status -ne 'Valid' -or $appSignature.SignerCertificate.Thumbprint -ne $env:NEXCODE_SIGNER_THUMBPRINT) {
+            throw 'Installed application publisher mismatch'
+        }
+    }
     $report.install = 'passed'
     node scripts/installed-smoke.mjs $exe
     if ($LASTEXITCODE -ne 0) { throw 'Installed application smoke failed' }
@@ -53,3 +60,8 @@ try {
     }
 }
 if ($report.qualification -ne 'installed-smoke-passed') { throw 'Installer qualification blocked' }
+
+$manifest.installedApplicationTest = 'passed'
+$manifest.signatureVerification = $report.signatureVerification
+$manifest.qualification = if ($env:NEXCODE_REQUIRE_SIGNED -eq '1') { 'signed-installed-passed' } else { 'installed-smoke-only' }
+$manifest | ConvertTo-Json -Depth 8 | Set-Content dist/release-manifest.json -Encoding utf8

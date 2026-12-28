@@ -123,3 +123,24 @@ test('competing agent edits cannot both overwrite the same snapshot', async t =>
     assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
     assert.ok(['first', 'second'].includes(await readFile(path.join(root, 'file.txt'), 'utf8')));
 });
+
+import { sandboxConfig } from '../nexcode/lib/node/windows-sandbox.js';
+test('offline sandbox only maps a read-only input and never uses a proposed command', () => {
+    const xml = sandboxConfig('C:\\Users\\A&B\\Temp\\input', 'mjs');
+    assert.match(xml, /A&amp;B/);
+    assert.match(xml, /<ReadOnly>true<\/ReadOnly>/);
+    assert.equal(xml.match(/<HostFolder>/g).length, 1);
+    for (const tag of ['Networking','ClipboardRedirection','AudioInput','VideoInput','PrinterRedirection','VGpu'])
+        assert.ok(xml.includes('<' + tag + '>Disable</' + tag + '>'));
+    assert.throws(() => sandboxConfig('C:\\input','js & whoami'));
+    assert.throws(() => sandboxConfig('\\\\share\\input','js'));
+});
+test('sandbox requires exact live single edit and explicit approval', async t => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'nx-sandbox-'));
+    t.after(() => rm(root, {recursive:true,force:true}));
+    const service = new WorkspaceEditServiceImpl();
+    const preview = await service.previewFile(root, 'proposal.js', 'console.log(42)');
+    await assert.rejects(service.sandboxProposal(root, preview, false), /approval/);
+    await assert.rejects(service.sandboxProposal(root, {...preview, proposedContent:'changed'}, true), /fresh matching/);
+    if (process.platform !== 'win32') await assert.rejects(service.sandboxProposal(root, preview, true), /No host fallback/);
+});

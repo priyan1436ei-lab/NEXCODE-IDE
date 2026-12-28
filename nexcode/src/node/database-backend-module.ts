@@ -44,8 +44,9 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     }))).inSingletonScope();
     bind(LanguageAnalysisImpl).toSelf().inTransientScope();
     bind(ConnectionHandler).toDynamicValue(ctx =>
-        new RpcConnectionHandler(languageAnalysisPath, () => {
+        new RpcConnectionHandler(languageAnalysisPath, proxy => {
             const session = ctx.container.get(LanguageAnalysisImpl);
+            proxy.onDidCloseConnection(() => session.dispose());
             return { analyze: session.analyze.bind(session) };
         })
     ).inSingletonScope();

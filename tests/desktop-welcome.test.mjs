@@ -37,7 +37,13 @@ async function openWorkbench(t, location, configDir) {
         try {
             await Promise.race([app.close(), new Promise((_, reject) => {
                 timer = setTimeout(() => {
-                    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+                    if (child.exitCode === null && child.signalCode === null) {
+                        try {
+                            if (process.platform === 'win32') {
+                                execFileSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], {timeout:15000, windowsHide:true});
+                            } else child.kill('SIGKILL');
+                        } catch (error) { reject(error); return; }
+                    }
                     reject(new Error('Desktop fixture failed to close within 15 seconds'));
                 }, 15000);
             })]);
@@ -251,6 +257,10 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
         await page.getByRole('button', { name: 'Use NEXCODE Glass ' + mode, exact: true }).click();
         await page.waitForFunction(id => document.body.dataset.nxGlass === id, mode.toLowerCase());
     }
+    await page.getByLabel('Glass lighting', { exact: true }).selectOption('tide');
+    await page.getByLabel('Control shape', { exact: true }).selectOption('round');
+    await page.locator('body[data-nx-lighting="tide"][data-nx-shape="round"]').waitFor();
+    await page.screenshot({path:'release-evidence/desktop/tide.png'});
     await page.getByLabel('Glass accent', { exact: true }).selectOption('mint');
     await page.getByLabel('Glass material', { exact: true }).selectOption('solid');
     await page.getByLabel('Interface motion', { exact: true }).selectOption('reduced');
@@ -809,6 +819,8 @@ test('generates and approves an agent plan before test execution', { timeout: 90
     await page.getByRole('heading', { name: 'Agent Studio' }).waitFor({ timeout: 30_000 });
     await mkdir('release-evidence/desktop', { recursive: true });
     await page.screenshot({ path: 'release-evidence/desktop/agent-studio.png' });
+    await page.getByRole('button', {name:'Preview in Windows Sandbox', exact:true}).click();
+    await page.getByText('Generate a single standalone JavaScript proposal first.', {exact:true}).waitFor();
     const memory = page.locator('.nx-memory');
     await memory.locator('summary').click();
     const notes = memory.getByLabel('Project notes', { exact: true });
@@ -1478,6 +1490,11 @@ test('opens, edits, and saves a file with external network access blocked', { ti
         await page.waitForTimeout(100);
     }
     assert.equal(savedText, 'Saved from NEXCODE');
+    // Disk writes can complete before Monaco receives the clean model notification.
+    await page.locator('.lm-TabBar-tab.theia-mod-dirty').waitFor({ state: 'detached', timeout: 10000 });
+    await page.locator('.lm-TabBar-tab.lm-mod-current').filter({hasText:'sample.txt'}).locator('.lm-TabBar-tabCloseIcon').click();
+    await editor.waitFor({ state: 'hidden', timeout: 10000 });
+    await page.unrouteAll({ behavior: 'wait' });
 });
 
 test('creates files and folders from Explorer', { timeout: 90_000 }, async t => {

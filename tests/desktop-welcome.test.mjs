@@ -24,11 +24,12 @@ async function openWorkbench(t, location, configDir) {
         env: { ...process.env, THEIA_CONFIG_DIR: configDir ?? path.join(userDataDir, 'theia-config') },
         timeout: 60_000
     });
+    // Playwright releases the Electron handle as soon as the process exits.
+    const child = app.process();
     t.after(async () => {
         // An unsaved editor may hold Electron open after an assertion fails.
         // Terminate only this test's isolated child, and still fail the test.
         let timer;
-        const child = app.process();
         if (child.exitCode !== null || child.signalCode !== null) {
             await cleanupDirectory(userDataDir);
             return;
@@ -2268,7 +2269,9 @@ test('recover a selected encrypted draft after abrupt desktop exit and missing p
         throw error;
     }
     // Close the disposable process without a Save As prompt on the recovered tab.
-    await second.app.evaluate(({app}) => { setImmediate(() => app.exit(0)); });
-    if (second.app.process().exitCode === null) await new Promise(resolve => second.app.process().once('exit',resolve));
+    const reopened = second.app.process();
+    const closed = new Promise(resolve => reopened.once('exit', resolve));
+    await second.app.evaluate(({app}) => { setTimeout(() => app.exit(0), 200); });
+    await closed;
     t.after(async () => { await cleanupDirectory(dir); await cleanupDirectory(config); });
 });

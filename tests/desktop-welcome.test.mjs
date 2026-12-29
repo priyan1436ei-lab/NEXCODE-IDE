@@ -1993,11 +1993,19 @@ test('project Command Prompt starts in the trusted project directory', { timeout
     await cmd.pressSequentially('echo PROJECT_OK>profile-check.txt');
     await cmd.press('Enter');
     const proof = path.join(workspaceDir, 'profile-check.txt');
-    await waitForPath(proof);
-    assert.equal((await readFile(proof, 'utf8')).trim(), 'PROJECT_OK');
-    await cmd.pressSequentially('exit');
-    await cmd.press('Enter');
-
+    try {
+        await waitForPath(proof);
+        // cmd.exe creates the redirected file before echo writes its contents.
+        let output = '';
+        for (let attempt = 0; attempt < 60 && !output; attempt++) {
+            if (attempt) await page.waitForTimeout(50);
+            output = (await readFile(proof, 'utf8')).trim();
+        }
+        assert.equal(output, 'PROJECT_OK');
+    } finally {
+        await cmd.pressSequentially('exit');
+        await cmd.press('Enter');
+    }
 });
 
 test('cancels a pending Ollama plan request', { timeout: 90_000 }, async t => {

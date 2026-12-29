@@ -2151,8 +2151,11 @@ test('developer journey: undo, redo, save, search and review in one Git workspac
         await win.evaluate(w => w.setSize(1024,768));
         await page.keyboard.press('Control+Shift+F');
         const search = page.locator('#search-input-field');
-        await search.fill('');
-        await search.pressSequentially(marker);
+        // Theia selects the query on activation. Paste atomically after focus,
+        // then send a non-editing keyup to start its debounced search.
+        await search.click();
+        await search.fill(marker);
+        await search.press('End');
         assert.equal(await search.inputValue(), marker);
         const resultFile = page.locator('.result-head .file-name').filter({ hasText: /^review notes\.txt$/ });
         await resultFile.waitFor({ timeout: 30000 });

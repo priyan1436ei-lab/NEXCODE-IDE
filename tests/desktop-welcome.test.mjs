@@ -116,6 +116,15 @@ async function waitForPath(filePath, expectedExists = true) {
     assert.equal(exists, expectedExists, `Expected ${filePath} to ${expectedExists ? 'exist' : 'be absent'}`);
 }
 
+// Theia selects the query on activation. Paste atomically after focus,
+// then send a non-editing keyup to start its debounced search.
+async function enterWorkspaceQuery(input, query) {
+    await input.click();
+    await input.fill(query);
+    await input.press('End');
+    assert.equal(await input.inputValue(), query);
+}
+
 test('benchmark desktop startup and a 5000-file workspace', { timeout: 240_000 }, async t => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'nexcode-perf-'));
     t.after(() => cleanupDirectory(root));
@@ -166,9 +175,8 @@ test('benchmark desktop startup and a 5000-file workspace', { timeout: 240_000 }
         await sample('editor');
         await page.keyboard.press('Control+Shift+F');
         const input = page.locator('#search-input-field');
-        await input.fill('');
         const searching = performance.now();
-        await input.pressSequentially(marker);
+        await enterWorkspaceQuery(input, marker);
         await page.locator('.result-head .file-name').filter({ hasText: /^unit-49-98\.ts$/ }).first().waitFor({ timeout: 30000 });
         report.typeToSearchResultMs = Math.round(performance.now() - searching);
         await sample('search');
@@ -1835,12 +1843,7 @@ test('finds matching text in workspace files', { timeout: 90_000 }, async t => {
     await page.keyboard.press('Control+Shift+F');
     const searchInput = page.locator('#search-input-field');
     await searchInput.waitFor({ timeout: 30_000 });
-    // Theia's search-on-type updates its query on a debounced keyup;
-    // Enter immediately after typing can submit the previous query.
-    await searchInput.click();
-    await searchInput.fill('');
-    await searchInput.pressSequentially('UNIQUE_NEXCODE_SEARCH_MARKER');
-    assert.equal(await searchInput.inputValue(), 'UNIQUE_NEXCODE_SEARCH_MARKER');
+    await enterWorkspaceQuery(searchInput, 'UNIQUE_NEXCODE_SEARCH_MARKER');
     const fileResult = page.locator('.result-head .file-name').filter({ hasText: /^search-sample\.txt$/ });
     try {
         await fileResult.waitFor({ timeout: 30_000 });
@@ -2151,12 +2154,7 @@ test('developer journey: undo, redo, save, search and review in one Git workspac
         await win.evaluate(w => w.setSize(1024,768));
         await page.keyboard.press('Control+Shift+F');
         const search = page.locator('#search-input-field');
-        // Theia selects the query on activation. Paste atomically after focus,
-        // then send a non-editing keyup to start its debounced search.
-        await search.click();
-        await search.fill(marker);
-        await search.press('End');
-        assert.equal(await search.inputValue(), marker);
+        await enterWorkspaceQuery(search, marker);
         const resultFile = page.locator('.result-head .file-name').filter({ hasText: /^review notes\.txt$/ });
         await resultFile.waitFor({ timeout: 30000 });
         const fileRow = resultFile.locator('xpath=ancestor::*[@role="treeitem"][1]');

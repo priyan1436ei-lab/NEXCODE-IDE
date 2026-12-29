@@ -15,7 +15,7 @@ import { WebSocketConnectionProvider } from '@theia/core/lib/browser/messaging';
 import { PluginServer, pluginServerJsonRpcPath } from '@theia/plugin-ext/lib/common/plugin-protocol';
 import { approveExtension } from './extension-install';
 import { EditorCheck } from './editor-check';
-import { CommandContribution } from '@theia/core/lib/common';
+import { CommandContribution, CommandRegistry } from '@theia/core/lib/common';
 import { securityAuditPath, SecurityAuditReader } from '../common/security-audit';
 import { NexcodeThemeContribution } from './nexcode-theme-contribution';
 import '../../src/browser/nexcode-workbench.css';
@@ -105,6 +105,32 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
         });
     }).inSingletonScope();
     bind(WorkspaceSession).toSelf().inSingletonScope();
+    // A launch action must reveal an already open view rather than toggle it closed.
+    bind(CommandContribution).toDynamicValue(({ container }) => ({
+        registerCommands(commands: CommandRegistry) {
+            const views = {
+                git: () => container.get(GitViewContribution),
+                language: () => container.get(LanguageViewContribution),
+                requirements: () => container.get(RequirementsViewContribution),
+                parallel: () => container.get(ParallelViewContribution),
+                api: () => container.get(ApiViewContribution),
+                database: () => container.get(DatabaseViewContribution),
+                deployment: () => container.get(DeploymentViewContribution),
+                architecture: () => container.get(ArchitectureViewContribution),
+                design: () => container.get(DesignViewContribution),
+                agent: () => container.get(AgentViewContribution),
+                model: () => container.get(ModelViewContribution),
+                security: () => container.get(SecurityViewContribution),
+                permissions: () => container.get(PermissionsViewContribution),
+                settings: () => container.get(SettingsViewContribution),
+            };
+            for (const [id, resolve] of Object.entries(views)) {
+                commands.registerCommand({ id: 'nexcode.open.' + id }, {
+                    execute: () => resolve().openView({ activate: true, reveal: true })
+                });
+            }
+        }
+    })).inSingletonScope();
     bind(CommandContribution).to(ExtensionDiscovery).inSingletonScope();
     bind(CommandContribution).to(WorkspaceTerminal).inSingletonScope();
     bind(CommandContribution).to(ProjectPulse).inSingletonScope();

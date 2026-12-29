@@ -219,3 +219,12 @@
     }
     .nexcode-requirements-run-summary { overflow-wrap: anywhere; }
 }
+
+.nexcode-requirement-card-header, .nexcode-requirement-actions, .nexcode-requirement-form-actions {
+    flex-wrap:wrap;
+}
+.nexcode-requirement-card, .nexcode-requirement-form { overflow-wrap:anywhere; }
+.nexcode-requirement-form > *, .nexcode-requirement-form-field > * { min-width:0; }
+.nexcode-requirements-content .nexcode-requirement-reference {
+    display:block; max-width:100%; white-space:normal; overflow-wrap:anywhere; text-align:left;
+}

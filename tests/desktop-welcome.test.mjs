@@ -338,6 +338,13 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
     await toolbar.getByRole('button', { name: 'Reset toolbar' }).click();
     await toolbar.getByRole('button', { name: 'Done', exact: true }).click();
     await page.getByRole('button', { name: 'Toggle Git studio' }).waitFor();
+    await page.getByRole('button', {name:'Workspace tools', exact:true}).click();
+    const launcher = page.locator('dialog.nx-studios');
+    assert.equal(await launcher.locator('section button').count(), 14);
+    await page.screenshot({path:'release-evidence/desktop/workspace-tools.png'});
+    await launcher.getByLabel('Find a tool').fill('appearance');
+    await launcher.getByRole('button', {name:'Appearance'}).click();
+    await launcher.waitFor({state:'detached'});
     await page.getByLabel('Filter editor controls').fill('cursorBlinking');
     await page.getByLabel('Cursor blinking', { exact: true }).selectOption('solid');
     await page.getByText('Cursor blinking saved.', { exact: true }).waitFor();
@@ -1338,8 +1345,9 @@ test('shows requirement status from matching workspace evidence', { timeout: 90_
     await page.getByRole('button', { name: 'Open src/attendance-register.js', exact: true }).getByText('src/attendance-register.js', { exact: true }).waitFor({ timeout: 30_000 });
     await page.locator('.nexcode-architecture-edge-import').first().waitFor({ timeout: 30_000 });
 
-    await page.getByText('View', { exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Requirements', exact: true }).click();
+    await page.screenshot({path:'release-evidence/desktop/architecture-map.png'});
+    await page.getByRole('button', {name:'Workspace tools', exact:true}).click();
+    await page.locator('dialog.nx-studios').getByRole('button', {name:'Requirements', exact:true}).click();
     await writeFile(path.join(workspaceDir, 'src/attendance-register.js'),
         `${await readFile(path.join(workspaceDir, 'src/attendance-register.js'), 'utf8')}\n// evidence invalidated\n`);
     await page.getByText('0 verified / 2 requirements').waitFor({ timeout: 30_000 });
@@ -1629,6 +1637,7 @@ test('shows Git branch and commits changes through the workbench', { timeout: 90
 
     await page.getByRole('button', {name:'Project Pulse', exact:true}).click();
     const pulse = page.getByRole('dialog',{name:'Project Pulse'});
+    await pulse.getByText(/Backend online/).waitFor({timeout:15000});
     await pulse.getByText(/MiB$/).first().waitFor({timeout:15000});
     await pulse.getByText('Check Git',{exact:true}).click();
     const summary = pulse.getByLabel('Repository summary');

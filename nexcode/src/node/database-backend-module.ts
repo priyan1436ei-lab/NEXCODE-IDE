@@ -34,7 +34,11 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     bind(ConnectionHandler).toDynamicValue(() => new RpcConnectionHandler<WorkbenchMetrics>(metricsPath, () => ({
         async sample() {
             const cpu = process.cpuUsage();
-            return { rssMiB: Math.round(process.memoryUsage.rss() / 1048576), cpuMicros: cpu.user + cpu.system, atMs: performance.now() };
+            const memory = process.memoryUsage();
+            return {
+                rssMiB: Math.round(memory.rss / 1048576), heapMiB: Math.round(memory.heapUsed / 1048576),
+                uptimeSeconds: Math.floor(process.uptime()), cpuMicros: cpu.user + cpu.system, atMs: performance.now()
+            };
         }
     }))).inSingletonScope();
     bind(SecurityAuditTrail).toSelf().inSingletonScope();

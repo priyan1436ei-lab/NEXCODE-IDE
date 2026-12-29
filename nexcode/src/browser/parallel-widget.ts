@@ -1,12 +1,12 @@
+import { StudioWidget } from './studio-widget';
 import { WorkspaceTrustService } from '@theia/workspace/lib/browser/workspace-trust-service';
 import { inject, injectable } from '@theia/core/shared/inversify';
-import { BaseWidget } from '@theia/core/lib/browser';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
 import { PermissionService } from './permission-service';
 import { ParallelService, RealityResult } from '../common/parallel-service';
 
 @injectable()
-export class ParallelWidget extends BaseWidget {
+export class ParallelWidget extends StudioWidget {
     static readonly ID = 'nexcode.parallel';
 
     constructor(

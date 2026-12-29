@@ -1,3 +1,4 @@
+import { StudioWidget } from './studio-widget';
 import { PermissionService } from './permission-service';
 import { analyzeTrace, TraceReport } from './trace-analysis';
 import { EditorCheck } from './editor-check';
@@ -5,14 +6,14 @@ import { ProblemContribution } from '@theia/markers/lib/browser/problem/problem-
 import { LanguageIcons } from './language-icons';
 import { CommandRegistry } from '@theia/core/lib/common';
 import { inject, injectable } from '@theia/core/shared/inversify';
-import { BaseWidget, open, OpenerService } from '@theia/core/lib/browser';
+import { open, OpenerService } from '@theia/core/lib/browser';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
 import { FileService } from '@theia/filesystem/lib/browser/file-service';
 import { LanguageLocation, LanguageAnalysis, MAX_LANGUAGE_BYTES, MAX_LANGUAGE_FILES, safeSourcePath, SourceSnapshot } from '../common/language-analysis';
 import { initialLanguageSupport } from './language-support';
 
 @injectable()
-export class LanguageWidget extends BaseWidget {
+export class LanguageWidget extends StudioWidget {
     static readonly ID = 'nexcode.language';
 
     constructor(
@@ -55,6 +56,7 @@ export class LanguageWidget extends BaseWidget {
                 entry.formatting
             ]) {
                 const cell = document.createElement('td');
+                cell.dataset.column = head.rows[0].cells[row.cells.length].textContent || '';
                 cell.textContent = value;
                 row.append(cell);
             }

@@ -737,3 +737,55 @@ body[data-nx-glass][data-nx-tabs="line"] #theia-main-content-panel .lm-TabBar-ta
     .nexcode-welcome-widget .nx-launch { grid-template-columns:repeat(3,minmax(0,1fr)); }
     .nexcode-welcome-widget .nx-launch-item { gap:4px; padding:5px; }
 }
+
+/* Keep editor and terminal typography independent of panel controls. */
+body[data-nx-ui-size="13"] { --nx-panel-size:13px; }
+body[data-nx-ui-size="14"] { --nx-panel-size:14px; }
+body[data-nx-ui-size="16"] { --nx-panel-size:16px; }
+body :is(.nexcode-settings-content,.nexcode-requirements-content,.nexcode-git-content,dialog.nx-studios,dialog.nx-pulse,dialog.nx-discovery) {
+    font-family:var(--theia-ui-font-family);
+    font-size:var(--nx-panel-size,14px);
+    line-height:1.45;
+}
+.nexcode-requirements-content :is(.nexcode-requirements-note,.nexcode-requirements-message,.nexcode-requirements-outcomes) {
+    font-size:max(12px, .93em); overflow-wrap:anywhere;
+}
+.nexcode-requirements-content .theia-button {
+    font:inherit; font-weight:600; min-height:30px; height:auto; max-width:100%;
+    margin-inline:0; padding:6px 9px; white-space:normal; overflow-wrap:anywhere;
+}
+.nexcode-requirements-content :is(.nx-test-tools input,.nx-test-tools select) {
+    color:var(--theia-foreground); background:var(--theia-input-background);
+    border:1px solid var(--theia-widget-border); border-radius:7px; padding:6px; font:inherit;
+}
+#nexcode-workspace-bar .nx-open-studios {
+    color:var(--nx-accent,var(--theia-foreground)); border-color:var(--nx-rim,var(--theia-widget-border));
+    background:var(--nx-tint,var(--theia-input-background)); font-weight:600; flex:none;
+}
+@media (max-width:760px) {
+    #nexcode-workspace-bar .nx-open-studios { font-size:0; gap:0; padding:0; }
+    #nexcode-workspace-bar .nx-command-search { max-width:32px; font-size:0; gap:0; }
+}
+dialog.nx-studios {
+    box-sizing:border-box; width:min(680px,94vw); max-height:90vh; overflow:auto; padding:22px;
+    color:var(--theia-foreground); background:var(--theia-editor-background);
+    border:1px solid var(--theia-widget-border); border-radius:18px;
+}
+.nx-studios::backdrop { background:#050d1c70; }
+.nx-studios header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.nx-studios h2 { margin:0; font-size:1.35em; letter-spacing:-.025em; }
+.nx-studios h3 { margin:0; font-size:1em; }
+.nx-studios input,.nx-studios button {
+    min-width:0; box-sizing:border-box; font:inherit; color:inherit; padding:8px 10px;
+    border:1px solid var(--nx-rim,var(--theia-widget-border)); border-radius:8px;
+    background:var(--theia-input-background);
+}
+.nx-studios input { width:100%; margin-block:16px; }
+.nx-studios > div { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr)); gap:15px; }
+.nx-studios section { display:flex; flex-direction:column; gap:6px; }
+.nx-studios button { display:flex; align-items:center; gap:10px; cursor:pointer; text-align:left; }
+.nx-studios button .codicon { color:var(--nx-accent,var(--theia-textLink-foreground)); }
+.nx-studios button:hover { background:var(--theia-list-hoverBackground); border-color:var(--theia-focusBorder); }
+.nx-studios :is(button,input):focus-visible { outline:2px solid var(--theia-focusBorder); outline-offset:1px; }
+.nx-studios p:empty { display:none; }
+.nx-pulse .nx-health { font-size:.93em; color:var(--theia-descriptionForeground); }

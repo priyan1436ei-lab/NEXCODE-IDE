@@ -1,12 +1,12 @@
+import { StudioWidget } from './studio-widget';
 import { SecurityAuditReader } from '../common/security-audit';
 import { inject, injectable } from '@theia/core/shared/inversify';
-import { BaseWidget } from '@theia/core/lib/browser';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
 import { SecurityService, SecretFinding } from '../common/security-service';
 import { PermissionService } from './permission-service';
 
 @injectable()
-export class SecurityWidget extends BaseWidget {
+export class SecurityWidget extends StudioWidget {
     static readonly ID = 'nexcode.security';
 
     constructor(

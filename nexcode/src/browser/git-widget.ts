@@ -1,13 +1,14 @@
+import { StudioWidget } from './studio-widget';
 import { WorkspaceSession } from './workspace-session';
 import { inject, injectable } from '@theia/core/shared/inversify';
-import { BaseWidget, open, OpenerService } from '@theia/core/lib/browser';
+import { open, OpenerService } from '@theia/core/lib/browser';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
 import { PermissionService } from './permission-service';
 import { GitService, GitStatusEntry } from '../common/git-service';
 import { CheckpointService } from '../common/checkpoint-service';
 
 @injectable()
-export class GitWidget extends BaseWidget {
+export class GitWidget extends StudioWidget {
     static readonly ID = 'nexcode.git';
 
     constructor(

@@ -1,3 +1,4 @@
+import { StudioWidget } from './studio-widget';
 import { projectMemoryControls } from './project-memory-controls';
 import { FileService } from '@theia/filesystem/lib/browser/file-service';
 import { enforceNetworkMode } from '../common/managed-network';
@@ -6,7 +7,7 @@ import { WorkspaceSession } from './workspace-session';
 import { checkProviderAccess, selectionEvent, workspaceModels } from './model-session';
 import { WorkspaceTrustService } from '@theia/workspace/lib/browser/workspace-trust-service';
 import { inject, injectable } from '@theia/core/shared/inversify';
-import { BaseWidget, Message } from '@theia/core/lib/browser';
+import { Message } from '@theia/core/lib/browser';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
 import { PermissionService } from './permission-service';
 import {
@@ -35,7 +36,7 @@ const agentRoleInstructions: Record<string, string> = {
 };
 
 @injectable()
-export class AgentWidget extends BaseWidget {
+export class AgentWidget extends StudioWidget {
     static readonly ID = 'nexcode.agent';
     private planRequest?: AbortController;
     private fileChangeRequest?: AbortController;

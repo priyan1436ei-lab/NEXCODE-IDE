@@ -1,9 +1,9 @@
+import { StudioWidget } from './studio-widget';
 import { enforceNetworkMode } from '../common/managed-network';
 import { SecurityService } from '../common/security-service';
 import { WorkspaceSession } from './workspace-session';
 import { checkProviderAccess, selectionEvent, workspaceModels } from './model-session';
 import { inject, injectable } from '@theia/core/shared/inversify';
-import { BaseWidget } from '@theia/core/lib/browser/widgets/widget';
 import { PermissionService } from './permission-service';
 import { providerCapabilities } from './provider-capabilities';
 import {
@@ -14,7 +14,7 @@ import {
 } from '../common/ai-provider-client';
 
 @injectable()
-export class ModelWidget extends BaseWidget {
+export class ModelWidget extends StudioWidget {
     static readonly ID = 'nexcode.model';
     private discoveryRequest?: AbortController;
     private discovered?: { provider: string; endpoint: string; models: Set<string> };

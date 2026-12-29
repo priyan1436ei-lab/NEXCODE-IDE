@@ -1,3 +1,4 @@
+import { showStudios } from './studio-launcher';
 import { configureToolbar, toolbarTools } from './toolbar-preferences';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BoxLayout, Widget } from '@lumino/widgets';
@@ -58,6 +59,9 @@ export class NexcodeThemeContribution implements FrontendApplicationContribution
         };
         add('layout-sidebar-left', 'Toggle workspace sidebar', () =>
             app.shell.isExpanded('left') ? app.shell.collapsePanel('left') : app.shell.expandPanel('left'));
+        const launcher = add('layout', 'Workspace tools', () => showStudios(this.commands, this.messages));
+        launcher.className = 'nx-open-studios';
+        launcher.append('Tools');
         const search = add('search', 'Search commands', () => this.commands.executeCommand('workbench.action.showCommands'));
         search.className = 'nx-command-search';
         search.append('Search commands');
@@ -78,8 +82,5 @@ export class NexcodeThemeContribution implements FrontendApplicationContribution
         configureToolbar(bar.node, customize, buttons, () => app.shell.fit());
         BoxLayout.setStretch(bar, 0);
         layout.insertWidget(1, bar);
-        const sync = (): void => bar.setHidden(!document.body.classList.contains('nexcode-native-style'));
-        this.themes.onDidColorThemeChange(sync);
-        sync();
     }
 }

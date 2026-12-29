@@ -1,4 +1,5 @@
 import { inject, injectable } from '@theia/core/shared/inversify';
+import { FrontendApplicationStateService } from '@theia/core/lib/browser/frontend-application-state';
 import { Emitter } from '@theia/core/lib/common';
 import { StatusBar, StatusBarAlignment } from '@theia/core/lib/browser/status-bar/status-bar';
 import { FileService } from '@theia/filesystem/lib/browser/file-service';
@@ -25,7 +26,8 @@ export class WorkspaceSession {
     clearHistory(): void { this.state.clearHistory(); this.render(); }
     summary(): string[] { return this.state.summary(); }
 
-    constructor(@inject(WorkspaceService) workspace: WorkspaceService,
+    constructor(@inject(FrontendApplicationStateService) private readonly appState: FrontendApplicationStateService,
+        @inject(WorkspaceService) private readonly workspace: WorkspaceService,
         @inject(WorkspaceTrustService) trust: WorkspaceTrustService,
         @inject(FileService) files: FileService,
         @inject(StatusBar) private readonly status: StatusBar) {
@@ -56,8 +58,20 @@ export class WorkspaceSession {
     }
 
     // WidgetManager caches an open view. Destroy its project-specific state on switch.
-    scope<T extends import('@theia/core/lib/browser').BaseWidget>(widget: T): T {
-        const subscription = this.onDidSwitch(() => widget.dispose());
+    async scope<T extends import('@theia/core/lib/browser').BaseWidget>(create: () => T): Promise<T> {
+        // Resolve roots before constructing project-specific views. A trust prompt
+        // can need the shell, so never block layout restoration on that prompt.
+        await this.workspace.ready;
+        const widget = create();
+        const subscription = this.onDidSwitch(() => {
+            if (widget.isAttached || this.appState.state === 'ready') {
+                widget.dispose();
+            } else {
+                // The layout restorer can still hold an unattached widget. Disposing
+                // it now would insert an empty, unselectable tab into the dock.
+                void this.appState.reachedState('initialized_layout').then(() => widget.dispose());
+            }
+        });
         widget.disposed.connect(() => subscription.dispose());
         return widget;
     }

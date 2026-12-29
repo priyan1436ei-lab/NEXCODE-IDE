@@ -168,7 +168,7 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     bind(DeploymentWidget).toSelf().inTransientScope();
     bind(WidgetFactory).toDynamicValue(({ container }) => ({
         id: DeploymentWidget.ID,
-        createWidget: () => container.get(WorkspaceSession).scope(container.get(DeploymentWidget))
+        createWidget: () => container.get(WorkspaceSession).scope(() => container.get(DeploymentWidget))
     })).inSingletonScope();
     bindViewContribution(bind, DeploymentViewContribution);
     bind(CheckpointService).toDynamicValue(ctx =>
@@ -178,7 +178,7 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     bind(LanguageWidget).toSelf().inTransientScope();
     bind(WidgetFactory).toDynamicValue(({ container }) => ({
         id: LanguageWidget.ID,
-        createWidget: () => container.get(WorkspaceSession).scope(container.get(LanguageWidget))
+        createWidget: () => container.get(WorkspaceSession).scope(() => container.get(LanguageWidget))
     })).inSingletonScope();
     bindViewContribution(bind, LanguageViewContribution);
     bind(ParallelService).toDynamicValue(ctx =>
@@ -188,7 +188,7 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     bind(ParallelWidget).toSelf().inTransientScope();
     bind(WidgetFactory).toDynamicValue(({ container }) => ({
         id: ParallelWidget.ID,
-        createWidget: () => container.get(WorkspaceSession).scope(container.get(ParallelWidget))
+        createWidget: () => container.get(WorkspaceSession).scope(() => container.get(ParallelWidget))
     })).inSingletonScope();
     bindViewContribution(bind, ParallelViewContribution);
     bind(DatabaseService).toDynamicValue(ctx =>
@@ -206,20 +206,20 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     bind(DatabaseWidget).toSelf().inTransientScope();
     bind(WidgetFactory).toDynamicValue(({ container }) => ({
         id: DatabaseWidget.ID,
-        createWidget: () => container.get(WorkspaceSession).scope(container.get(DatabaseWidget))
+        createWidget: () => container.get(WorkspaceSession).scope(() => container.get(DatabaseWidget))
     })).inSingletonScope();
     bindViewContribution(bind, DatabaseViewContribution);
     bind(DesignWidget).toSelf().inTransientScope();
     bind(WidgetFactory).toDynamicValue(({ container }) => ({
         id: DesignWidget.ID,
-        createWidget: () => container.get(WorkspaceSession).scope(container.get(DesignWidget))
+        createWidget: () => container.get(WorkspaceSession).scope(() => container.get(DesignWidget))
     })).inSingletonScope();
     bindViewContribution(bind, DesignViewContribution);
     bind(PermissionService).toSelf().inSingletonScope();
     bind(PermissionsWidget).toSelf().inTransientScope();
     bind(WidgetFactory).toDynamicValue(({ container }) => ({
         id: PermissionsWidget.ID,
-        createWidget: () => container.get(WorkspaceSession).scope(container.get(PermissionsWidget))
+        createWidget: () => container.get(WorkspaceSession).scope(() => container.get(PermissionsWidget))
     })).inSingletonScope();
     bindViewContribution(bind, PermissionsViewContribution);
     bind(SecurityService).toDynamicValue(ctx =>
@@ -229,7 +229,7 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     bind(SecurityWidget).toSelf().inTransientScope();
     bind(WidgetFactory).toDynamicValue(({ container }) => ({
         id: SecurityWidget.ID,
-        createWidget: () => container.get(WorkspaceSession).scope(container.get(SecurityWidget))
+        createWidget: () => container.get(WorkspaceSession).scope(() => container.get(SecurityWidget))
     })).inSingletonScope();
     bindViewContribution(bind, SecurityViewContribution);
     bind(AgentWidget).toSelf().inTransientScope();
@@ -247,7 +247,7 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     bind(ApiWidget).toSelf().inTransientScope();
     bind(WidgetFactory).toDynamicValue(({ container }) => ({
         id: ApiWidget.ID,
-        createWidget: () => container.get(WorkspaceSession).scope(container.get(ApiWidget))
+        createWidget: () => container.get(WorkspaceSession).scope(() => container.get(ApiWidget))
     })).inSingletonScope();
     bindViewContribution(bind, ApiViewContribution);
     bind(ArchitectureWidget).toSelf().inTransientScope();

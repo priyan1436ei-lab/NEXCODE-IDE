@@ -2382,3 +2382,33 @@ test('recover a selected encrypted draft after abrupt desktop exit and missing p
     await closed;
     t.after(async () => { await cleanupDirectory(dir); await cleanupDirectory(config); });
 });
+
+test('workspace tools reveal and focus views after restoring a project layout', { timeout: 180000 }, async t => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'nx-studios-'));
+    t.after(() => cleanupDirectory(dir));
+    const { page } = await openWorkbench(t, dir);
+    await page.getByRole('button', { name: 'Open Folder', exact: true }).click();
+    await page.getByRole('button', { name: 'Yes, I trust the authors' }).click();
+    const launch = async (name, id) => {
+        await page.getByRole('button', { name: 'Workspace tools', exact: true }).click();
+        await page.locator('dialog.nx-studios').getByRole('button', { name, exact: true }).click();
+        const view = page.locator('[id="nexcode.' + id + '"]');
+        await view.waitFor({ state: 'visible', timeout: 12000 });
+        await page.waitForFunction(key => document.getElementById('nexcode.' + key)?.contains(document.activeElement),
+            id, {timeout: 8000});
+    };
+    const scoped = [['Parallel Reality', 'parallel'], ['API', 'api'], ['Database', 'database'],
+        ['Deployment', 'deployment'], ['Design', 'design']];
+    for (const [name, id] of scoped) await launch(name, id);
+    await launch('Appearance', 'settings');
+    await page.reload({ timeout: 45000 });
+    const trust = page.getByRole('button', { name: 'Yes, I trust the authors' });
+    const tools = page.getByRole('button', { name: 'Workspace tools', exact: true });
+    await tools.or(trust).first().waitFor({ timeout: 45000 });
+    if (await trust.isVisible()) await trust.click();
+    for (const [name, id] of scoped) await launch(name, id);
+    await launch('Permissions', 'permissions');
+    await launch('Permissions', 'permissions');
+    await mkdir('release-evidence/desktop', {recursive:true});
+    await page.screenshot({path:'release-evidence/desktop/tools-after-reload.png'});
+});

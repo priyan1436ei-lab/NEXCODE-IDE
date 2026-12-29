@@ -94,8 +94,31 @@ export class WelcomeWidget extends BaseWidget {
             curve.style.stroke = `color-mix(in srgb, var(--nx-wave-start) ${100-i*100/35}%, var(--nx-wave-end))`;
             landscape.append(curve);
         }
+        const dock = document.createElement('nav');
+        dock.className = 'nx-launch';
+        dock.setAttribute('aria-label', 'Workbench shortcuts');
+        for (const [icon, label, hint, command] of [
+            ['pulse', 'Activity', 'Tasks, Git and memory', 'nexcode.pulse'],
+            ['beaker', 'Testing', 'Requirements and runs', 'nexcode:requirements:toggle'],
+            ['color-mode', 'Appearance', 'Themes and glass', 'nexcode:settings:toggle']
+        ]) {
+            const button = this.createAction(label, 'nx-launch-item');
+            const glyph = document.createElement('span');
+            glyph.className = 'codicon codicon-' + icon;
+            glyph.setAttribute('aria-hidden', 'true');
+            const detail = document.createElement('small');
+            detail.textContent = hint;
+            button.prepend(glyph);
+            button.append(detail);
+            button.onclick = () => {
+                status.textContent = '';
+                void this.commands.executeCommand(command).catch(() => this.setStatus('Could not open ' + label + '.'));
+            };
+            dock.append(button);
+        }
+        list.textContent = 'Loading recent projects…';
         recent.append(title, filter, list);
-        content.append(start, recent);
+        content.append(start, recent, dock);
         void this.workspaceService.recentWorkspaces().then(paths => {
             if (this.isDisposed) return;
             const projects = Array.from(new Set(paths)).filter(path => path.startsWith('file:')).map(path => new URI(path));

@@ -4,11 +4,14 @@ import { StatusBar, StatusBarAlignment } from '@theia/core/lib/browser/status-ba
 import { FileService } from '@theia/filesystem/lib/browser/file-service';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
 import { WorkspaceTrustService } from '@theia/workspace/lib/browser/workspace-trust-service';
-import { SessionState } from './session-state';
+import { SessionState, TestCounts } from './session-state';
 
 @injectable()
 export class WorkspaceSession {
     private readonly state = new SessionState();
+    private ticker?: number;
+    private readonly activity = new Emitter<void>();
+    readonly onActivity = this.activity.event;
     private readonly switched = new Emitter<void>();
     private readonly changed = new Emitter<void>();
     readonly onDidSwitch = this.switched.event;
@@ -19,7 +22,7 @@ export class WorkspaceSession {
 
     get count(): number { return this.state.count; }
     get history(): readonly string[] { return this.state.history; }
-    clearHistory(): void { this.state.clearHistory(); }
+    clearHistory(): void { this.state.clearHistory(); this.render(); }
     summary(): string[] { return this.state.summary(); }
 
     constructor(@inject(WorkspaceService) workspace: WorkspaceService,
@@ -59,23 +62,35 @@ export class WorkspaceSession {
         return widget;
     }
 
-    async track<T>(label: string, run: () => Promise<T>): Promise<T> {
+    async track<T>(label: string, run: () => Promise<T>, counts?: (value: T) => TestCounts): Promise<T> {
         const finish = this.state.start(label);
         this.render();
         let rejected = true;
+        let result: TestCounts | undefined;
         try {
             const value = await run();
+            result = counts?.(value);
             rejected = false;
             return value;
-        } finally { if (finish(rejected)) this.render(); }
+        } finally { if (finish(rejected, result)) this.render(); }
     }
 
     private render(): void {
-        const tasks = this.state.summary();
-        const id = 'nexcode.workspace.operations';
-        if (!tasks.length) { void this.status.removeElement(id); return; }
-        void this.status.setElement(id, { alignment: StatusBarAlignment.LEFT, priority: 10,
-            text: '$(sync~spin) ' + (tasks.length === 1 ? tasks[0] : this.count + ' active tasks'),
-            tooltip: tasks.join(' • ') });
+        if (this.count && this.ticker === undefined) {
+            this.ticker = window.setInterval(() => this.render(), 1000);
+        } else if (!this.count && this.ticker !== undefined) {
+            window.clearInterval(this.ticker);
+            this.ticker = undefined;
+        }
+        this.activity.fire();
+        const tasks = this.summary();
+        const latest = this.history[0];
+        const text = tasks.length
+            ? '$(sync~spin) ' + (this.count === 1 ? tasks[0] : this.count + ' active tasks')
+            : latest ? '$(history) ' + latest : '$(pulse) Activity';
+        void this.status.setElement('nexcode.workspace.operations', {
+            alignment: StatusBarAlignment.LEFT, priority: 10, command: 'nexcode.pulse',
+            text, tooltip: [...tasks, latest, 'Open Project Pulse'].filter(Boolean).join(' • ')
+        });
     }
 }

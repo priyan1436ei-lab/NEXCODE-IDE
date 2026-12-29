@@ -943,7 +943,7 @@ export class AgentWidget extends BaseWidget {
             cancel.disabled = false;
             status.textContent = 'Running declared tests...';
             try {
-                const result = await this.session.track('Agent tests', () => this.testExecution.runDeclaredTests(roots[0].resource.path.fsPath(), runId));
+                const result = await this.session.track('Agent tests', () => this.testExecution.runDeclaredTests(roots[0].resource.path.fsPath(), runId), value => value);
                 if (epoch !== this.session.epoch) return;
                 status.textContent = `Declared tests finished: ${result.passed} passed, ${result.failed} failed. Evidence saved to .nexcode/evidence.json.`;
             } catch (error) {

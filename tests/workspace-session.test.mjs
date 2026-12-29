@@ -132,3 +132,13 @@ test('operation summaries and timing history stay bounded during bursts and clea
     assert.equal(s.count, 0);
     assert.deepEqual(s.history, []);
 });
+
+test('activity distinguishes failed assertions from a rejected operation', () => {
+    const state = new SessionState();
+    state.start('Running tests')(false, { passed: 3, failed: 1 });
+    assert.match(state.history[0], /^Running tests · 3 passed, 1 failed · \d+ ms$/);
+    state.start('Agent tests')(true);
+    assert.match(state.history[0], /^Agent tests · rejected · \d+ ms$/);
+    state.clearHistory();
+    assert.deepEqual(state.history, []);
+});

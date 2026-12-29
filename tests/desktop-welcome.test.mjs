@@ -197,6 +197,11 @@ test('creates a project from Welcome and reopens it through Open Recent', { time
     await mkdir('release-evidence/desktop', {recursive:true});
     assert.equal(await page.getByText(/Not a valid workspace file:.*electron-main/i).count(), 0);
     await page.screenshot({path:'release-evidence/desktop/welcome-glass.png',animations:'disabled'});
+    await page.locator('.nx-launch').getByRole('button', {name: /^Activity/}).click();
+    const activity = page.getByRole('dialog', {name: 'Project Pulse'});
+    await activity.getByText('No tracked operations running').waitFor();
+    await page.keyboard.press('Escape');
+    await activity.waitFor({state: 'detached'});
     await filter.fill('nexcode-no-match-987654');
     await page.getByText('No matching projects.', { exact: true }).waitFor({ timeout: 10_000 });
     await filter.click();

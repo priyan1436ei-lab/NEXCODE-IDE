@@ -1,3 +1,5 @@
+export interface TestCounts { passed: number; failed: number; }
+
 // Ordered full URIs distinguish same-named folders and a changed primary root.
 export class SessionState {
     epoch = 0;
@@ -30,14 +32,15 @@ export class SessionState {
         return true;
     }
     get tasks(): string[] { return Array.from(this.running.values(), task => task.label); }
-    start(label: string): (rejected?: boolean) => boolean {
+    start(label: string): (rejected?: boolean, result?: TestCounts) => boolean {
         const id = Symbol();
         const start = performance.now();
         this.running.set(id, { label, start });
-        return rejected => {
+        return (rejected, result) => {
             if (!this.running.delete(id)) return false;
             const elapsed = Math.round(performance.now() - start);
-            this.recent.unshift(label + (rejected ? ' · rejected · ' : ' · finished · ') + elapsed + ' ms');
+            const outcome = rejected ? 'rejected' : result ? result.passed + ' passed, ' + result.failed + ' failed' : 'finished';
+            this.recent.unshift(label + ' · ' + outcome + ' · ' + elapsed + ' ms');
             if (this.recent.length > 12) this.recent.pop();
             return true;
         };

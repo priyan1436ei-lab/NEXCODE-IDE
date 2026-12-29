@@ -563,3 +563,49 @@ body[data-nx-glass] .nx-start .nexcode-welcome-actions .codicon { font-size: 17p
 body[data-nx-glass] .nx-start .nexcode-welcome-actions button:not(:first-child) .codicon { color: var(--nx-accent); }
 body[data-nx-glass] .nx-memory:has(textarea:focus) { border-color: var(--nx-accent); }
 body[data-nx-glass] .nx-memory summary { color: var(--nx-accent); }
+
+/* Keep lettering on a stable surface. Reflections belong on the frame. */
+.nx-recent { display:flex; flex-direction:column; }
+.nx-recent .nx-recent-list { flex:1 0 auto; max-height:230px; }
+.nx-launch {
+    display:grid; grid-column:1 / -1; grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));
+    gap:5px; margin:0 14px 14px; padding:6px;
+    background:var(--theia-editor-background);
+    border:1px solid var(--theia-widget-border);
+    border-radius:var(--nx-outer,14px);
+}
+.nx-launch-item {
+    display:grid; grid-template-columns:30px minmax(0,1fr); align-items:center;
+    column-gap:10px; text-align:left; padding:7px 10px; cursor:pointer;
+    border:1px solid transparent; background:transparent; font:inherit; font-weight:600;
+    border-radius:10px; color:var(--theia-foreground);
+}
+.nx-launch-item .codicon {
+    grid-row:span 2; display:grid; place-items:center; height:30px;
+    border-radius:9px; color:var(--nx-accent,var(--theia-textLink-foreground));
+    background:var(--nx-tint,var(--theia-sideBar-background));
+}
+.nx-launch-item small { font-size:12px; font-weight:400; line-height:1.5; }
+.nx-launch-item:is(:hover,:focus-visible) {
+    background:var(--nx-tint,var(--theia-sideBar-background));
+    border-color:var(--nx-rim,var(--theia-focusBorder));
+}
+.nx-running {
+    padding:12px 14px; line-height:1.5; border-radius:var(--nx-corner,10px);
+    background:var(--theia-sideBar-background); font-variant-numeric:tabular-nums;
+}
+.nx-running.active { box-shadow:inset 3px 0 var(--nx-accent,var(--theia-focusBorder)); }
+body[data-nx-glass] :is(.nx-launch, .nx-running, #nexcode-workspace-bar .nx-pinned-tools) {
+    background:var(--nx-glint), var(--nx-pane);
+    border-color:var(--nx-rim);
+    box-shadow:inset 0 1px #ffffff30, inset 0 0 0 1px var(--nx-rim), 0 5px 16px #0001;
+}
+body[data-nx-glass] .nx-pulse .nx-running.active { background:var(--nx-tint); border-left:3px solid var(--nx-accent); }
+body[data-nx-glass] :is(.nx-pulse span, .nx-empty-recent, .nx-project small) { color:var(--theia-foreground); }
+body[data-nx-glass] #theia-main-content-panel .lm-TabBar-tab.lm-mod-current {
+    color:var(--theia-foreground); font-weight:600;
+    background:var(--nx-glint), var(--theia-editor-background);
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+    body[data-nx-glass] :is(.nx-launch, .nx-running) { background:var(--theia-editor-background); box-shadow:none; }
+}

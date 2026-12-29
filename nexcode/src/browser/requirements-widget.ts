@@ -293,7 +293,7 @@ export class RequirementsWidget extends BaseWidget {
             if (await sha256(manifest) !== project.manifestSha256) throw new Error('Test manifest changed. Refresh and review it.');
             check();
             updateStatus('Executing declared tests...');
-            const result = await this.session.track('Running tests', () => this.testExecution.runDeclaredTests(projectKey, runId));
+            const result = await this.session.track('Running tests', () => this.testExecution.runDeclaredTests(projectKey, runId), value => value);
             updateStatus(`Test run finished: ${result.passed} passed, ${result.failed} failed. Evidence saved to .nexcode/evidence.json.`);
             void this.refresh();
         } catch (error) {

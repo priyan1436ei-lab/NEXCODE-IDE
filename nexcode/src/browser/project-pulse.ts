@@ -60,6 +60,7 @@ export class ProjectPulse implements CommandContribution {
         const memory = card('Backend RAM · RSS');
         const cpu = card('Backend CPU · one core');
         const tasks = el('p', '');
+        tasks.className = 'nx-running';
         const history = el('details', '');
         const heading = el('summary', 'Recent operations', history);
         const entries = el('ol', '', history);
@@ -85,16 +86,21 @@ export class ProjectPulse implements CommandContribution {
                 diagnostics.textContent = stats.errors + ' / ' + stats.warnings;
             }
             terminals.textContent = String(this.terminals.all.filter(t => t.terminalId >= 0 && !t.isDisposed && !t.exitStatus).length);
+        };
+        const refreshTasks = () => {
+            if (!current()) return;
             renderHistory();
             const running = this.session.summary();
+            tasks.classList.toggle('active', running.length > 0);
             operations.textContent = String(this.session.count);
             tasks.textContent = running.join(' · ') || 'No tracked operations running';
         };
         let last: Awaited<ReturnType<WorkbenchMetrics['sample']>> | undefined;
         let sampling = false;
         const sample = async () => {
-            if (!current() || document.hidden || sampling) return;
+            if (!current() || document.hidden) return;
             update();
+            if (sampling) return;
             sampling = true;
             try {
                 this.metrics ??= this.connection.createProxy<WorkbenchMetrics>(metricsPath);
@@ -118,7 +124,7 @@ export class ProjectPulse implements CommandContribution {
             repo.textContent = 'Reading Git status…';
             try {
 
-                const info = await this.git.inspect(root[0].resource.path.fsPath());
+                const info = await this.session.track('Reading Git status', () => this.git.inspect(root[0].resource.path.fsPath()));
                 if (current() && readable()) repo.textContent = info.branch + ' · ' + info.status.length + ' changed · ' + info.conflicts.length + ' conflicts';
             } catch { repo.textContent = 'Git status unavailable for this folder.'; }
             finally { inspect.disabled = false; }
@@ -133,8 +139,10 @@ export class ProjectPulse implements CommandContribution {
         const changed = this.permissions.onDidChange(() => panel.close());
         document.body.append(panel);
         panel.showModal();
+        const activity = this.session.onActivity(refreshTasks);
+        refreshTasks();
         void sample();
         const timer = window.setInterval(() => void sample(), 3000);
-        panel.onclose = () => { window.clearInterval(timer); switched.dispose(); changed.dispose(); panel.remove(); };
+        panel.onclose = () => { window.clearInterval(timer); activity.dispose(); switched.dispose(); changed.dispose(); panel.remove(); };
     }
 }

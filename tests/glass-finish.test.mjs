@@ -22,3 +22,15 @@ test('lighting and shape migrate independently, reject unknown values and reset 
     assert.equal(dataset.nxLighting, 'aurora');
     assert.equal(dataset.nxShape, 'soft');
 });
+
+test('glass spacing is restored and invalid spacing falls back to regular', t => {
+    const dataset = {};
+    globalThis.document = { body: { dataset } };
+    t.after(() => { delete globalThis.document; delete globalThis.localStorage; });
+    for (const density of ['compact', 'roomy', 'regular', 'invalid']) {
+        globalThis.localStorage = { getItem: () => JSON.stringify({ density, material: 'clear' }) };
+        applyGlass(loadGlass());
+        assert.equal(dataset.nxDensity, density === 'invalid' ? 'regular' : density);
+        assert.equal(dataset.nxMaterial, 'clear');
+    }
+});

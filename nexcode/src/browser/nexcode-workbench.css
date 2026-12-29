@@ -126,7 +126,7 @@ body.nexcode-native-style {
 }
 .nexcode-welcome-widget { container-type:inline-size; }
 .nexcode-welcome-widget main.nexcode-welcome-content {
-    display:grid; grid-template-columns:42% 58%; width:min(780px,94%); margin:clamp(20px,9vh,104px) auto;
+    display:grid; grid-template-columns:42% 58%; width:min(780px,94%); margin:clamp(16px,4vh,48px) auto;
     padding:0; border:1px solid var(--theia-widget-border); border-radius:20px;
     overflow:hidden; background:var(--theia-editor-background); box-shadow:0 18px 52px #0002;
 }
@@ -174,7 +174,7 @@ body.nexcode-native-style {
 body[data-nx-glass] {
     --nx-accent: #91c9ff;
     --nx-ambient: #9a88ff;
-    --nx-weight: 81%;
+    --nx-weight: 72%;
     --nx-frost: blur(14px) saturate(135%);
     --nx-pane: color-mix(in srgb, var(--theia-sideBar-background) var(--nx-weight), transparent);
     --nx-rim: color-mix(in srgb, var(--theia-foreground) 17%, transparent);
@@ -212,7 +212,7 @@ body[data-nx-glass][data-nx-lighting="ember"] { --nx-light: #ffb951; --nx-ambien
 body[data-nx-glass][data-nx-lighting="neutral"] { --nx-light: transparent; --nx-ambient: transparent; }
 body[data-nx-glass][data-nx-shape="square"] { --nx-corner: 3px; --nx-outer: 6px; --nx-dock: 5px; }
 body[data-nx-glass][data-nx-shape="round"] { --nx-corner: 16px; --nx-outer: 26px; }
-body[data-nx-glass][data-nx-material="clear"] { --nx-weight: 65%; --nx-frost: blur(7px); }
+body[data-nx-glass][data-nx-material="clear"] { --nx-weight: 48%; --nx-frost: blur(7px); }
 body[data-nx-glass][data-nx-material="solid"] { --nx-weight: 100%; --nx-frost: none; --nx-glint: none; --nx-wash: none; --nx-light: transparent; --nx-ambient: transparent; }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
     body[data-nx-glass][data-nx-material] { --nx-weight: 100%; --nx-frost: none; --nx-glint: none; --nx-wash: none; --nx-light: transparent; --nx-ambient: transparent; }
@@ -240,7 +240,7 @@ body[data-nx-glass][data-nx-material="solid"] { --nx-weight: 100%; --nx-frost: n
 }
 [data-nx-glass] .nexcode-welcome-widget {
     background:
-        radial-gradient(ellipse at 12% 15%, color-mix(in srgb, var(--nx-light) 29%, transparent), transparent 54%),
+        radial-gradient(ellipse at 12% 15%, color-mix(in srgb, var(--nx-light) 48%, transparent), transparent 54%),
         radial-gradient(ellipse at 79% 8%, var(--nx-vapor), transparent 48%),
         radial-gradient(ellipse at 89% 92%, color-mix(in srgb, var(--nx-ambient) 24%, transparent), transparent 53%),
         var(--theia-editor-background);
@@ -473,7 +473,7 @@ body[data-nx-glass] .nx-start h1::before {
 body[data-nx-glass] .nx-contours {
     display: block;
     width: 100%;
-    margin: 24px auto 8px;
+    max-height: 146px; margin: 8px auto;
     fill: none;
     stroke: var(--nx-accent);
     stroke-width: 1.1;
@@ -527,10 +527,10 @@ body[data-nx-glass][data-nx-depth="quiet"] {
         --nx-haze: color-mix(in srgb, var(--nx-light) 22%, transparent);
         --nx-vapor: color-mix(in srgb, var(--nx-ambient) 25%, transparent);
     }
-    body[data-nx-glass]:not([data-nx-depth="quiet"]):not([data-nx-material="solid"]) .nexcode-welcome-widget {
+    body[data-nx-glass]:not([data-nx-depth="quiet"]):not([data-nx-material="solid"]) #theia-main-content-panel .nexcode-welcome-widget {
         background:
-            radial-gradient(ellipse 56% 73% at 14% 18%, color-mix(in srgb, var(--nx-light) 29%, transparent), transparent),
-            radial-gradient(ellipse 60% 78% at 85% 82%, color-mix(in srgb, var(--nx-ambient) 36%, transparent), transparent),
+            radial-gradient(ellipse 56% 73% at 14% 18%, color-mix(in srgb, var(--nx-light) 48%, transparent), transparent),
+            radial-gradient(ellipse 60% 78% at 85% 82%, color-mix(in srgb, var(--nx-ambient) 55%, transparent), transparent),
             linear-gradient(140deg, var(--nx-tint), transparent 44%, var(--nx-vapor)), var(--theia-editor-background);
     }
     body[data-nx-glass]:not([data-nx-depth="quiet"]):not([data-nx-material="solid"]) main.nexcode-welcome-content {
@@ -608,4 +608,28 @@ body[data-nx-glass] #theia-main-content-panel .lm-TabBar-tab.lm-mod-current {
 }
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
     body[data-nx-glass] :is(.nx-launch, .nx-running) { background:var(--theia-editor-background); box-shadow:none; }
+}
+
+body.nexcode-glass-lagoon[data-nx-lighting="aurora"] { --nx-light:#39edd1; --nx-ambient:#328dff; }
+body.nexcode-glass-orchid[data-nx-lighting="aurora"] { --nx-light:#917aff; --nx-ambient:#ff76be; }
+body[data-nx-glass][data-nx-density="compact"] { --nx-gap:6px; --nx-pad:16px; }
+body[data-nx-glass][data-nx-density="roomy"] { --nx-gap:16px; --nx-pad:36px; }
+body[data-nx-glass] :is(.nx-start,.nx-recent) { padding:var(--nx-pad,clamp(16px,3cqw,30px)); }
+body[data-nx-glass] :is(.nx-start .nexcode-welcome-actions,.nexcode-theme-gallery,.nx-pulse section,.nx-glass-controls) {
+    gap:var(--nx-gap,10px);
+}
+body[data-nx-glass] .nx-start .nexcode-welcome-status:empty { display:none; }
+body[data-nx-glass] .nx-start .nexcode-welcome-actions { margin-bottom:0; }
+body[data-nx-glass] .nx-recent-list:has(.nx-empty-recent) { max-height:none; }
+@media (prefers-reduced-transparency:no-preference) and (forced-colors:none) and (prefers-contrast:no-preference) {
+    body[data-nx-glass]:not([data-nx-depth="quiet"],[data-nx-material="solid"]) {
+        --nx-chrome:var(--nx-wash),var(--nx-glint),var(--theia-sideBar-background);
+    }
+    body[data-nx-glass]:not([data-nx-depth="quiet"],[data-nx-material="solid"]) #nexcode-workspace-bar {
+        background:var(--nx-chrome);
+        box-shadow:inset 0 1px #fff2, inset 0 -1px var(--nx-rim);
+    }
+    body[data-nx-glass]:not([data-nx-depth="quiet"],[data-nx-material="solid"]) .nx-launch {
+        background:var(--nx-glint),color-mix(in srgb,var(--theia-editor-background) 45%,transparent);
+    }
 }

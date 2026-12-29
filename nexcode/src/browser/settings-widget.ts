@@ -134,7 +134,7 @@ export class SettingsWidget extends BaseWidget {
         const heading = document.createElement('h3');
         heading.textContent = 'Liquid Glass';
         const hint = document.createElement('p');
-        hint.textContent = 'Glass effects use Dawn or Midnight. Agent text changes apply to every theme. These controls stay on this device.';
+        hint.textContent = 'Choose a Glass theme for transparency and spacing controls. Agent text changes apply to every theme. These controls stay on this device.';
         const status = document.createElement('p');
         status.setAttribute('role', 'status');
         section.append(heading, hint);

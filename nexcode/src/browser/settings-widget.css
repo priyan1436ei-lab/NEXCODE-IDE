@@ -50,7 +50,7 @@
 .nexcode-settings-content { box-sizing: border-box; margin-inline: auto; }
 .nexcode-settings-content :is(select, input, button, textarea) { min-width: 0; max-width: 100%; }
 .nexcode-settings-content .nexcode-theme-gallery {
-    grid-template-columns: repeat(auto-fit, minmax(min(148px, 100%), 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .nexcode-theme-gallery button { align-content: start; overflow-wrap: anywhere; }
 .nexcode-theme-gallery button[aria-pressed="true"] { background-color: var(--theia-list-activeSelectionBackground); }
@@ -113,3 +113,10 @@
     font-size: .9em;
 }
 .nexcode-profile-section p { overflow-wrap: anywhere; }
+
+@container (max-width: 600px) {
+    .nexcode-settings-content .nexcode-theme-gallery { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@container (max-width: 355px) {
+    .nexcode-settings-content .nexcode-theme-gallery { grid-template-columns:1fr; }
+}

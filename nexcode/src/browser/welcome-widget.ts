@@ -52,6 +52,7 @@ export class WelcomeWidget extends BaseWidget {
             const icon = document.createElement('span');
             icon.className = 'codicon codicon-' + name;
             icon.setAttribute('aria-hidden', 'true');
+            button.title = button.textContent || '';
             button.prepend(icon);
         }
         actions.append(createProject, openFolder, openRecent, template, tools);
@@ -103,6 +104,7 @@ export class WelcomeWidget extends BaseWidget {
             ['color-mode', 'Appearance', 'Themes and glass', 'nexcode:settings:toggle']
         ]) {
             const button = this.createAction(label, 'nx-launch-item');
+            button.title = label + ' · ' + hint;
             const glyph = document.createElement('span');
             glyph.className = 'codicon codicon-' + icon;
             glyph.setAttribute('aria-hidden', 'true');

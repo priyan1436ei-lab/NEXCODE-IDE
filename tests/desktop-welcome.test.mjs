@@ -281,6 +281,10 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
         await page.getByRole('button', { name: 'Use NEXCODE Glass ' + mode, exact: true }).click();
         await page.waitForFunction(id => document.body.dataset.nxGlass === id, mode.toLowerCase());
     }
+    await page.getByLabel('Editor tabs', {exact:true}).selectOption('line');
+    await page.getByLabel('Glass highlights', {exact:true}).selectOption('bright');
+    await page.getByLabel('Interface motion', {exact:true}).selectOption('smooth');
+    await page.locator('body[data-nx-tabs="line"][data-nx-reflection="bright"][data-nx-motion="smooth"]').waitFor();
     await page.getByLabel('Glass depth', {exact:true}).selectOption('quiet');
     await page.locator('body[data-nx-depth="quiet"]').waitFor();
     await page.getByLabel('Glass depth', {exact:true}).selectOption('deep');

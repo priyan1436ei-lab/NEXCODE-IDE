@@ -17,7 +17,9 @@ export class WelcomeViewContribution extends AbstractViewContribution<WelcomeWid
 
     async onDidInitializeLayout(app: FrontendApplication): Promise<void> {
         await this.workspaceService.ready;
-        if (!app.shell.getWidgets('main').length) {
+        if ((await this.workspaceService.roots).length) {
+            await this.closeView();
+        } else if (!app.shell.getWidgets('main').length) {
             await this.openView({ area: 'main', activate: true });
         }
         this.workspaceService.onWorkspaceChanged(() => {

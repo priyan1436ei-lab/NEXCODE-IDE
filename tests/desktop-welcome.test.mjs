@@ -2153,6 +2153,13 @@ test('developer journey: undo, redo, save, search and review in one Git workspac
         const search = page.locator('#search-input-field');
         await search.fill('');
         await search.pressSequentially(marker);
+        assert.equal(await search.inputValue(), marker);
+        const resultFile = page.locator('.result-head .file-name').filter({ hasText: /^review notes\.txt$/ });
+        await resultFile.waitFor({ timeout: 30000 });
+        const fileRow = resultFile.locator('xpath=ancestor::*[@role="treeitem"][1]');
+        if (await fileRow.count() && await fileRow.getAttribute('aria-expanded') === 'false') {
+            await fileRow.locator('.theia-ExpansionToggle').click();
+        }
         const hit = page.locator('.resultLine[title="NEXCODE_REVIEW_274"]');
         await hit.waitFor({timeout:20000});
         await capture('search');

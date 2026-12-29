@@ -2219,6 +2219,7 @@ test('developer journey: undo, redo, save, search and review in one Git workspac
                 assert.ok(!c.clipped, 'Clipped content on ' + c.name);
             }
         };
+        await panel.getByRole('button',{name:'Review unstaged diff for review notes.txt',exact:true}).waitFor({state:'visible'});
         await pointer(panel.locator('summary'), 'hover-branches');
         await panel.getByLabel('New Git branch').waitFor();
         await measure(panel, '1024 branches');

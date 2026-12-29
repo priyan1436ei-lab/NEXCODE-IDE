@@ -140,7 +140,8 @@ export class GitWidget extends StudioWidget {
         feedback.className = 'nx-git-feedback';
         result.tabIndex = 0;
         result.setAttribute('aria-label', 'Git review');
-        content.append(title, status, branches, rows, pager, filePath, stagedDiffLabel,
+        // Keep the disclosure stationary while the asynchronous status wraps.
+        content.append(title, branches, status, rows, pager, filePath, stagedDiffLabel,
             actions, resolution, feedback, result, staging, commitInput, commit);
         this.node.append(content);
 

@@ -30,7 +30,6 @@ export class ExtensionDiscovery implements CommandContribution {
         const panel = document.createElement('dialog');
         panel.className = 'nx-discovery';
         panel.setAttribute('aria-label', 'Discover Extensions');
-        panel.style.cssText = 'width:min(620px,85vw);padding:20px;border-radius:18px;border:1px solid var(--theia-focusBorder);background:var(--theia-editor-background);color:var(--theia-foreground);box-shadow:0 18px 56px #0005';
         const title = document.createElement('h2');
         title.textContent = 'Discover Extensions';
         title.style.margin = '0';
@@ -43,7 +42,7 @@ export class ExtensionDiscovery implements CommandContribution {
         filter.placeholder = 'Filter by language or tool';
         filter.maxLength = 100;
         filter.className = 'theia-input';
-        filter.style.flex = '1';
+        filter.style.flex = '1 1 180px';
         filter.setAttribute('aria-label', 'Filter extensions');
         const category = document.createElement('select');
         category.setAttribute('aria-label', 'Extension category');
@@ -57,7 +56,7 @@ export class ExtensionDiscovery implements CommandContribution {
         const status = document.createElement('p');
         status.setAttribute('role', 'status');
         const results = document.createElement('div');
-        results.style.cssText = 'height:45vh;overflow:auto';
+        results.style.cssText = 'max-height:55vh;overflow:auto';
         const epoch = this.session.epoch;
         const onSwitch = this.session.onDidSwitch(() => panel.close());
         const onPermission = this.permissions.onDidChange(() => panel.close());
@@ -92,13 +91,13 @@ export class ExtensionDiscovery implements CommandContribution {
         };
         const render = () => {
             const matches = filterExtensions(filter.value, category.value);
-            status.textContent = matches.length ? matches.length + ' topics' : 'No matches. Try a different category or filter.';
+            status.textContent = matches.length ? matches.length + (matches.length === 1 ? ' topic' : ' topics') : 'No matches. Try a different category or filter.';
             results.replaceChildren();
             results.scrollTop = 0;
             for (const item of matches) {
                 const row = document.createElement('div');
                 row.className = 'nx-discovery-result';
-                row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:9px 4px;border-bottom:1px solid var(--theia-widget-border)';
+                row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 4px;border-bottom:1px solid var(--theia-widget-border)';
                 const name = document.createElement('span');
                 name.textContent = item.label + ' · ' + item.category;
                 const button = document.createElement('button');

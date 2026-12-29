@@ -54,11 +54,11 @@ export class ProjectPulse implements CommandContribution {
             return el('strong', '—', box);
         };
         const files = card('Project editors');
-        const terminals = card('Live shells · window');
-        const diagnostics = card('Errors / warnings · window');
+        const terminals = card('Live shells');
+        const diagnostics = card('Errors / warnings');
         const operations = card('Tracked tasks');
         const memory = card('Backend RAM · RSS');
-        const cpu = card('Backend CPU · one core');
+        const cpu = card('CPU · one core');
         const tasks = el('p', '');
         tasks.className = 'nx-running';
         const history = el('details', '');

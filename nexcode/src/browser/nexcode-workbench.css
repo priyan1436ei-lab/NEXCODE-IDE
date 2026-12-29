@@ -283,18 +283,6 @@ body[data-nx-glass][data-nx-material="solid"] { --nx-weight: 100%; --nx-frost: n
     from { opacity: .7; }
     to { opacity: 1; }
 }
-@media (prefers-reduced-motion: no-preference) {
-    [data-nx-glass][data-nx-motion="system"] .nexcode-welcome-content { animation: nx-reveal 220ms ease-out; }
-    [data-nx-glass][data-nx-motion="system"] :is(.quick-input-widget, .lm-Menu) { animation: nx-pick 95ms ease-out; }
-    [data-nx-glass][data-nx-motion="system"] :is(#nexcode-workspace-bar button, .nexcode-theme-gallery button, .nexcode-welcome-actions button) {
-        transition: transform 140ms ease-out;
-    }
-    [data-nx-glass][data-nx-motion="system"] .nexcode-theme-gallery button:hover { transform: translateY(-2px); }
-    [data-nx-glass][data-nx-motion="system"] :is(#nexcode-workspace-bar button, .nexcode-welcome-actions button):active {
-        transform: scale(.96);
-    }
-}
-
 /* Keep the command picker and settings reachable even when every tool is pinned. */
 #nexcode-workspace-bar .nx-pinned-tools {
     display: flex;
@@ -395,8 +383,8 @@ dialog.nx-pulse {
 .nx-pulse h2 { margin:0 auto 0 0; letter-spacing:-.03em; }
 .nx-pulse p { overflow-wrap:anywhere; }
 .nx-pulse section { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr)); gap:10px; }
-.nx-pulse section div { padding:14px; background:var(--nx-chrome,var(--theia-sideBar-background)); border-radius:14px; }
-.nx-pulse span { color:var(--theia-descriptionForeground); }
+.nx-pulse section div { display:flex; flex-direction:column; min-width:0; overflow-wrap:anywhere; padding:14px; background:var(--nx-chrome,var(--theia-sideBar-background)); border-radius:14px; }
+.nx-pulse span { flex:1; color:var(--theia-descriptionForeground); }
 .nx-pulse strong { display:block; font-size:16px; margin-top:10px; font-variant-numeric:tabular-nums; }
 .nx-pulse button { border-radius:12px; color:var(--theia-button-foreground); background:var(--theia-button-background); padding:7px 12px; border:none; cursor:pointer; }
 .nx-pulse button:hover { background:var(--theia-button-hoverBackground); }
@@ -632,4 +620,120 @@ body[data-nx-glass] .nx-recent-list:has(.nx-empty-recent) { max-height:none; }
     body[data-nx-glass]:not([data-nx-depth="quiet"],[data-nx-material="solid"]) .nx-launch {
         background:var(--nx-glint),color-mix(in srgb,var(--theia-editor-background) 45%,transparent);
     }
+}
+
+dialog.nx-discovery {
+    box-sizing:border-box; width:min(660px,94vw); max-height:90vh; overflow:auto;
+    padding:20px; border-radius:18px; border:1px solid var(--theia-focusBorder);
+    background:var(--theia-editor-background); color:var(--theia-foreground); box-shadow:0 18px 56px #0005;
+}
+.nx-discovery :is(input,select,button) { min-width:0; max-width:100%; }
+.nx-discovery-result { overflow-wrap:anywhere; }
+body[data-nx-glass] .nexcode-theme-gallery button {
+    position:relative; text-align:left; gap:8px; border-radius:var(--nx-corner);
+}
+body[data-nx-glass] .nexcode-theme-gallery button[aria-pressed="true"]::after {
+    content:"✓"; position:absolute; top:16px; right:16px; display:grid; place-items:center;
+    width:20px; height:20px; border-radius:50%; font-weight:700;
+    background:var(--nx-accent); color:var(--theia-button-foreground);
+}
+body[data-nx-glass] .nexcode-theme-preview { height:50px; }
+body[data-nx-glass][data-nx-tabs="pill"] #theia-main-content-panel .lm-TabBar-tab {
+    border-radius:var(--nx-corner); margin:3px 2px; height:auto; align-self:stretch;
+}
+body[data-nx-glass][data-nx-tabs="pill"] #theia-main-content-panel .lm-TabBar-tab.lm-mod-current {
+    box-shadow:inset 0 0 0 1px var(--nx-rim),inset 0 1px #fff3,0 2px 6px #0002;
+    background:var(--nx-glint),var(--theia-editor-background);
+}
+body[data-nx-glass][data-nx-tabs="line"] #theia-main-content-panel .lm-TabBar-tab {
+    border-radius:0; background:transparent; border-color:transparent;
+}
+body[data-nx-glass][data-nx-tabs="line"] #theia-main-content-panel .lm-TabBar-tab.lm-mod-current {
+    box-shadow:inset 0 -2px var(--nx-accent);
+}
+@media (prefers-reduced-transparency:no-preference) and (forced-colors:none) and (prefers-contrast:no-preference) {
+    body[data-nx-glass]:not([data-nx-material="solid"],[data-nx-depth="quiet"]) {
+        --nx-edge:#ffffff1f;
+        --nx-glint:linear-gradient(155deg,var(--nx-edge),transparent 34%,var(--nx-haze) 76%,var(--nx-vapor));
+    }
+    body[data-nx-glass][data-nx-reflection="bright"]:not([data-nx-material="solid"],[data-nx-depth="quiet"]) {
+        --nx-edge:#ffffff45;
+    }
+    body[data-nx-glass][data-nx-reflection="flat"]:not([data-nx-material="solid"],[data-nx-depth="quiet"]) { --nx-glint:none; }
+    body[data-nx-glass]:not([data-nx-material="solid"],[data-nx-depth="quiet"]) :is(dialog.nx-pulse,dialog.nx-discovery,.nx-toolbar-options) {
+        background:var(--nx-glint),color-mix(in srgb,var(--theia-editor-background) 88%,transparent);
+        backdrop-filter:var(--nx-frost);
+    }
+    body[data-nx-glass]:not([data-nx-material="solid"],[data-nx-depth="quiet"]) #theia-main-content-panel .nexcode-settings-widget {
+        background:var(--nx-wash),var(--theia-editor-background);
+    }
+}
+@media (prefers-reduced-motion:no-preference) {
+    body[data-nx-glass] { --nx-time:170ms; }
+    body[data-nx-glass][data-nx-motion="quick"] { --nx-time:100ms; }
+    body[data-nx-glass][data-nx-motion="smooth"] { --nx-time:260ms; }
+    body[data-nx-glass]:not([data-nx-motion="reduced"],[data-nx-depth="quiet"]) {
+        :is(.nexcode-welcome-content,.nexcode-settings-content,dialog[class*="nx-"][open]) {
+            animation:nx-reveal var(--nx-time) ease-out;
+        }
+        :is(.quick-input-widget,.lm-Menu,.lm-TabBar-tab.lm-mod-current,.nx-running.active) {
+            animation:nx-pick var(--nx-time) ease-out;
+        }
+        :is(#nexcode-workspace-bar,main[class^="nexcode-"],dialog[class*="nx-"]) :is(button,select,input),
+        .lm-TabBar-tab {
+            transition:background-color var(--nx-time),color var(--nx-time),border-color var(--nx-time),box-shadow var(--nx-time),transform var(--nx-time) ease-out;
+        }
+        :is(.nexcode-theme-gallery,.nx-launch,.nexcode-welcome-actions) button:hover { transform:translateY(-1px); }
+        :is(#nexcode-workspace-bar,main[class^="nexcode-"],dialog[class*="nx-"]) button:enabled:active { transform:scale(.98); }
+    }
+}
+
+/* Measure the editor group, which may be much narrower than the window. */
+@container (max-width: 400px) {
+    .nexcode-welcome-widget :is(.nx-launch,.nx-launch-item,.nx-recent input) { min-width:0; }
+    .nexcode-welcome-widget .nx-launch { grid-template-columns:1fr; margin:0 6px 6px; padding:3px; }
+    .nexcode-welcome-widget .nx-launch-item { padding:5px; gap:6px; overflow-wrap:break-word; }
+    .nexcode-welcome-widget .nx-launch-item small { display:none; }
+    .nexcode-welcome-widget .nx-launch-item .codicon { grid-row:auto; }
+    body[data-nx-glass] .nexcode-welcome-widget :is(.nx-start,.nx-recent) { padding:10px; }
+    .nexcode-welcome-widget .nx-recent h2 { font-size:15px; flex-wrap:wrap; }
+    .nexcode-welcome-widget .nexcode-welcome-actions { grid-template-columns:minmax(0,1fr); }
+    body[data-nx-glass] .nx-start .nexcode-welcome-actions button {
+        padding:6px; gap:6px; min-width:0; overflow-wrap:normal;
+    }
+}
+@container (max-width: 210px) {
+    body[data-nx-glass] .nexcode-welcome-widget .nx-start h1 { display:block; font-size:0; margin:0; }
+    body[data-nx-glass] .nexcode-welcome-widget .nx-start h1::before {
+        margin:auto; width:42px; height:42px; background-size:22px 24px,22px 24px,auto,auto,auto;
+    }
+    body[data-nx-glass] .nx-start .nexcode-welcome-actions button,
+    body[data-nx-glass] .nexcode-welcome-widget .nx-launch-item {
+        display:flex; justify-content:center; font-size:0; gap:0; padding:3px;
+    }
+    .nexcode-welcome-widget .nx-launch-item .codicon { font-size:17px; width:30px; }
+    .nexcode-welcome-widget .nx-recent h2 { font-size:12px; margin-bottom:6px; }
+    .nexcode-welcome-widget .nx-recent input { padding:4px; margin-bottom:6px; }
+    .nexcode-welcome-widget .nx-project { padding:5px; }
+    .nexcode-welcome-widget .nx-empty-recent { overflow-wrap:anywhere; }
+}
+
+/* A docked terminal reduces the editor's height without resizing the window. */
+.nexcode-welcome-widget { container-type:size; }
+@container (min-width:581px) and (max-height:600px) {
+    .nexcode-welcome-widget main.nexcode-welcome-content { margin-block:10px; }
+    body[data-nx-glass] .nexcode-welcome-widget :is(.nx-start,.nx-recent) { padding:14px; }
+    .nexcode-welcome-widget main .nx-start h1 {
+        display:flex; align-items:center; justify-content:center; gap:10px; margin:0; font-size:22px;
+    }
+    .nexcode-welcome-widget main .nx-start h1::before {
+        width:42px; height:42px; flex:none; margin:0;
+        background-size:22px 24px,22px 24px,auto,auto,auto;
+    }
+    body[data-nx-glass] .nx-start .nexcode-welcome-actions { margin-top:12px; gap:5px; }
+    body[data-nx-glass] .nx-start .nexcode-welcome-actions button { padding-block:5px; min-height:31px; }
+    .nexcode-welcome-widget .nx-recent .nx-recent-list { max-height:175px; }
+    body[data-nx-glass] .nx-contours { max-height:92px; }
+    .nexcode-welcome-widget .nx-launch { grid-template-columns:repeat(3,minmax(0,1fr)); }
+    .nexcode-welcome-widget .nx-launch-item { gap:4px; padding:5px; }
 }

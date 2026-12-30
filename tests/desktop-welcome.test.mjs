@@ -327,6 +327,17 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
     await catalog.getByLabel('Filter extensions').fill('');
     assert.ok(await catalog.locator('.nx-discovery-result:visible').count() > 0);
     await page.screenshot({ path: 'release-evidence/desktop/extension-discovery.png' });
+    const source = catalog.getByLabel('Extension source');
+    await source.selectOption('local');
+    assert.equal(await catalog.getByLabel('Extension category').isVisible(), false);
+    assert.equal(await catalog.getByRole('button', {name:/Search registry/}).count(), 0);
+    await page.screenshot({path:'release-evidence/desktop/extensions-local.png'});
+    await catalog.getByLabel('Filter extensions').fill('no-such-nx-package-998');
+    await catalog.getByText(/No matching extensions/).waitFor({timeout:5000});
+    await catalog.getByRole('button', {name:'Clear filters'}).click();
+    assert.equal(await catalog.getByLabel('Filter extensions').inputValue(), '');
+    await source.selectOption('topics');
+    assert.equal(await catalog.getByLabel('Extension category').inputValue(), '');
     await catalog.getByRole('button', { name: 'Close', exact: true }).click();
     await page.getByRole('button', { name: 'Customize workspace toolbar' }).click();
     const toolbar = page.getByRole('dialog', { name: 'Workspace toolbar' });
@@ -1699,6 +1710,15 @@ test('shows Git branch and commits changes through the workbench', { timeout: 90
     await Promise.all(Array.from({ length: 104 }, (_, i) =>
         writeFile(path.join(workspaceDir, 'page-' + i + '.txt'), 'new file')));
     await page.getByText('1–100 of 105 paths', { exact: true }).waitFor({ timeout: 30000 });
+    const pathSearch = page.getByLabel('Filter changed paths', {exact:true});
+    await pathSearch.fill('UNTOUCHED');
+    await page.getByText('1 of 105 paths match', {exact:true}).waitFor({timeout:8000});
+    await pathSearch.press('Enter');
+    await page.getByText('Reviewed unstaged diff for untouched.txt.', {exact:true}).waitFor({timeout:12000});
+    await page.screenshot({path:'release-evidence/desktop/git-filter.png'});
+    await pathSearch.fill('nonexistent-file-1234567');
+    await page.getByText('0 of 105 paths match', {exact:true}).waitFor({timeout:5000});
+    await pathSearch.fill('');
     await page.getByRole('button', { name: 'Next paths', exact: true }).click();
     await page.getByText('101–105 of 105 paths', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Review untracked diff for untouched.txt' }).waitFor();

@@ -12,6 +12,7 @@ export interface GitResult {
     status: GitStatusEntry[];
     conflicts: GitStatusEntry[];
     diff: string;
+    stagedDiff: string;
     log: string[];
 }
 

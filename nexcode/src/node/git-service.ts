@@ -59,8 +59,10 @@ export class GitServiceImpl implements GitService {
             entry.status.includes('U') || entry.status === 'AA' || entry.status === 'DD'
         );
         const unstaged = status.some(entry => entry.status !== '??' && entry.status[1] !== ' ');
-        const [diff, logOutput] = await Promise.all([
+        const staged = status.some(entry => 'AMDRCT'.includes(entry.status[0]) && !conflicts.includes(entry));
+        const [diff, stagedDiff, logOutput] = await Promise.all([
             unstaged ? this.git(root, ['diff', '--no-ext-diff', '--stat']) : '',
+            staged ? this.git(root, ['diff', '--cached', '--no-ext-diff', '--no-textconv', '--stat']) : '',
             hasHead ? this.git(root, ['log', '-n', '10', '--pretty=%h %s']) : ''
         ]);
         return {
@@ -68,7 +70,7 @@ export class GitServiceImpl implements GitService {
             branches: lines.map(line => line.slice(1)),
             status,
             conflicts,
-            diff,
+            diff, stagedDiff,
             log: logOutput.split(/\r?\n/).filter(Boolean)
         };
     }
@@ -241,7 +243,20 @@ export class GitServiceImpl implements GitService {
     }
 
     private async git(cwd: string, args: string[], preserveWhitespace = false): Promise<string> {
-        const output = await execFileAsync('git', ['--literal-pathspecs', ...args], { cwd, windowsHide: true, maxBuffer: 10 * 1024 * 1024 });
-        return preserveWhitespace ? output.stdout : output.stdout.trim();
+        const readOnly = ['--no-optional-locks', 'for-each-ref', 'diff', 'log', 'rev-parse', 'ls-files'].includes(args[0])
+            || (args[0] === 'branch' && args[1] === '--show-current');
+        try {
+            const output = await execFileAsync('git', ['--literal-pathspecs', ...args], {
+                cwd, windowsHide: true, maxBuffer: 10 * 1024 * 1024, timeout: readOnly ? 30000 : 0
+            });
+            return preserveWhitespace ? output.stdout : output.stdout.trim();
+        } catch (error) {
+            if (readOnly && error instanceof Error && 'code' in error) {
+                if (error.code === 'ENOENT') throw new Error('Git or the project folder was not found. Check Git on PATH and reopen the folder.');
+                if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') throw new Error('Git output exceeded 10 MiB. Narrow the changes and refresh.');
+                if ('killed' in error && error.killed) throw new Error('Git took over 30 seconds. Check the project drive and refresh.');
+            }
+            throw error;
+        }
     }
 }

@@ -271,3 +271,25 @@ test('Git inspection recovers from a failed burst without retaining the workspac
     await execFileAsync('git', ['init', '-q', '-b', 'main'], {cwd: root});
     assert.equal((await service.inspect(root)).branch, 'main');
 });
+
+test('Git separates staged and working summaries before and after the initial commit', async t => {
+    const cwd = await mkdtemp(path.join(os.tmpdir(), 'nx-split-'));
+    t.after(() => rm(cwd, { recursive: true, force: true }));
+    const git = (...args) => execFileAsync('git', args, {cwd});
+    await git('init','-q');
+    const service = new GitServiceImpl();
+    await writeFile(path.join(cwd,'first.txt'), 'one\n');
+    await git('add','first.txt');
+    const initial = await service.inspect(cwd);
+    assert.match(initial.stagedDiff, /first\.txt/);
+    assert.equal(initial.diff, '');
+    await git('-c','user.name=Test','-c','user.email=test@example.invalid','commit','-qm','first');
+    await writeFile(path.join(cwd,'first.txt'), 'two\n');
+    await writeFile(path.join(cwd,'second.txt'), 'three\n');
+    await git('add','second.txt');
+    const mixed = await service.inspect(cwd);
+    assert.match(mixed.stagedDiff, /second\.txt/);
+    assert.doesNotMatch(mixed.stagedDiff, /first\.txt/);
+    assert.match(mixed.diff, /first\.txt/);
+    assert.doesNotMatch(mixed.diff, /second\.txt/);
+});

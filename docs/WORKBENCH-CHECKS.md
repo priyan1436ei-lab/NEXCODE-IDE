@@ -19,3 +19,11 @@ The Windows desktop screenshots for run 102 were the visual baseline. The follow
 - [Theia extension model](https://theia-ide.org/docs/extensions/) distinguishes built-in contributions from runtime extensions. Run real extension update and uninstall checks separately from tool navigation.
 
 Passing a navigation test does not verify a remote service. AI providers, production deployment and external databases need independent integration tests with suitable test accounts.
+
+## Follow-up after Windows build 106
+
+- The Tools screenshot showed settings text through the overlay. Dim and blur the background in glass mode. Keep quiet and solid modes inexpensive. Search by task as well as name, including “local preview” and “fonts”. Test arrow keys, Enter, Tab and Escape. See [JetBrains search](https://www.jetbrains.com/help/idea/searching-everywhere.html) and [modal keyboard behavior](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/).
+- Pinned shortcuts now bring an existing view to the front. Click Git twice and verify keyboard focus remains in Git. Use the sidebar control to collapse it.
+- The restored Design tab showed a white rectangle with no application running. Start with instructions, hide the inactive frame, and only enable Stop and viewport sizes after accepting the URL. Verify a real button inside the frame and its bridge response, then stop it. A frame load event cannot prove that an app responded. See [MDN iframe events](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe#error_and_load_event_behavior).
+- Pulse reports elapsed RPC time and the delay before a single backend setImmediate callback. These are instantaneous readings, not a sustained performance benchmark.
+- Further release checks include extension compatibility across upgrades, multi-monitor scaling, Windows Narrator and code signing.

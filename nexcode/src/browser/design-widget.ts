@@ -74,7 +74,18 @@ export class DesignWidget extends StudioWidget {
         const stop = document.createElement('button');
         stop.className = 'theia-button';
         stop.textContent = 'Stop preview';
+        const empty = document.createElement('div');
+        empty.className = 'nx-preview-empty';
+        empty.textContent = 'Start your local app, enter its localhost URL above, then choose Load Preview.';
+        const active = (enabled: boolean) => {
+            empty.hidden = enabled;
+            frame.hidden = !enabled;
+            stop.disabled = size.disabled = !enabled;
+            selection.hidden = !enabled;
+        };
+        active(false);
         const clear = () => {
+            active(false);
             this.generation++;
             frame.removeAttribute('src');
             selected.textContent = '';
@@ -84,11 +95,12 @@ export class DesignWidget extends StudioWidget {
         this.toDispose.push(this.permissions.onDidChange(() => { if (this.permissions.get('network') === 'deny') clear(); }));
         const viewport = document.createElement('div');
         viewport.style.overflow = 'auto';
-        viewport.append(frame);
+        viewport.append(empty, frame);
         content.append(heading, form, size, stop, status, note, viewport, selection);
         this.addEventListener(frame, 'load', () => {
             if (frame.hasAttribute('src')) {
-                status.textContent = 'Preview loaded: ' + frame.src;
+                status.textContent = 'Preview requested: ' + new URL(frame.src).origin +
+                    ' · Blank page? Check your server port and whether the app allows embedding.';
             }
         });
         this.node.append(content);
@@ -96,11 +108,12 @@ export class DesignWidget extends StudioWidget {
         this.addEventListener(form, 'submit', event => {
             event.preventDefault();
             selected.textContent = 'Waiting for a component selection from the preview bridge.';
-            void this.loadPreview(url.value, frame, status);
+            active(false);
+            void this.loadPreview(url.value, frame, status, active);
         });
     }
 
-    private async loadPreview(previewUrl: string, frame: HTMLIFrameElement, status: HTMLElement): Promise<void> {
+    private async loadPreview(previewUrl: string, frame: HTMLIFrameElement, status: HTMLElement, active: (enabled: boolean) => void): Promise<void> {
         const generation = ++this.generation;
         frame.removeAttribute('src');
         status.textContent = 'Loading preview...';
@@ -117,8 +130,9 @@ export class DesignWidget extends StudioWidget {
             const mode = await this.securityService.managedNetworkMode();
             if (this.isDisposed || generation !== this.generation) return;
             enforceNetworkMode(mode, parsed.toString());
+            active(true);
             frame.src = parsed.toString();
-            status.textContent = `Preview requested: ${parsed.toString()}`;
+            status.textContent = `Preview requested: ${parsed.origin}`;
         } catch (error) {
             if (this.isDisposed || generation !== this.generation) return;
             frame.removeAttribute('src');

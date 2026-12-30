@@ -42,3 +42,24 @@
     border-radius: 4px;
     background: white;
 }
+
+.nexcode-design-content {
+    align-content:start;
+    grid-template-columns:minmax(0,1fr);
+    font:var(--nx-panel-size,14px)/1.45 var(--theia-ui-font-family,sans-serif);
+    overflow-wrap:anywhere;
+    container-type:inline-size;
+}
+.nexcode-design-content :is(input,select,button) { font:inherit; min-height:34px; min-width:0; }
+.nexcode-design-frame { box-sizing:border-box; }
+.nexcode-design-content [hidden] { display:none; }
+.nx-preview-empty {
+    padding:clamp(20px,7cqw,68px) 12%;
+    border-radius:var(--nx-corner,12px);
+    border:1px dashed var(--theia-focusBorder);
+    background:color-mix(in srgb,var(--theia-focusBorder) 8%,transparent);
+    text-align:center;
+}
+@container (max-width:420px) {
+    .nexcode-design-form { grid-template-columns:minmax(0,1fr); }
+}

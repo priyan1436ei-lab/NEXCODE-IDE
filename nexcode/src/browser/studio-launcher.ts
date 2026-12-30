@@ -8,6 +8,16 @@ const groups = [
     ['Workspace', ['security', 'permissions', 'settings']]
 ] as const;
 
+const actions: Record<string, string> = {
+    git: 'Branches, commits and diffs', language: 'Diagnostics and code analysis',
+    requirements: 'Run tests and review results', parallel: 'Compare project variants',
+    api: 'Send HTTP requests', database: 'Explore data and SQL',
+    deployment: 'Review deployment plans', architecture: 'Map module dependencies',
+    design: 'Preview a local web app', agent: 'Plan and review changes',
+    model: 'Configure AI providers', security: 'Review audit activity',
+    permissions: 'Manage workspace access', settings: 'Themes, fonts and glass'
+};
+
 export function showStudios(commands: CommandRegistry, messages: MessageService): void {
     if (document.querySelector('dialog.nx-studios')) return;
     const dialog = document.createElement('dialog');
@@ -39,12 +49,19 @@ export function showStudios(commands: CommandRegistry, messages: MessageService)
             for (const id of ids) {
                 const tool = toolbarTools.find(t => t[0] === id);
                 const label = tool?.[1] ?? 'Appearance';
-                if (!(title + ' ' + label + ' ' + id).toLowerCase().includes(query)) continue;
+                const terms = [title, label, id, actions[id]].join(' ').toLowerCase();
+                if (!query.split(/\s+/).every(word => terms.includes(word))) continue;
                 const item = document.createElement('button');
                 const icon = document.createElement('span');
                 icon.className = 'codicon codicon-' + (tool?.[2] ?? 'settings-gear');
                 icon.setAttribute('aria-hidden', 'true');
-                item.append(icon, label);
+                item.setAttribute('aria-label', label);
+                const copy = document.createElement('span');
+                copy.textContent = label;
+                const hint = document.createElement('small');
+                hint.textContent = actions[id];
+                copy.append(hint);
+                item.append(icon, copy);
                 item.onclick = () => {
                     dialog.close();
                     void commands.executeCommand('nexcode.open.' + id).catch(() =>
@@ -54,7 +71,8 @@ export function showStudios(commands: CommandRegistry, messages: MessageService)
             }
             if (section.childElementCount > 1) list.append(section);
         }
-        status.textContent = list.childElementCount ? '' : 'No matching tools. Clear the filter to see all tools.';
+        const count = list.querySelectorAll('button').length;
+        status.textContent = count ? (query ? count + (count === 1 ? ' result' : ' results') : '') : 'No matching tools. Clear the filter to see all tools.';
     };
     search.oninput = filter;
     search.onkeydown = event => {
@@ -62,6 +80,14 @@ export function showStudios(commands: CommandRegistry, messages: MessageService)
         const first = list.querySelector('button');
         if (event.key === 'Enter') { event.preventDefault(); first?.click(); }
         if (event.key === 'ArrowDown') { event.preventDefault(); first?.focus(); }
+    };
+    list.onkeydown = event => {
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+        const buttons = Array.from(list.querySelectorAll('button'));
+        const index = buttons.findIndex(button => button === document.activeElement);
+        if (index < 0) return;
+        event.preventDefault();
+        (buttons[index + (event.key === 'ArrowDown' ? 1 : -1)] ?? search).focus();
     };
     filter();
     dialog.onclose = () => dialog.remove();

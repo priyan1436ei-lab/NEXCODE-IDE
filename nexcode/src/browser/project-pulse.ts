@@ -62,6 +62,8 @@ export class ProjectPulse implements CommandContribution {
         const cpu = card('CPU · one core');
         const health = el('p', 'Connecting to backend…');
         health.className = 'nx-health';
+        const latency = el('p', 'Measuring backend response…');
+        latency.className = 'nx-response';
         const tasks = el('p', '');
         tasks.className = 'nx-running';
         const history = el('details', '');
@@ -105,8 +107,10 @@ export class ProjectPulse implements CommandContribution {
             update();
             if (sampling) return;
             sampling = true;
+            const started = performance.now();
             const slow = window.setTimeout(() => {
                 if (current()) {
+                    latency.textContent = 'Response over 6 seconds';
                     health.textContent = 'Waiting for backend. Previous readings may be stale.';
                     memory.textContent = cpu.textContent = '—';
                 }
@@ -115,6 +119,7 @@ export class ProjectPulse implements CommandContribution {
                 this.metrics ??= this.connection.createProxy<WorkbenchMetrics>(metricsPath);
                 const now = await this.metrics.sample();
                 if (!current()) return;
+                latency.textContent = 'Round trip ' + Math.round(performance.now() - started) + ' ms · Backend queue ' + now.queueMs + ' ms';
                 memory.textContent = now.rssMiB + ' MiB';
                 cpu.textContent = last && now.atMs > last.atMs && now.cpuMicros >= last.cpuMicros
                     ? ((now.cpuMicros - last.cpuMicros) / (now.atMs - last.atMs) / 10).toFixed(1) + '%' : 'Sampling…';
@@ -122,6 +127,7 @@ export class ProjectPulse implements CommandContribution {
                     Math.floor(now.uptimeSeconds / 60) + 'm ' + now.uptimeSeconds % 60 + 's';
                 last = now;
             } catch {
+                latency.textContent = 'Response unavailable';
                 last = undefined;
                 memory.textContent = cpu.textContent = 'Unavailable';
                 health.textContent = 'Backend unavailable. Retrying automatically…';

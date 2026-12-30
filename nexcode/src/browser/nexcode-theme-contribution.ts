@@ -69,8 +69,8 @@ export class NexcodeThemeContribution implements FrontendApplicationContribution
         group.className = 'nx-pinned-tools';
         bar.node.append(group);
         const buttons = new Map(toolbarTools.map(([id, label, icon]) => {
-            const button = add(icon, 'Toggle ' + label + ' studio', () =>
-                this.commands.executeCommand('nexcode:' + id + ':toggle'));
+            const button = add(icon, 'Open ' + label + ' studio', () =>
+                this.commands.executeCommand('nexcode.open.' + id));
             group.append(button);
             return [id, button] as const;
         }));
@@ -78,7 +78,7 @@ export class NexcodeThemeContribution implements FrontendApplicationContribution
         add('play', 'Run or compile current file', () => this.commands.executeCommand('nexcode.tools.RunorCompileCurrentFile'));
         add('extensions', 'Browse extension catalog', () => this.commands.executeCommand('nexcode.discoverExtensions'));
         const customize = add('settings', 'Customize workspace toolbar');
-        add('settings-gear', 'Toggle appearance settings', () => this.commands.executeCommand('nexcode:settings:toggle'));
+        add('settings-gear', 'Open appearance settings', () => this.commands.executeCommand('nexcode.open.settings'));
         configureToolbar(bar.node, customize, buttons, () => app.shell.fit());
         BoxLayout.setStretch(bar, 0);
         layout.insertWidget(1, bar);

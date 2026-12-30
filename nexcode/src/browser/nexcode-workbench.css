@@ -789,3 +789,16 @@ dialog.nx-studios {
 .nx-studios :is(button,input):focus-visible { outline:2px solid var(--theia-focusBorder); outline-offset:1px; }
 .nx-studios p:empty { display:none; }
 .nx-pulse .nx-health { font-size:.93em; color:var(--theia-descriptionForeground); }
+
+/* Separate foreground text from the workbench even during the opening transition. */
+body[data-nx-glass] dialog.nx-studios::backdrop { background:#040c1b88; }
+body[data-nx-glass]:not([data-nx-material="solid"],[data-nx-depth="quiet"]) dialog.nx-studios::backdrop {
+    backdrop-filter:blur(12px) saturate(120%);
+}
+dialog.nx-studios { width:min(730px,95vw); padding:18px; }
+.nx-studios section button { line-height:1.25; padding:6px 10px; font-weight:600; }
+.nx-studios small { display:block; font-size:max(12px,.89em); color:var(--theia-descriptionForeground); font-weight:400; }
+.nx-studios button:focus-visible small,.nx-studios button:hover small { color:inherit; }
+.nx-studios input { margin-block:12px; }
+.nx-studios h3 { color:var(--theia-textLink-foreground); }
+.nx-response { font-variant-numeric:tabular-nums; }

@@ -33,11 +33,14 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     rebind(SearchInWorkspaceServer).to(NexcodeSearchServer).inTransientScope();
     bind(ConnectionHandler).toDynamicValue(() => new RpcConnectionHandler<WorkbenchMetrics>(metricsPath, () => ({
         async sample() {
+            const start = performance.now();
+            await new Promise<void>(resolve => setImmediate(resolve));
+            const queueMs = Math.round(performance.now() - start);
             const cpu = process.cpuUsage();
             const memory = process.memoryUsage();
             return {
                 rssMiB: Math.round(memory.rss / 1048576), heapMiB: Math.round(memory.heapUsed / 1048576),
-                uptimeSeconds: Math.floor(process.uptime()), cpuMicros: cpu.user + cpu.system, atMs: performance.now()
+                uptimeSeconds: Math.floor(process.uptime()), cpuMicros: cpu.user + cpu.system, atMs: performance.now(), queueMs
             };
         }
     }))).inSingletonScope();

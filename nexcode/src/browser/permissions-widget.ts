@@ -1,9 +1,9 @@
+import { StudioWidget } from './studio-widget';
 import { inject, injectable } from '@theia/core/shared/inversify';
-import { BaseWidget } from '@theia/core/lib/browser';
 import { PermissionKind, PermissionMode, PermissionService } from './permission-service';
 
 @injectable()
-export class PermissionsWidget extends BaseWidget {
+export class PermissionsWidget extends StudioWidget {
     static readonly ID = 'nexcode.permissions';
 
     constructor(@inject(PermissionService) private readonly permissions: PermissionService) {

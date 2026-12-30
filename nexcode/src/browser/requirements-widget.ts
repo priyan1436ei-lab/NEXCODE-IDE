@@ -1,7 +1,8 @@
+import { StudioWidget } from './studio-widget';
 import { WorkspaceSession } from './workspace-session';
 import { WorkspaceTrustService } from '@theia/workspace/lib/browser/workspace-trust-service';
 import { inject, injectable } from '@theia/core/shared/inversify';
-import { BaseWidget, open, OpenerService } from '@theia/core/lib/browser';
+import { open, OpenerService } from '@theia/core/lib/browser';
 import { MessageService } from '@theia/core/lib/common/message-service';
 import { FileService } from '@theia/filesystem/lib/browser/file-service';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
@@ -55,7 +56,7 @@ async function sha256(content: string): Promise<string> {
 }
 
 @injectable()
-export class RequirementsWidget extends BaseWidget {
+export class RequirementsWidget extends StudioWidget {
     static readonly ID = 'nexcode.requirements';
     private readonly content = document.createElement('div');
     private refreshRequest = 0;
@@ -537,7 +538,7 @@ export class RequirementsWidget extends BaseWidget {
         search.type = 'search';
         search.className = 'theia-input';
         search.dataset.projectRoot = key;
-        search.placeholder = 'Filter tests or requirement IDs';
+        search.placeholder = 'Filter tests or IDs';
         search.setAttribute('aria-label', 'Filter declared tests');
         search.value = filter.query;
         const select = document.createElement('select');

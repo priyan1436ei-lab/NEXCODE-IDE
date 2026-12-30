@@ -9,7 +9,7 @@ export class ArchitectureViewContribution extends AbstractViewContribution<Archi
         super({
             widgetId: ArchitectureWidget.ID,
             widgetName: 'Architecture',
-            defaultWidgetOptions: { area: 'left', rank: 130 },
+            defaultWidgetOptions: { area: 'main', rank: 130 },
             toggleCommandId: 'nexcode:architecture:toggle'
         });
     }

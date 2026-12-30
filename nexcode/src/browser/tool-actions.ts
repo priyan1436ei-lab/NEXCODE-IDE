@@ -51,7 +51,10 @@ export class ToolActions implements CommandContribution {
         const launch = async (plan: Plan, location?: import('@theia/core/lib/common/uri').default) => {
             const epoch = this.session.epoch;
             const folder = location ?? await root();
-            if (!folder || !await this.trust.getWorkspaceTrust()) return;
+            if (!folder) return;
+            if (!await this.trust.getWorkspaceTrust()) {
+                throw new Error('Run is unavailable in Restricted Mode. Review Workspace Trust before running project code.');
+            }
             const gates: PermissionKind[] = ['shell','workspace-read',...plan.gates];
             const valid = () => epoch === this.session.epoch && this.trust.currentWorkspaceTrust === true &&
                 this.workspace.tryGetRoots().some(f => !f.isSymbolicLink && f.resource.scheme === 'file' && f.resource.isEqual(folder)) &&
@@ -181,10 +184,12 @@ export class ToolActions implements CommandContribution {
         register('debugConfig', 'Create Python Launch Configuration', async () => {
             const epoch = this.session.epoch;
             const location = await root();
-            if (!location || !await this.trust.getWorkspaceTrust()) return;
+            if (!location) return;
+            if (!await this.trust.getWorkspaceTrust()) throw new Error('Debug setup is unavailable in Restricted Mode.');
             const valid = () => epoch === this.session.epoch && this.trust.currentWorkspaceTrust === true
                 && this.permissions.get('workspace-edit') !== 'deny' && this.permissions.get('workspace-read') !== 'deny';
-            if (!valid() || !window.confirm('Create .theia/launch.json for Python debugpy in ' + location.path.fsPath() + '?')) return;
+            if (!valid()) throw new Error('Workspace changed or read/edit access is blocked. Review Permissions.');
+            if (!window.confirm('Create .theia/launch.json for Python debugpy in ' + location.path.fsPath() + '?')) return;
             const dir = location.resolve('.theia');
             if (!await this.fs.exists(dir) && valid()) await this.fs.createFolder(dir);
             if ((await this.fs.resolve(dir)).isSymbolicLink || !valid()) throw new Error('Configuration directory not available.');

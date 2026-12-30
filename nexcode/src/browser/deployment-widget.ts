@@ -1,13 +1,13 @@
+import { StudioWidget } from './studio-widget';
 import { WorkspaceTrustService } from '@theia/workspace/lib/browser/workspace-trust-service';
 import { inject, injectable } from '@theia/core/shared/inversify';
-import { BaseWidget } from '@theia/core/lib/browser';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
 import { TerminalService } from '@theia/terminal/lib/browser/base/terminal-service';
 import { PermissionService } from './permission-service';
 import { DeploymentAction, getDeploymentCommand } from './deployment-policy';
 
 @injectable()
-export class DeploymentWidget extends BaseWidget {
+export class DeploymentWidget extends StudioWidget {
     static readonly ID = 'nexcode.deployment';
 
     constructor(

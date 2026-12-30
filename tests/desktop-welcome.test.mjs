@@ -116,6 +116,15 @@ async function waitForPath(filePath, expectedExists = true) {
     assert.equal(exists, expectedExists, `Expected ${filePath} to ${expectedExists ? 'exist' : 'be absent'}`);
 }
 
+// Theia selects the query on activation. Paste atomically after focus,
+// then send a non-editing keyup to start its debounced search.
+async function enterWorkspaceQuery(input, query) {
+    await input.click();
+    await input.fill(query);
+    await input.press('End');
+    assert.equal(await input.inputValue(), query);
+}
+
 test('benchmark desktop startup and a 5000-file workspace', { timeout: 240_000 }, async t => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'nexcode-perf-'));
     t.after(() => cleanupDirectory(root));
@@ -166,9 +175,8 @@ test('benchmark desktop startup and a 5000-file workspace', { timeout: 240_000 }
         await sample('editor');
         await page.keyboard.press('Control+Shift+F');
         const input = page.locator('#search-input-field');
-        await input.fill('');
         const searching = performance.now();
-        await input.pressSequentially(marker);
+        await enterWorkspaceQuery(input, marker);
         await page.locator('.result-head .file-name').filter({ hasText: /^unit-49-98\.ts$/ }).first().waitFor({ timeout: 30000 });
         report.typeToSearchResultMs = Math.round(performance.now() - searching);
         await sample('search');
@@ -330,6 +338,13 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
     await toolbar.getByRole('button', { name: 'Reset toolbar' }).click();
     await toolbar.getByRole('button', { name: 'Done', exact: true }).click();
     await page.getByRole('button', { name: 'Toggle Git studio' }).waitFor();
+    await page.getByRole('button', {name:'Workspace tools', exact:true}).click();
+    const launcher = page.locator('dialog.nx-studios');
+    assert.equal(await launcher.locator('section button').count(), 14);
+    await page.screenshot({path:'release-evidence/desktop/workspace-tools.png'});
+    await launcher.getByLabel('Find a tool').fill('appearance');
+    await launcher.getByRole('button', {name:'Appearance'}).click();
+    await launcher.waitFor({state:'detached'});
     await page.getByLabel('Filter editor controls').fill('cursorBlinking');
     await page.getByLabel('Cursor blinking', { exact: true }).selectOption('solid');
     await page.getByText('Cursor blinking saved.', { exact: true }).waitFor();
@@ -1330,8 +1345,9 @@ test('shows requirement status from matching workspace evidence', { timeout: 90_
     await page.getByRole('button', { name: 'Open src/attendance-register.js', exact: true }).getByText('src/attendance-register.js', { exact: true }).waitFor({ timeout: 30_000 });
     await page.locator('.nexcode-architecture-edge-import').first().waitFor({ timeout: 30_000 });
 
-    await page.getByText('View', { exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Requirements', exact: true }).click();
+    await page.screenshot({path:'release-evidence/desktop/architecture-map.png'});
+    await page.getByRole('button', {name:'Workspace tools', exact:true}).click();
+    await page.locator('dialog.nx-studios').getByRole('button', {name:'Requirements', exact:true}).click();
     await writeFile(path.join(workspaceDir, 'src/attendance-register.js'),
         `${await readFile(path.join(workspaceDir, 'src/attendance-register.js'), 'utf8')}\n// evidence invalidated\n`);
     await page.getByText('0 verified / 2 requirements').waitFor({ timeout: 30_000 });
@@ -1621,6 +1637,7 @@ test('shows Git branch and commits changes through the workbench', { timeout: 90
 
     await page.getByRole('button', {name:'Project Pulse', exact:true}).click();
     const pulse = page.getByRole('dialog',{name:'Project Pulse'});
+    await pulse.getByText(/Backend online/).waitFor({timeout:15000});
     await pulse.getByText(/MiB$/).first().waitFor({timeout:15000});
     await pulse.getByText('Check Git',{exact:true}).click();
     const summary = pulse.getByLabel('Repository summary');
@@ -1835,12 +1852,7 @@ test('finds matching text in workspace files', { timeout: 90_000 }, async t => {
     await page.keyboard.press('Control+Shift+F');
     const searchInput = page.locator('#search-input-field');
     await searchInput.waitFor({ timeout: 30_000 });
-    // Theia's search-on-type updates its query on a debounced keyup;
-    // Enter immediately after typing can submit the previous query.
-    await searchInput.click();
-    await searchInput.fill('');
-    await searchInput.pressSequentially('UNIQUE_NEXCODE_SEARCH_MARKER');
-    assert.equal(await searchInput.inputValue(), 'UNIQUE_NEXCODE_SEARCH_MARKER');
+    await enterWorkspaceQuery(searchInput, 'UNIQUE_NEXCODE_SEARCH_MARKER');
     const fileResult = page.locator('.result-head .file-name').filter({ hasText: /^search-sample\.txt$/ });
     try {
         await fileResult.waitFor({ timeout: 30_000 });
@@ -1981,11 +1993,19 @@ test('project Command Prompt starts in the trusted project directory', { timeout
     await cmd.pressSequentially('echo PROJECT_OK>profile-check.txt');
     await cmd.press('Enter');
     const proof = path.join(workspaceDir, 'profile-check.txt');
-    await waitForPath(proof);
-    assert.equal((await readFile(proof, 'utf8')).trim(), 'PROJECT_OK');
-    await cmd.pressSequentially('exit');
-    await cmd.press('Enter');
-
+    try {
+        await waitForPath(proof);
+        // cmd.exe creates the redirected file before echo writes its contents.
+        let output = '';
+        for (let attempt = 0; attempt < 60 && !output; attempt++) {
+            if (attempt) await page.waitForTimeout(50);
+            output = (await readFile(proof, 'utf8')).trim();
+        }
+        assert.equal(output, 'PROJECT_OK');
+    } finally {
+        await cmd.pressSequentially('exit');
+        await cmd.press('Enter');
+    }
 });
 
 test('cancels a pending Ollama plan request', { timeout: 90_000 }, async t => {
@@ -2151,8 +2171,13 @@ test('developer journey: undo, redo, save, search and review in one Git workspac
         await win.evaluate(w => w.setSize(1024,768));
         await page.keyboard.press('Control+Shift+F');
         const search = page.locator('#search-input-field');
-        await search.fill('');
-        await search.pressSequentially(marker);
+        await enterWorkspaceQuery(search, marker);
+        const resultFile = page.locator('.result-head .file-name').filter({ hasText: /^review notes\.txt$/ });
+        await resultFile.waitFor({ timeout: 30000 });
+        const fileRow = resultFile.locator('xpath=ancestor::*[@role="treeitem"][1]');
+        if (await fileRow.count() && await fileRow.getAttribute('aria-expanded') === 'false') {
+            await fileRow.locator('.theia-ExpansionToggle').click();
+        }
         const hit = page.locator('.resultLine[title="NEXCODE_REVIEW_274"]');
         await hit.waitFor({timeout:20000});
         await capture('search');
@@ -2202,6 +2227,7 @@ test('developer journey: undo, redo, save, search and review in one Git workspac
                 assert.ok(!c.clipped, 'Clipped content on ' + c.name);
             }
         };
+        await panel.getByRole('button',{name:'Review unstaged diff for review notes.txt',exact:true}).waitFor({state:'visible'});
         await pointer(panel.locator('summary'), 'hover-branches');
         await panel.getByLabel('New Git branch').waitFor();
         await measure(panel, '1024 branches');
@@ -2364,4 +2390,34 @@ test('recover a selected encrypted draft after abrupt desktop exit and missing p
     await second.app.evaluate(({app}) => { setTimeout(() => app.exit(0), 200); });
     await closed;
     t.after(async () => { await cleanupDirectory(dir); await cleanupDirectory(config); });
+});
+
+test('workspace tools reveal and focus views after restoring a project layout', { timeout: 180000 }, async t => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'nx-studios-'));
+    t.after(() => cleanupDirectory(dir));
+    const { page } = await openWorkbench(t, dir);
+    await page.getByRole('button', { name: 'Open Folder', exact: true }).click();
+    await page.getByRole('button', { name: 'Yes, I trust the authors' }).click();
+    const launch = async (name, id) => {
+        await page.getByRole('button', { name: 'Workspace tools', exact: true }).click();
+        await page.locator('dialog.nx-studios').getByRole('button', { name, exact: true }).click();
+        const view = page.locator('[id="nexcode.' + id + '"]');
+        await view.waitFor({ state: 'visible', timeout: 12000 });
+        await page.waitForFunction(key => document.getElementById('nexcode.' + key)?.contains(document.activeElement),
+            id, {timeout: 8000});
+    };
+    const scoped = [['Parallel Reality', 'parallel'], ['API', 'api'], ['Database', 'database'],
+        ['Deployment', 'deployment'], ['Design', 'design']];
+    for (const [name, id] of scoped) await launch(name, id);
+    await launch('Appearance', 'settings');
+    await page.reload({ timeout: 45000 });
+    const trust = page.getByRole('button', { name: 'Yes, I trust the authors' });
+    const tools = page.getByRole('button', { name: 'Workspace tools', exact: true });
+    await tools.or(trust).first().waitFor({ timeout: 45000 });
+    if (await trust.isVisible()) await trust.click();
+    for (const [name, id] of scoped) await launch(name, id);
+    await launch('Permissions', 'permissions');
+    await launch('Permissions', 'permissions');
+    await mkdir('release-evidence/desktop', {recursive:true});
+    await page.screenshot({path:'release-evidence/desktop/tools-after-reload.png'});
 });

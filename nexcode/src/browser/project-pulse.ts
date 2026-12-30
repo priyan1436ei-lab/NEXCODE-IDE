@@ -1,5 +1,5 @@
 import { inject, injectable } from '@theia/core/shared/inversify';
-import { CommandContribution, CommandRegistry } from '@theia/core/lib/common';
+import { CommandContribution, CommandRegistry, MessageService } from '@theia/core/lib/common';
 import { RemoteConnectionProvider, ServiceConnectionProvider } from '@theia/core/lib/browser/messaging/service-connection-provider';
 import { EditorManager } from '@theia/editor/lib/browser/editor-manager';
 import { TerminalService } from '@theia/terminal/lib/browser/base/terminal-service';
@@ -15,6 +15,7 @@ export class ProjectPulse implements CommandContribution {
     private metrics?: WorkbenchMetrics;
 
     constructor(@inject(RemoteConnectionProvider) private connection: ServiceConnectionProvider,
+        @inject(MessageService) private messages: MessageService,
         @inject(GitService) private git: GitService,
         @inject(WorkspaceSession) private session: WorkspaceSession,
         @inject(WorkspaceService) private workspace: WorkspaceService,
@@ -59,6 +60,8 @@ export class ProjectPulse implements CommandContribution {
         const operations = card('Tracked tasks');
         const memory = card('Backend RAM · RSS');
         const cpu = card('CPU · one core');
+        const health = el('p', 'Connecting to backend…');
+        health.className = 'nx-health';
         const tasks = el('p', '');
         tasks.className = 'nx-running';
         const history = el('details', '');
@@ -102,6 +105,12 @@ export class ProjectPulse implements CommandContribution {
             update();
             if (sampling) return;
             sampling = true;
+            const slow = window.setTimeout(() => {
+                if (current()) {
+                    health.textContent = 'Waiting for backend. Previous readings may be stale.';
+                    memory.textContent = cpu.textContent = '—';
+                }
+            }, 6000);
             try {
                 this.metrics ??= this.connection.createProxy<WorkbenchMetrics>(metricsPath);
                 const now = await this.metrics.sample();
@@ -109,15 +118,23 @@ export class ProjectPulse implements CommandContribution {
                 memory.textContent = now.rssMiB + ' MiB';
                 cpu.textContent = last && now.atMs > last.atMs && now.cpuMicros >= last.cpuMicros
                     ? ((now.cpuMicros - last.cpuMicros) / (now.atMs - last.atMs) / 10).toFixed(1) + '%' : 'Sampling…';
+                health.textContent = 'Backend online · Heap ' + now.heapMiB + ' MiB · Uptime ' +
+                    Math.floor(now.uptimeSeconds / 60) + 'm ' + now.uptimeSeconds % 60 + 's';
                 last = now;
-            } catch { memory.textContent = cpu.textContent = 'Unavailable'; }
-            finally { sampling = false; }
+            } catch {
+                last = undefined;
+                memory.textContent = cpu.textContent = 'Unavailable';
+                health.textContent = 'Backend unavailable. Retrying automatically…';
+            } finally { window.clearTimeout(slow); sampling = false; }
         };
         const repo = el('p', 'Git status is checked on demand.');
+        repo.setAttribute('role', 'status');
         repo.setAttribute('aria-label', 'Repository summary');
         const actions = el('footer', '');
         const inspect = el('button', 'Check Git', actions) as HTMLButtonElement;
         inspect.disabled = root.length !== 1 || root[0].isSymbolicLink || !readable();
+        if (inspect.disabled) repo.textContent = !readable() ? 'Allow workspace read access in Permissions to check Git.'
+            : 'Open one local folder to check Git.';
         inspect.onclick = async () => {
             if (!current() || !readable() || inspect.disabled) return;
             inspect.disabled = true;
@@ -129,10 +146,10 @@ export class ProjectPulse implements CommandContribution {
             } catch { repo.textContent = 'Git status unavailable for this folder.'; }
             finally { inspect.disabled = false; }
         };
-        for (const [label, command] of [['Tests','requirements'], ['Diagnostics','language'], ['Agent','agent'], ['Security','security']]) {
+        for (const [label, command] of [['Tests','requirements'], ['Diagnostics','language'], ['Agent','agent'], ['Security','security'], ['Permissions','permissions']]) {
             el('button', label, actions).onclick = () => {
                 panel.close();
-                void commands.executeCommand('nexcode:' + command + ':toggle');
+                void commands.executeCommand('nexcode.open.' + command).catch(() => this.messages.error('Could not open ' + label + '.'));
             };
         }
         const switched = this.session.onDidSwitch(() => panel.close());

@@ -1,7 +1,8 @@
+import { StudioWidget } from './studio-widget';
 import { PermissionService } from './permission-service';
 import { WorkspaceSession } from './workspace-session';
 import { inject, injectable } from '@theia/core/shared/inversify';
-import { BaseWidget, open, OpenerService } from '@theia/core/lib/browser';
+import { open, OpenerService } from '@theia/core/lib/browser';
 import { MessageService } from '@theia/core/lib/common/message-service';
 import { FileService } from '@theia/filesystem/lib/browser/file-service';
 import { FileStat } from '@theia/filesystem/lib/common/files';
@@ -49,7 +50,7 @@ const MAX_INFERRED_MODULES = 128;
 const MAX_INFERRED_EDGES = 500;
 
 @injectable()
-export class ArchitectureWidget extends BaseWidget {
+export class ArchitectureWidget extends StudioWidget {
     static readonly ID = 'nexcode.architecture';
     private readonly content = document.createElement('div');
     private refreshRequest = 0;
@@ -376,7 +377,13 @@ export class ArchitectureWidget extends BaseWidget {
                 const paths = project.nodes.filter(n => n.filePath && n.id !== focus.value && affected.has(n.id));
                 summary.textContent = !focus.value ? '' : paths.length ? 'Affected: ' + paths.map(n => n.filePath).join(', ') : 'No dependent files in this graph.';
             };
-            this.content.append(focus, summary, svg);
+            const viewport = document.createElement('div');
+            viewport.className = 'nx-graph-viewport';
+            viewport.tabIndex = 0;
+            viewport.setAttribute('role', 'region');
+            viewport.setAttribute('aria-label', 'Scrollable architecture graph');
+            viewport.append(svg);
+            this.content.append(focus, summary, viewport);
         }
     }
 

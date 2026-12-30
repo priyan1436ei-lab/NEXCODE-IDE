@@ -1,12 +1,12 @@
+import { StudioWidget } from './studio-widget';
 import { SecurityService } from '../common/security-service';
 import { enforceNetworkMode } from '../common/managed-network';
 import { inject, injectable } from '@theia/core/shared/inversify';
-import { BaseWidget } from '@theia/core/lib/browser';
 import { PermissionService } from './permission-service';
 import { parsePreviewSelection } from './design-inspection';
 
 @injectable()
-export class DesignWidget extends BaseWidget {
+export class DesignWidget extends StudioWidget {
     static readonly ID = 'nexcode.design';
 
     private generation = 0;

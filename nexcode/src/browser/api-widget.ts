@@ -1,10 +1,10 @@
+import { StudioWidget } from './studio-widget';
 import { KeyStoreService } from '@theia/core/lib/common/key-store';
 import { enforceNetworkMode } from '../common/managed-network';
 import { SecurityService } from '../common/security-service';
 import { WorkspaceSession } from './workspace-session';
 import { validateApiRequest, readBoundedResponse } from './api-policy';
 import { inject, injectable } from '@theia/core/shared/inversify';
-import { BaseWidget } from '@theia/core/lib/browser/widgets/widget';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
 import { PermissionService } from './permission-service';
 
@@ -23,7 +23,7 @@ function isApiMethod(value: string): value is ApiMethod {
 }
 
 @injectable()
-export class ApiWidget extends BaseWidget {
+export class ApiWidget extends StudioWidget {
     static readonly ID = 'nexcode.api';
     private activeRequest?: AbortController;
     private revision = 0;

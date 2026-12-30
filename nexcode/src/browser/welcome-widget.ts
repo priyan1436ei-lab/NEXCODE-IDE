@@ -100,8 +100,8 @@ export class WelcomeWidget extends BaseWidget {
         dock.setAttribute('aria-label', 'Workbench shortcuts');
         for (const [icon, label, hint, command] of [
             ['pulse', 'Activity', 'Tasks, Git and memory', 'nexcode.pulse'],
-            ['beaker', 'Testing', 'Requirements and runs', 'nexcode:requirements:toggle'],
-            ['color-mode', 'Appearance', 'Themes and glass', 'nexcode:settings:toggle']
+            ['beaker', 'Testing', 'Requirements and runs', 'nexcode.open.requirements'],
+            ['color-mode', 'Appearance', 'Themes and glass', 'nexcode.open.settings']
         ]) {
             const button = this.createAction(label, 'nx-launch-item');
             button.title = label + ' · ' + hint;

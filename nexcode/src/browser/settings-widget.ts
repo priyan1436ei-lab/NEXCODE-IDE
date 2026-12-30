@@ -1,3 +1,4 @@
+import { StudioWidget } from './studio-widget';
 import { SecurityService } from '../common/security-service';
 import { ProfileSync, profileEndpoint } from './profile-sync';
 import { PermissionService } from './permission-service';
@@ -5,13 +6,12 @@ import { WorkspaceSession } from './workspace-session';
 import { attachSavedProfiles } from './saved-profiles';
 import { editorControls } from './editor-controls';
 import { inject, injectable } from '@theia/core/shared/inversify';
-import { BaseWidget } from '@theia/core/lib/browser';
 import { applyGlass, defaultGlass, glassFields, glassStorageKey, loadGlass, nexcodeThemes, themeOptions } from './nexcode-themes';
 import { terminalFields, portableFields, parseWorkbenchProfile, serializeWorkbenchProfile, renderingPresets, workbenchPresets } from './workbench-profile';
 import { PreferenceScope, PreferenceService } from '@theia/core/lib/common';
 
 @injectable()
-export class SettingsWidget extends BaseWidget {
+export class SettingsWidget extends StudioWidget {
     static readonly ID = 'nexcode.settings';
 
     constructor(@inject(SecurityService) private readonly securityService: SecurityService,

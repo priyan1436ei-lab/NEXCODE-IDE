@@ -1,12 +1,12 @@
+import { StudioWidget } from './studio-widget';
 import { WorkspaceSession } from './workspace-session';
 import { inject, injectable } from '@theia/core/shared/inversify';
-import { BaseWidget } from '@theia/core/lib/browser';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
 import { PermissionService } from './permission-service';
 import { DatabaseService } from '../common/database-service';
 
 @injectable()
-export class DatabaseWidget extends BaseWidget {
+export class DatabaseWidget extends StudioWidget {
     static readonly ID = 'nexcode.database';
     private request = 0;
     private readonly database: DatabaseService;

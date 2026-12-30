@@ -71,3 +71,8 @@
 .nexcode-architecture-node[role="button"] {
     cursor: pointer;
 }
+
+.nx-graph-viewport { overflow:auto; max-width:100%; }
+.nx-graph-viewport:focus-visible { outline:2px solid var(--theia-focusBorder); }
+.nexcode-architecture-widget select { max-width:100%; }
+.nexcode-architecture-widget p { overflow-wrap:anywhere; }

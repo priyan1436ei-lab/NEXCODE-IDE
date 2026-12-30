@@ -333,16 +333,22 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
     await toolbar.getByLabel('Toolbar density').selectOption('compact');
     await toolbar.getByLabel('Show Git shortcut').uncheck();
     assert.equal(await page.locator('#nexcode-workspace-bar').getAttribute('data-density'), 'compact');
-    assert.equal(await page.locator('[aria-label="Toggle Git studio"]').isVisible(), false);
+    assert.equal(await page.locator('[aria-label="Open Git studio"]').isVisible(), false);
     await page.screenshot({ path: 'release-evidence/desktop/toolbar.png' });
     await toolbar.getByRole('button', { name: 'Reset toolbar' }).click();
     await toolbar.getByRole('button', { name: 'Done', exact: true }).click();
-    await page.getByRole('button', { name: 'Toggle Git studio' }).waitFor();
+    await page.getByRole('button', { name: 'Open Git studio' }).waitFor();
     await page.getByRole('button', {name:'Workspace tools', exact:true}).click();
     const launcher = page.locator('dialog.nx-studios');
     assert.equal(await launcher.locator('section button').count(), 14);
     await page.screenshot({path:'release-evidence/desktop/workspace-tools.png'});
-    await launcher.getByLabel('Find a tool').fill('appearance');
+    const findTool = launcher.getByLabel('Find a tool');
+    await findTool.fill('local preview');
+    assert.equal(await launcher.locator('section button').count(), 1);
+    await findTool.press('ArrowDown');
+    assert.equal(await launcher.locator('button:focus').getAttribute('aria-label'), 'Design');
+    await page.keyboard.press('ArrowUp');
+    await findTool.fill('fonts');
     await launcher.getByRole('button', {name:'Appearance'}).click();
     await launcher.waitFor({state:'detached'});
     await page.getByLabel('Filter editor controls').fill('cursorBlinking');
@@ -472,12 +478,19 @@ test('loads a bounded loopback Design preview', { timeout: 90_000 }, async t => 
     await page.getByText('View', { exact: true }).click();
     await page.getByRole('menuitem', { name: 'Design', exact: true }).click();
     await page.getByText('Design Studio', { exact: true }).waitFor({ timeout: 30_000 });
+    await page.locator('.nx-preview-empty').waitFor();
+    assert.equal(await page.locator('.nexcode-design-frame').isVisible(), false);
+    await page.screenshot({path:'release-evidence/desktop/design-start.png'});
     await page.getByLabel('Preview URL', { exact: true }).fill(`http://127.0.0.1:${address.port}`);
     await page.getByRole('button', { name: 'Load Preview', exact: true }).click();
-    await page.getByText(/Preview loaded: http:\/\/127\.0\.0\.1:/).waitFor({ timeout: 30_000 });
+    await page.getByText(/Preview requested: http:\/\/127\.0\.0\.1:/).waitFor({ timeout: 30_000 });
     await page.locator('.nexcode-design-frame').waitFor({ timeout: 30_000 });
     await page.frameLocator('.nexcode-design-frame').getByRole('button', { name: 'NEXCODE PREVIEW BUTTON' }).click();
     await page.getByText(/button: Preview button.*src\/App.tsx/).waitFor({ timeout: 30_000 });
+    await page.screenshot({path:'release-evidence/desktop/design-live.png'});
+    await page.getByRole('button', {name:'Stop preview'}).click();
+    await page.locator('.nx-preview-empty').waitFor();
+    assert.equal(await page.locator('.nexcode-design-frame').isVisible(), false);
 });
 
 test('sends an API request and inspects the response', { timeout: 90_000 }, async t => {
@@ -1638,6 +1651,7 @@ test('shows Git branch and commits changes through the workbench', { timeout: 90
     await page.getByRole('button', {name:'Project Pulse', exact:true}).click();
     const pulse = page.getByRole('dialog',{name:'Project Pulse'});
     await pulse.getByText(/Backend online/).waitFor({timeout:15000});
+    await pulse.getByText(/Round trip \d+ ms · Backend queue \d+ ms/).waitFor({timeout:10000});
     await pulse.getByText(/MiB$/).first().waitFor({timeout:15000});
     await pulse.getByText('Check Git',{exact:true}).click();
     const summary = pulse.getByLabel('Repository summary');
@@ -2409,6 +2423,11 @@ test('workspace tools reveal and focus views after restoring a project layout', 
     const scoped = [['Parallel Reality', 'parallel'], ['API', 'api'], ['Database', 'database'],
         ['Deployment', 'deployment'], ['Design', 'design']];
     for (const [name, id] of scoped) await launch(name, id);
+    const gitShortcut = page.getByRole('button', {name:'Open Git studio', exact:true});
+    for (let attempt = 0; attempt < 2; attempt++) {
+        await gitShortcut.click();
+        await page.waitForFunction(() => document.getElementById('nexcode.git')?.contains(document.activeElement), undefined, {timeout:8000});
+    }
     await launch('Appearance', 'settings');
     await page.reload({ timeout: 45000 });
     const trust = page.getByRole('button', { name: 'Yes, I trust the authors' });

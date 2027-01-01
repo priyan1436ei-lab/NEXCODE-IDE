@@ -527,24 +527,9 @@ test('loads a bounded loopback Design preview', { timeout: 90_000 }, async t => 
     });
     const x = outer.x + inner.x, y = outer.y + inner.y;
     assert.ok(await host.evaluate((el, p) => document.elementFromPoint(p.x,p.y) === el, {x,y}));
-    const record = () => {
-        window.nxEvents = [];
-        for (const name of ['mousemove','mousedown','mouseup','click','pointerdown']) {
-            document.addEventListener(name, e => window.nxEvents.push([e.type,e.clientX,e.clientY,e.target.tagName]), true);
-        }
-    };
-    await page.evaluate(record);
-    await target.evaluate(el => {
-        window.nxEvents = [];
-        for (const name of ['mousemove','mousedown','mouseup','click','pointerdown']) {
-            document.addEventListener(name, e => window.nxEvents.push([e.type,e.clientX,e.clientY,e.target.tagName]), true);
-        }
-    });
     await page.mouse.move(x, y);
     await page.screenshot({path:'release-evidence/desktop/design-hover.png'});
     await page.mouse.click(x,y,{delay:100});
-    console.log('Preview parent input', JSON.stringify(await page.evaluate(() => window.nxEvents.slice(-5))));
-    console.log('Preview frame input',JSON.stringify(await previewFrame.locator('body').evaluate(el => [window.nxEvents?.slice(-5),el.textContent.slice(0,22),document.hasFocus()])));
     await previewFrame.getByRole('button', {name:'Selection sent'}).waitFor({timeout:5000});
     await page.getByText(/button: Preview button.*src\/App.tsx/).waitFor({ timeout: 30_000 });
     await page.screenshot({path:'release-evidence/desktop/design-live.png'});

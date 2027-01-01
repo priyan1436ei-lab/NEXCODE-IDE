@@ -5,7 +5,7 @@
 .nexcode-design-content {
     display: grid;
     gap: 10px;
-    height: 100%;
+    min-height: 100%;
     padding: 16px;
     box-sizing: border-box;
 }
@@ -37,7 +37,8 @@
 
 .nexcode-design-frame {
     width: 100%;
-    min-height: 420px;
+    display: block;
+    height: clamp(280px, 40vh, 600px);
     border: 1px solid var(--theia-widget-border);
     border-radius: 4px;
     background: white;
@@ -62,4 +63,20 @@
 }
 @container (max-width:420px) {
     .nexcode-design-form { grid-template-columns:minmax(0,1fr); }
+}
+.nx-preview-controls {
+    display:grid;
+    grid-template-columns:minmax(0,1fr) 120px;
+    gap:8px;
+}
+.nx-preview-controls select {
+    background:var(--theia-dropdown-background);
+    color:var(--theia-dropdown-foreground);
+    border:1px solid var(--theia-widget-border);
+    border-radius:var(--nx-corner,6px);
+    padding-inline:8px;
+}
+.nx-preview-controls button { margin:0; }
+@container (max-width:420px) {
+    .nx-preview-controls { grid-template-columns:minmax(0,1fr); }
 }

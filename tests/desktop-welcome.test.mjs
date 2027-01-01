@@ -514,15 +514,22 @@ test('loads a bounded loopback Design preview', { timeout: 90_000 }, async t => 
     const target = previewFrame.getByRole('button', {name:'NEXCODE PREVIEW BUTTON'});
     await target.waitFor({state:'visible', timeout:15000});
     await page.screenshot({path:'release-evidence/desktop/design-ready.png'});
-    // Wait for Electron's cross-process frame to receive the pointer, including
-    // after the preview replaces the start instructions and the viewport resizes.
-    const deadline = Date.now() + 8000;
-    do {
-        await target.hover({timeout:3000});
-        if (await target.evaluate(el => el.matches(':hover') && !el.disabled)) break;
-        await page.waitForTimeout(100);
-    } while (Date.now() < deadline);
-    assert.ok(await target.evaluate(el => el.matches(':hover') && !el.disabled), 'Preview button did not receive pointer');
+    // Resolve each rectangle in its own viewport to avoid nested scroll offsets.
+    const host = page.locator('.nexcode-design-frame');
+    await host.evaluate(el => el.scrollIntoView({block:'nearest',behavior:'instant'}));
+    const outer = await host.evaluate(el => {
+        const box = el.getBoundingClientRect();
+        return {x:box.left + el.clientLeft, y:box.top + el.clientTop};
+    });
+    const inner = await target.evaluate(el => {
+        const box = el.getBoundingClientRect();
+        return {x:box.left + box.width/2, y:box.top + box.height/2};
+    });
+    const x = outer.x + inner.x, y = outer.y + inner.y;
+    assert.ok(await host.evaluate((el, p) => document.elementFromPoint(p.x,p.y) === el, {x,y}));
+    await page.mouse.move(x, y, {steps:20});
+    await page.screenshot({path:'release-evidence/desktop/design-hover.png'});
+    assert.ok(await target.evaluate(el => el.matches(':hover') && !el.disabled), 'Preview pointer missed at ' + JSON.stringify({outer,inner}));
     await page.mouse.down();
     await page.mouse.up();
     await previewFrame.getByRole('button', {name:'Selection sent'}).waitFor({timeout:5000});

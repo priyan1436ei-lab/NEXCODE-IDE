@@ -96,7 +96,10 @@ export class DesignWidget extends StudioWidget {
         const viewport = document.createElement('div');
         viewport.style.overflow = 'auto';
         viewport.append(empty, frame);
-        content.append(heading, form, size, stop, status, note, viewport, selection);
+        const controls = document.createElement('div');
+        controls.className = 'nx-preview-controls';
+        controls.append(size, stop);
+        content.append(heading, form, controls, status, note, viewport, selection);
         this.node.append(content);
 
         this.addEventListener(form, 'submit', event => {

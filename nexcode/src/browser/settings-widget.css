@@ -151,3 +151,40 @@
 .nx-looks button[aria-pressed=true] { box-shadow:0 0 0 1px var(--theia-focusBorder); }
 .nx-looks button[aria-pressed=true] span::after { content:"✓"; display:grid; place-items:center; color:white; }
 .nx-looks button:focus-visible { outline:2px solid var(--theia-focusBorder); outline-offset:3px; }
+
+.nx-personal-look {
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:8px;
+    padding:12px;
+    margin-block:-6px 18px;
+    border-radius:var(--nx-corner,10px);
+    border:1px solid var(--nx-rim,var(--theia-widget-border));
+    background:color-mix(in srgb,var(--nx-accent,var(--theia-focusBorder)) 8%,var(--theia-editor-background));
+}
+.nx-personal-look > span {
+    flex:1 1 198px;
+    min-width:0;
+    overflow-wrap:anywhere;
+    display:grid;
+    gap:3px;
+}
+.nx-personal-look strong { font-weight:600; }
+.nx-glass-controls .nx-personal-look small[role="status"] {
+    margin:0;
+    color:var(--theia-descriptionForeground);
+    font-size:max(12px,.9em);
+}
+.nx-personal-look .theia-button {
+    margin:0;
+    min-height:32px;
+    padding:6px 12px;
+    white-space:normal;
+    overflow-wrap:anywhere;
+}
+.nx-personal-look button:focus-visible { outline:2px solid var(--theia-focusBorder); outline-offset:2px; }
+@container (max-width:460px) {
+    .nx-personal-look > span { flex-basis:100%; }
+    .nx-personal-look .theia-button { flex:1 1 104px; }
+}

@@ -48,7 +48,7 @@ test('provider policy honors deny and uses destination-only approval for remote 
     } finally { delete globalThis.window; }
 });
 
-import { legacyKey, policyKey, readPolicy } from '../nexcode/lib/browser/permission-policy.js';
+import { legacyKey, policyKey, readPolicy, restrictPolicy } from '../nexcode/lib/browser/permission-policy.js';
 test('legacy grants cannot follow a developer between projects and corrupt policies fail closed', () => {
     const a = 'file:///one/app', b = 'file:///two/app';
     const map = new Map([[legacyKey, JSON.stringify({network:'deny',shell:'allow',install:'ask'})]]);
@@ -141,4 +141,19 @@ test('activity distinguishes failed assertions from a rejected operation', () =>
     assert.match(state.history[0], /^Agent tests · rejected · \d+ ms$/);
     state.clearHistory();
     assert.deepEqual(state.history, []);
+});
+
+test('bulk permission restrictions preserve denials and never expand workspace access', () => {
+    const policy = readPolicy({getItem: () => null}, 'file:///demo');
+    policy.shell = 'allow';
+    const review = restrictPolicy(policy, 'review');
+    assert.equal(policy.shell, 'allow');
+    assert.equal(review.shell, 'ask');
+    assert.equal(review.install, 'deny');
+    assert.equal(review.network, 'ask');
+    assert.deepEqual(restrictPolicy(review, 'review'), review);
+    const denied = restrictPolicy(review, 'deny');
+    assert.equal(Object.keys(denied).length, 8);
+    assert.ok(Object.values(denied).every(mode => mode === 'deny'));
+    assert.deepEqual(restrictPolicy(denied, 'review'), denied);
 });

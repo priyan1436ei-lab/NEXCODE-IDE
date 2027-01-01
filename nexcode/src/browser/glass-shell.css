@@ -1,19 +1,65 @@
-/* Shared optical plane. Keep Lumino hit rectangles and Monaco's text canvas intact. */
+/* The Lumino strip stays 42px tall across theme swaps. Let the pinned tray
+   scroll independently when a user pins every tool. */
+body[data-nx-glass] #nexcode-workspace-bar {
+    font-family:var(--theia-ui-font-family,system-ui);
+    scrollbar-width:thin;
+}
+body[data-nx-glass] #nexcode-workspace-bar .nx-pinned-tools:not(:has(button:not([hidden]))) {
+    display:none;
+}
+@media (min-width:761px) {
+    body[data-nx-glass] #nexcode-workspace-bar[data-density="comfortable"] {
+        gap:clamp(3px,.48vw,8px);
+        font-size:clamp(13px,var(--nx-panel-size,14px),15px);
+    }
+    body[data-nx-glass] #nexcode-workspace-bar[data-density="comfortable"] button {
+        min-width:34px;
+        height:34px;
+    }
+    body[data-nx-glass] #nexcode-workspace-bar[data-density="comfortable"] .nx-open-studios {
+        padding-inline:14px;
+        gap:7px;
+    }
+    body[data-nx-glass] #nexcode-workspace-bar[data-density="comfortable"] .nx-command-search {
+        width:min(460px,39vw);
+        min-width:185px;
+        font-weight:500;
+        white-space:nowrap;
+    }
+    body[data-nx-glass] #nexcode-workspace-bar[data-density="comfortable"] .nx-pinned-tools {
+        padding:2px 5px;
+        gap:3px;
+    }
+    body[data-nx-glass] #nexcode-workspace-bar[data-density="comfortable"] .nx-pinned-tools button {
+        height:30px;
+    }
+}
+@media (max-width:760px) {
+    body[data-nx-glass] #nexcode-workspace-bar { gap:2px; padding-inline:5px; }
+    body[data-nx-glass] #nexcode-workspace-bar .nx-pinned-tools { gap:1px; padding-inline:1px; }
+}
+
 @media (forced-colors:none) and (prefers-contrast:no-preference) and (prefers-reduced-transparency:no-preference) {
     body[data-nx-glass]:not([data-nx-material="solid"],[data-nx-depth="quiet"]) {
         --nx-shell-base:color-mix(in srgb,var(--theia-editor-background) 68%,var(--theia-sideBar-background));
-        --nx-shell-key:color-mix(in srgb,var(--nx-light) 32%,transparent);
-        --nx-shell-fill:color-mix(in srgb,var(--nx-ambient) 36%,transparent);
+        --nx-shell-key:color-mix(in srgb,var(--nx-light) 38%,transparent);
+        --nx-shell-fill:color-mix(in srgb,var(--nx-ambient) 41%,transparent);
         --nx-shell-edge:color-mix(in srgb,var(--nx-accent) 34%,transparent);
-        --nx-shell-surface:linear-gradient(162deg,var(--nx-edge),transparent 39%,var(--nx-vapor));
+        --nx-shell-surface:linear-gradient(163deg,var(--nx-edge),transparent 42%,var(--nx-vapor) 84%,var(--nx-edge));
+        --nx-shell-sheen:linear-gradient(118deg,transparent 12%,var(--nx-edge) 25%,transparent 38% 69%,var(--nx-haze) 86%,transparent);
+        --nx-shell-seam:linear-gradient(90deg,transparent,var(--nx-light) 14%,var(--nx-rim) 45%,var(--nx-ambient) 89%,transparent);
+        --nx-shell-ink:color-mix(in srgb,var(--theia-foreground) 92%,var(--nx-accent));
         --nx-shell-shadow:inset 0 1px var(--nx-edge), inset 0 0 0 1px var(--nx-rim), 0 3px 9px #030b211f;
         --nx-shell-sky:
-            radial-gradient(ellipse 46% 140% at 8% 0%,var(--nx-shell-key),transparent 94%),
+            radial-gradient(ellipse 44% 130% at 3% 0%,var(--nx-shell-key),transparent),
+            radial-gradient(ellipse 34% 115% at 52% 115%,var(--nx-tint),transparent),
             radial-gradient(ellipse 44% 140% at 88% 100%,var(--nx-shell-fill),transparent 94%),
             var(--nx-shell-base);
     }
     body[data-nx-glass][data-nx-reflection="flat"] {
         --nx-shell-surface:none;
+        --nx-shell-sheen:none;
+        --nx-shell-seam:none;
         --nx-shell-shadow:inset 0 0 0 1px var(--nx-rim);
     }
 
@@ -28,13 +74,16 @@
             box-shadow:inset 0 1px var(--nx-rim);
         }
         #nexcode-workspace-bar {
+            background:var(--nx-shell-seam) center bottom / 100% 1px no-repeat,
+                var(--nx-shell-sheen),var(--nx-shell-sky);
+            background-size:100% 1px,100% 100%,100% 200%,100% 200%,100% 200%,auto;
             background-position:center bottom;
             box-shadow:inset 0 -1px var(--nx-rim);
         }
         #nexcode-workspace-bar .nx-command-search {
             color:var(--theia-foreground);
             background:var(--nx-glint),var(--nx-pane);
-            box-shadow:inset 0 2px 5px #02092324,0 1px var(--nx-rim);
+            box-shadow:inset 0 2px 6px #02092329,inset 0 1px var(--nx-edge),0 1px var(--nx-edge);
             border-color:var(--nx-shell-edge);
         }
         #nexcode-workspace-bar .nx-command-search .codicon { color:var(--nx-accent); }
@@ -44,11 +93,17 @@
             box-shadow:var(--nx-shell-shadow);
             border-color:transparent;
         }
+        #nexcode-workspace-bar .nx-open-studios:focus-visible { outline-color:var(--theia-button-foreground); }
         #nexcode-workspace-bar .nx-pinned-tools {
             background:var(--nx-shell-surface),var(--nx-pane);
             box-shadow:var(--nx-shell-shadow);
         }
-        #nexcode-workspace-bar button:hover {
+        #nexcode-workspace-bar button[aria-label="Run or compile current file"] {
+            background:var(--nx-shell-surface),var(--nx-tint);
+            color:var(--nx-shell-ink);
+            box-shadow:var(--nx-shell-shadow);
+        }
+        #nexcode-workspace-bar button:enabled:hover {
             color:var(--theia-foreground);
             background:var(--nx-glint),var(--theia-list-activeSelectionBackground);
             border-color:var(--nx-shell-edge);
@@ -83,8 +138,14 @@
             background:var(--nx-shell-surface),var(--nx-tint);
             box-shadow:var(--nx-shell-shadow);
         }
+        .theia-app-sidebar-container .theia-app-sides .lm-TabBar-tab.lm-mod-current {
+            box-shadow:inset 3px 0 var(--nx-accent);
+        }
+        .theia-app-sidebar-container .theia-app-right .lm-TabBar-tab.lm-mod-current {
+            box-shadow:inset -3px 0 var(--nx-accent);
+        }
         .theia-app-sidebar-container .lm-TabBar-tab.lm-mod-current::before {
-            background:var(--nx-glint),color-mix(in srgb,var(--nx-accent) 24%,var(--nx-shell-base));
+            background:var(--nx-shell-surface),color-mix(in srgb,var(--nx-accent) 27%,var(--nx-shell-base));
             box-shadow:inset 0 0 0 1px var(--nx-shell-edge),var(--nx-shell-shadow);
         }
         .theia-app-sidebar-container .lm-TabBar-tab .lm-TabBar-tabIcon { position:relative; }
@@ -100,12 +161,25 @@
             background:linear-gradient(106deg,var(--nx-vapor),transparent 46%,var(--nx-haze)),var(--nx-shell-base);
             box-shadow:inset 0 -1px var(--nx-rim);
         }
+        #theia-main-content-panel .lm-TabBar-tab .lm-TabBar-tabLabel {
+            font-size:clamp(13px,var(--nx-panel-size,14px),15px);
+            font-weight:500;
+            color:var(--theia-descriptionForeground);
+        }
+        #theia-main-content-panel .lm-TabBar-tab:is(.lm-mod-current,:hover) .lm-TabBar-tabLabel {
+            color:var(--nx-shell-ink);
+        }
+        #theia-main-content-panel .lm-TabBar-tab.lm-mod-current .lm-TabBar-tabLabel {
+            font-weight:600;
+        }
         #theia-main-content-panel .lm-TabBar-tab:not(.lm-mod-current):hover {
             background-color:var(--nx-tint);
             color:var(--theia-foreground);
         }
-        #theia-main-content-panel .theia-editor {
-            border-radius:0 0 var(--nx-corner) var(--nx-corner);
+        .theia-side-panel .theia-sidepanel-toolbar {
+            background:var(--nx-shell-surface),var(--nx-pane);
+            color:var(--nx-shell-ink);
+            box-shadow:inset 0 -1px var(--nx-rim);
         }
         #theia-statusBar {
             background:var(--nx-shell-sky);
@@ -116,7 +190,7 @@
     }
     body[data-nx-glass]:not([data-nx-material="solid"],[data-nx-depth="quiet"],[data-nx-tabs="line"])
         #theia-main-content-panel .lm-TabBar-tab.lm-mod-current {
-        background:var(--nx-shell-surface),color-mix(in srgb,var(--nx-accent) 16%,var(--nx-shell-base));
+        background:var(--nx-shell-surface),color-mix(in srgb,var(--nx-accent) 23%,var(--nx-shell-base));
         box-shadow:inset 0 -2px var(--nx-accent),var(--nx-shell-shadow);
     }
 }

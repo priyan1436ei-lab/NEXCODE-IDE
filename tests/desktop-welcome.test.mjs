@@ -302,6 +302,13 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
         await looks.evaluate(el => el.scrollIntoView({block:'center'}));
         await page.screenshot({path:'release-evidence/desktop/look-' + name + '.png', animations:'disabled'});
     }
+    await page.getByRole('button', {name:'Save my look', exact:true}).click();
+    await looks.getByRole('button', {name:'Apply Graphite look'}).click();
+    assert.equal(await page.getByLabel('Glass material', {exact:true}).inputValue(), 'solid');
+    await page.getByRole('button', {name:'Apply my look', exact:true}).click();
+    assert.equal(await page.getByLabel('Glass material', {exact:true}).inputValue(), 'clear');
+    assert.equal(await motion.inputValue(), 'reduced');
+    await page.screenshot({path:'release-evidence/desktop/personal-glass.png', animations:'disabled'});
     await page.getByLabel('Editor tabs', {exact:true}).selectOption('line');
     assert.equal(await looks.locator('[aria-pressed=true]').count(), 0);
     await page.getByLabel('Glass highlights', {exact:true}).selectOption('bright');
@@ -462,16 +469,33 @@ test('shows and updates action permissions', { timeout: 90_000 }, async t => {
 
     await page.getByLabel('Network access', { exact: true }).selectOption('deny');
     await page.getByLabel('File deletion', { exact: true }).selectOption('ask');
-    await page.getByLabel('Shell commands', { exact: true }).selectOption('allow');
+    const shellMode = page.getByLabel('Shell commands', {exact:true});
+    page.once('dialog', dialog => void dialog.dismiss());
+    await shellMode.selectOption('allow');
+    assert.equal(await shellMode.inputValue(), 'ask');
+    page.once('dialog', dialog => void dialog.accept());
+    await shellMode.selectOption('allow');
 
     await page.getByLabel('Network access', { exact: true }).waitFor({ timeout: 30_000 });
     assert.equal(await page.getByLabel('Network access', { exact: true }).inputValue(), 'deny');
     assert.equal(await page.getByLabel('File deletion', { exact: true }).inputValue(), 'ask');
     assert.equal(await page.getByLabel('Shell commands', { exact: true }).inputValue(), 'allow');
+    const policy = page.locator('.nexcode-permissions-content');
+    await policy.getByRole('button', {name:'Change Allow to Ask'}).click();
+    assert.equal(await shellMode.inputValue(), 'ask');
+    assert.equal(await policy.getByLabel('Network access').inputValue(), 'deny');
+    await policy.getByRole('button', {name:'Deny all'}).click();
+    assert.deepEqual(await policy.locator('select').evaluateAll(nodes => nodes.map(n => n.value)), Array(8).fill('deny'));
+    await page.screenshot({path:'release-evidence/desktop/workspace-permissions.png'});
+    await policy.getByLabel('Workspace reads').selectOption('ask');
 
     await page.getByText('View', { exact: true }).click();
     await page.getByRole('menuitem', { name: 'Security', exact: true }).click();
     await page.getByText('Security Studio', { exact: true }).waitFor({ timeout: 30_000 });
+    page.once('dialog', dialog => void dialog.dismiss());
+    await page.getByRole('button', { name: 'Scan Workspace Secrets', exact: true }).click();
+    await page.getByText('Scan cancelled.', {exact:true}).waitFor({timeout:6000});
+    page.once('dialog', dialog => void dialog.accept());
     await page.getByRole('button', { name: 'Scan Workspace Secrets', exact: true }).click();
     await page.getByText('Scan complete. 1 likely secret pattern found.', { exact: true }).waitFor({ timeout: 30_000 });
     const securityContent = await page.locator('.nexcode-security-content').innerText();

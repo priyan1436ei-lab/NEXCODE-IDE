@@ -40,3 +40,18 @@ Passing a navigation test does not verify a remote service. AI providers, produc
 [VS Code extension filtering](https://code.visualstudio.com/docs/configure/extensions/extension-marketplace) informed the distinction between catalog topics and local extensions. The local list uses Theia plugin metadata and makes no install or compatibility claim. [Git diff documentation](https://git-scm.com/docs/git-diff) defines the cached comparison used for staged statistics, including an unborn HEAD.
 
 Next checks include real third-party extension upgrades, disabled-extension visibility, screen-reader navigation and signed installer verification.
+
+## Personalization and permission review after build 120
+
+| User task | How to verify | Scope |
+| --- | --- | --- |
+| Return to a preferred layout | In a Glass theme choose Lagoon, change text and motion, Save my look, select Graphite and Apply my look. | One device-local slot. The selected theme, commands, tokens and permissions are separate. |
+| Review permanent grants | In Permissions cancel an Allow prompt, then accept it. Change Allow to Ask and check earlier denials. | Applies to participating NEXCODE actions. Deny all writes eight denials together. It cannot shut down processes already running or isolate extensions. |
+| Inspect secrets | Select Ask for workspace reads. Cancel a scan, then approve it. Verify the matched text stays hidden. Change access and ensure prior results disappear. | Heuristic scan of the first root. Late results are discarded when the policy changes. |
+| Navigate on a small display | Open a folder, inspect toolbar buttons and tabs, then exercise Git, search, tests and the preview. | Test compact and comfortable separately. |
+
+### Remaining product gaps
+
+1. Before production deployment, enforce workspace boundaries in native services and isolate third-party extension execution. Review outbound permissions per destination, checkpoint encryption and signed update rollback.
+2. Exercise debugging with real breakpoints, locals and stepping across language adapters. Check extension installation, disabling, upgrade and removal with a controlled test registry.
+3. Check high-DPI mixed displays, Narrator, forced colors and keyboard-only navigation. Measure startup and memory on physical low-memory Windows hardware.

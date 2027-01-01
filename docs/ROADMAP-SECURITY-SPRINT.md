@@ -34,13 +34,13 @@ plus new review-integrity controls.
 | --- | --- |
 | Workspace search | Production selector and diagnostics revised; Windows rerun required |
 | Workbench, Git, evidence, API/DB, architecture, design | Existing functions and tests; remaining detailed roadmap journeys incomplete |
-| TypeScript and JavaScript | Real saved-source analysis, not editor-integrated LSP |
-| Multilingual LSP | Pending native server integration and language fixtures |
-| DAP | Real Node Inspector protocol qualification only; IDE adapter and UI pending |
+| TypeScript and JavaScript | Bundled local TypeScript LSP and protocol qualification; full desktop project journeys pending |
+| Multilingual LSP | Bundled Pyright and TypeScript/JavaScript protocol qualification; external server compatibility and full GUI journeys pending |
+| DAP | Node Inspector and debugpy stdio protocol qualification; full desktop debugging and native GDB/LLDB journeys pending |
 | Agent isolation | Review ownership and filtered processes; OS-enforced isolation and worker lifecycle pending |
 | Permissions | Backend edit review binding; broader trusted-root, shell/network authorization and RPC identity pending |
-| Credentials | Session-only keys; OS-backed credential vault and comprehensive log redaction pending |
-| Prompt injection | Strict edit schema, protected paths and preview; dedicated adversarial evaluation pending |
+| Credentials | Theia KeyStore is used for AI provider credentials, scoped by workspace/provider/endpoint; the OS-backed provider may fall back to in-memory storage when unavailable; comprehensive log redaction and audit reporting remain pending |
+| Prompt injection | Strict edit schema, protected paths, preview, and AI planning/model discovery gated on workspace trust; dedicated adversarial evaluation pending |
 | Extension management | Executable plugin installation remains disabled; package integrity and permissions pending |
 | Security audit | Regression tests; durable, redacted audit journal and security review pending |
 | Recovery | Existing checkpoints and guarded rollback; crash journal and restart recovery pending |

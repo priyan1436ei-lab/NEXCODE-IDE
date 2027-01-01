@@ -42,6 +42,26 @@ interface ProviderEndpoint {
 
 export const aiModelSelectionStorageKey = 'nexcode.ai-model-selection.v1';
 
+export function aiCredentialAccount(workspace: string, provider: AIProvider, endpoint: string): string {
+    if (!workspace.trim()) {
+        throw new Error('Open a workspace before accessing provider credentials.');
+    }
+    if (provider !== 'ollama' && provider !== 'openai-compatible' && provider !== 'gemini' && provider !== 'anthropic') {
+        throw new Error('Select a supported AI provider.');
+    }
+    const url = new URL(endpoint);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+        throw new Error('Use an HTTP or HTTPS endpoint.');
+    }
+    if (url.username || url.password || url.search || url.hash) {
+        throw new Error('Use an endpoint without embedded credentials, query, or fragment.');
+    }
+    if (provider !== 'ollama' && url.protocol !== 'https:') {
+        throw new Error('Remote AI providers require HTTPS.');
+    }
+    return `NEXCODE.AI:${encodeURIComponent(workspace)}:${provider}:${encodeURIComponent(url.href.replace(/\/+$/, ''))}`;
+}
+
 export function saveAIModelSelection(
     storage: StringStorage,
     providerValue: string,

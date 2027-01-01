@@ -4,10 +4,16 @@ import { initialLanguageSupport } from '../nexcode/lib/browser/language-support.
 import { providerCapabilities } from '../nexcode/lib/browser/provider-capabilities.js';
 
 test('publishes an explicit initial language support matrix', () => {
+    const python = initialLanguageSupport.find(entry => entry.language === 'Python');
     const typescript = initialLanguageSupport.find(entry => entry.language === 'TypeScript');
+    const javascript = initialLanguageSupport.find(entry => entry.language === 'JavaScript');
+    assert.deepEqual(python?.extensions, ['.py']);
+    assert.equal(python?.lsp, 'experimental');
+    assert.equal(python?.dap, 'experimental');
     assert.deepEqual(typescript?.extensions, ['.ts', '.tsx']);
-    assert.equal(typescript?.lsp, 'planned');
+    assert.equal(typescript?.lsp, 'experimental');
     assert.equal(typescript?.dap, 'planned');
+    assert.equal(javascript?.lsp, 'experimental');
 });
 
 test('publishes provider capabilities without assuming feature parity', () => {

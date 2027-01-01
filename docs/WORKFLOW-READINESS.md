@@ -11,7 +11,7 @@ Baseline 886a8f1. Count each check once. These are selected release checks, not 
 | 3 | Keep permission resets effective during note saves | project-memory.test.mjs |
 | 4 | Map MSVC, GCC/Clang, Roslyn, javac and tsc diagnostics to local sources | language-provider.test.mjs |
 | 5 | Reject traversal, external URLs and non-project frames | language-provider.test.mjs |
-| 6 | Launch Python with breakpoint, stack, locals, watch, continue and exit | scripts/qualify-debugpy.py with debugpy 1.8.23 on Linux via stdio |
+| 6 | Launch Python with breakpoint, stack, locals, watch, continue and exit | scripts/qualify-debugpy.py with debugpy 1.8.23 on Linux and Windows via stdio |
 | 7 | Bound snapshot reads and keep import precedence | search-perf.test.mjs |
 | 8 | Count UTF-8 correctly across buffer boundaries including Tamil and emoji | search-perf.test.mjs |
 | 9 | Evict idle project scans and release a disconnected compiler | ram-finish.test.mjs |

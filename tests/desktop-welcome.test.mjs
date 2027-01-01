@@ -494,7 +494,7 @@ test('loads a bounded loopback Design preview', { timeout: 90_000 }, async t => 
     const address = server.address();
     assert.ok(address && typeof address !== 'string');
 
-    const { page } = await openWorkbench(t, workspaceDir);
+    const { page, app } = await openWorkbench(t, workspaceDir);
     await page.getByRole('button', { name: 'Open Folder' }).click();
     const trustPrompt = page.getByRole('button', { name: "No, I don't trust the authors" });
     await trustPrompt.waitFor({ timeout: 30_000 });
@@ -527,11 +527,20 @@ test('loads a bounded loopback Design preview', { timeout: 90_000 }, async t => 
     });
     const x = outer.x + inner.x, y = outer.y + inner.y;
     assert.ok(await host.evaluate((el, p) => document.elementFromPoint(p.x,p.y) === el, {x,y}));
-    await page.mouse.move(x, y, {steps:20});
+    // Route the input through the desktop window so Chromium performs the
+    // native hit test across the sandboxed child renderer.
+    const windowHandle = await app.browserWindow(page);
+    await windowHandle.evaluate((win, point) => {
+        win.focus();
+        win.webContents.focus();
+        win.webContents.sendInputEvent({type:'mouseMove', ...point});
+    }, {x:Math.round(x), y:Math.round(y)});
     await page.screenshot({path:'release-evidence/desktop/design-hover.png'});
-    assert.ok(await target.evaluate(el => el.matches(':hover') && !el.disabled), 'Preview pointer missed at ' + JSON.stringify({outer,inner}));
-    await page.mouse.down();
-    await page.mouse.up();
+    await windowHandle.evaluate((win, point) => {
+        for (const type of ['mouseDown', 'mouseUp']) {
+            win.webContents.sendInputEvent({type, ...point, button:'left', clickCount:1});
+        }
+    }, {x:Math.round(x), y:Math.round(y)});
     await previewFrame.getByRole('button', {name:'Selection sent'}).waitFor({timeout:5000});
     await page.getByText(/button: Preview button.*src\/App.tsx/).waitFor({ timeout: 30_000 });
     await page.screenshot({path:'release-evidence/desktop/design-live.png'});

@@ -1,0 +1,122 @@
+/* Shared optical plane. Keep Lumino hit rectangles and Monaco's text canvas intact. */
+@media (forced-colors:none) and (prefers-contrast:no-preference) and (prefers-reduced-transparency:no-preference) {
+    body[data-nx-glass]:not([data-nx-material="solid"],[data-nx-depth="quiet"]) {
+        --nx-shell-base:color-mix(in srgb,var(--theia-editor-background) 68%,var(--theia-sideBar-background));
+        --nx-shell-key:color-mix(in srgb,var(--nx-light) 32%,transparent);
+        --nx-shell-fill:color-mix(in srgb,var(--nx-ambient) 36%,transparent);
+        --nx-shell-edge:color-mix(in srgb,var(--nx-accent) 34%,transparent);
+        --nx-shell-surface:linear-gradient(162deg,var(--nx-edge),transparent 39%,var(--nx-vapor));
+        --nx-shell-shadow:inset 0 1px var(--nx-edge), inset 0 0 0 1px var(--nx-rim), 0 3px 9px #030b211f;
+        --nx-shell-sky:
+            radial-gradient(ellipse 46% 140% at 8% 0%,var(--nx-shell-key),transparent 94%),
+            radial-gradient(ellipse 44% 140% at 88% 100%,var(--nx-shell-fill),transparent 94%),
+            var(--nx-shell-base);
+    }
+    body[data-nx-glass][data-nx-reflection="flat"] {
+        --nx-shell-surface:none;
+        --nx-shell-shadow:inset 0 0 0 1px var(--nx-rim);
+    }
+
+    body[data-nx-glass]:not([data-nx-material="solid"],[data-nx-depth="quiet"]) {
+        /* Shared light sources above and below the command strip. */
+        #theia-top-panel, #nexcode-workspace-bar {
+            background:var(--nx-shell-sky);
+            background-size:100% 200%;
+            border-color:var(--nx-rim);
+        }
+        #theia-top-panel {
+            box-shadow:inset 0 1px var(--nx-rim);
+        }
+        #nexcode-workspace-bar {
+            background-position:center bottom;
+            box-shadow:inset 0 -1px var(--nx-rim);
+        }
+        #nexcode-workspace-bar .nx-command-search {
+            color:var(--theia-foreground);
+            background:var(--nx-glint),var(--nx-pane);
+            box-shadow:inset 0 2px 5px #02092324,0 1px var(--nx-rim);
+            border-color:var(--nx-shell-edge);
+        }
+        #nexcode-workspace-bar .nx-command-search .codicon { color:var(--nx-accent); }
+        #nexcode-workspace-bar .nx-open-studios {
+            color:var(--theia-button-foreground);
+            background:var(--nx-shell-surface),var(--nx-accent);
+            box-shadow:var(--nx-shell-shadow);
+            border-color:transparent;
+        }
+        #nexcode-workspace-bar .nx-pinned-tools {
+            background:var(--nx-shell-surface),var(--nx-pane);
+            box-shadow:var(--nx-shell-shadow);
+        }
+        #nexcode-workspace-bar button:hover {
+            color:var(--theia-foreground);
+            background:var(--nx-glint),var(--theia-list-activeSelectionBackground);
+            border-color:var(--nx-shell-edge);
+        }
+        #nexcode-workspace-bar button:focus-visible {
+            outline:2px solid var(--nx-accent);
+            outline-offset:-2px;
+        }
+
+        /* A translucent rail with one illuminated selection. */
+        .theia-app-sidebar-container {
+            background:
+                radial-gradient(ellipse 170% 48% at 0 0,var(--nx-shell-key),transparent),
+                radial-gradient(ellipse 220% 61% at 100% 95%,var(--nx-shell-fill),transparent),
+                var(--nx-shell-base);
+            box-shadow:inset 0 0 0 1px var(--nx-rim);
+        }
+        .theia-app-sidebar-container :is(.theia-sidebar-menu,.theia-app-sides) {
+            background:transparent;
+        }
+        .theia-app-sidebar-container .theia-app-sides .lm-TabBar-tab {
+            border-radius:var(--nx-corner);
+            background:transparent;
+            box-shadow:none;
+        }
+        .theia-app-sidebar-container .lm-TabBar-tab:is(:hover,.lm-mod-current)::before {
+            content:"";
+            position:absolute;
+            inset:2px 4px;
+            pointer-events:none;
+            border-radius:var(--nx-corner);
+            background:var(--nx-shell-surface),var(--nx-tint);
+            box-shadow:var(--nx-shell-shadow);
+        }
+        .theia-app-sidebar-container .lm-TabBar-tab.lm-mod-current::before {
+            background:var(--nx-glint),color-mix(in srgb,var(--nx-accent) 24%,var(--nx-shell-base));
+            box-shadow:inset 0 0 0 1px var(--nx-shell-edge),var(--nx-shell-shadow);
+        }
+        .theia-app-sidebar-container .lm-TabBar-tab .lm-TabBar-tabIcon { position:relative; }
+        .theia-app-sidebar-container .lm-TabBar-tab.lm-mod-current .lm-TabBar-tabIcon {
+            color:var(--theia-foreground);
+        }
+        .theia-side-panel {
+            background:var(--nx-wash),var(--nx-shell-base);
+            box-shadow:inset 0 0 0 1px var(--nx-rim);
+        }
+
+        #theia-main-content-panel .lm-TabBar {
+            background:linear-gradient(106deg,var(--nx-vapor),transparent 46%,var(--nx-haze)),var(--nx-shell-base);
+            box-shadow:inset 0 -1px var(--nx-rim);
+        }
+        #theia-main-content-panel .lm-TabBar-tab:not(.lm-mod-current):hover {
+            background-color:var(--nx-tint);
+            color:var(--theia-foreground);
+        }
+        #theia-main-content-panel .theia-editor {
+            border-radius:0 0 var(--nx-corner) var(--nx-corner);
+        }
+        #theia-statusBar {
+            background:var(--nx-shell-sky);
+            border-color:var(--nx-rim);
+            color:var(--theia-foreground);
+            box-shadow:inset 0 1px var(--nx-rim);
+        }
+    }
+    body[data-nx-glass]:not([data-nx-material="solid"],[data-nx-depth="quiet"],[data-nx-tabs="line"])
+        #theia-main-content-panel .lm-TabBar-tab.lm-mod-current {
+        background:var(--nx-shell-surface),color-mix(in srgb,var(--nx-accent) 16%,var(--nx-shell-base));
+        box-shadow:inset 0 -2px var(--nx-accent),var(--nx-shell-shadow);
+    }
+}

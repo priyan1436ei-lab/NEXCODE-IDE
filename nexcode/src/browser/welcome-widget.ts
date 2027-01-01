@@ -1,3 +1,4 @@
+import '../../src/browser/welcome-refresh.css';
 import URI from '@theia/core/lib/common/uri';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget, Message } from '@theia/core/lib/browser';
@@ -26,7 +27,7 @@ export class WelcomeWidget extends BaseWidget {
         this.addClass('nexcode-welcome-widget');
 
         const content = document.createElement('main');
-        content.className = 'nexcode-welcome-content';
+        content.className = 'nexcode-welcome-content nx-home';
 
         const heading = document.createElement('h1');
         const actions = document.createElement('div');
@@ -44,9 +45,9 @@ export class WelcomeWidget extends BaseWidget {
         this.addEventListener(openRecent, 'click', () => this.executeWorkspaceCommand('workspace:openRecent'));
 
         const tools = this.createAction('Developer Tools', 'theia-button secondary');
-        tools.onclick = () => { void this.commands.executeCommand('nexcode.tools.choose'); };
+        tools.onclick = () => { void this.commands.executeCommand('nexcode.tools.choose').catch(() => this.setStatus('Could not open Developer Tools.')); };
         const template = this.createAction('From Template', 'theia-button secondary');
-        template.onclick = () => { void this.commands.executeCommand('nexcode.tools.template'); };
+        template.onclick = () => { void this.commands.executeCommand('nexcode.tools.template').catch(() => this.setStatus('Could not open the template picker.')); };
         for (const [button, name] of [[createProject, 'new-folder'], [openFolder, 'folder-opened'],
             [openRecent, 'history'], [template, 'files'], [tools, 'tools']] as const) {
             const icon = document.createElement('span');
@@ -55,8 +56,7 @@ export class WelcomeWidget extends BaseWidget {
             button.title = button.textContent || '';
             button.prepend(icon);
         }
-        actions.append(createProject, openFolder, openRecent, template, tools);
-        actions.style.flexWrap = 'wrap';
+        actions.append(openFolder, createProject, template, openRecent, tools);
 
         const status = document.createElement('p');
         status.className = 'nexcode-welcome-status';
@@ -66,6 +66,10 @@ export class WelcomeWidget extends BaseWidget {
         const start = document.createElement('section');
         start.className = 'nx-start';
         heading.textContent = 'NEXCODE';
+        const mark = document.createElement('span');
+        mark.className = 'nx-crystal';
+        mark.setAttribute('aria-hidden', 'true');
+        heading.prepend(mark);
         start.append(heading, actions, status);
         const recent = document.createElement('section');
         recent.className = 'nx-recent';
@@ -75,6 +79,12 @@ export class WelcomeWidget extends BaseWidget {
         filter.type = 'search';
         filter.placeholder = 'Filter projects';
         filter.setAttribute('aria-label', 'Filter recent projects');
+        const search = document.createElement('label');
+        search.className = 'nx-home-search';
+        const magnifier = document.createElement('span');
+        magnifier.className = 'codicon codicon-search';
+        magnifier.setAttribute('aria-hidden', 'true');
+        search.append(magnifier, filter);
         const count = document.createElement('span');
         count.className = 'nx-recent-count';
         count.setAttribute('role', 'status');
@@ -95,6 +105,10 @@ export class WelcomeWidget extends BaseWidget {
             curve.style.stroke = `color-mix(in srgb, var(--nx-wave-start) ${100-i*100/35}%, var(--nx-wave-end))`;
             landscape.append(curve);
         }
+        const artwork = document.createElement('div');
+        artwork.className = 'nx-home-art';
+        artwork.setAttribute('aria-hidden', 'true');
+        artwork.append(landscape);
         const dock = document.createElement('nav');
         dock.className = 'nx-launch';
         dock.setAttribute('aria-label', 'Workbench shortcuts');
@@ -119,7 +133,7 @@ export class WelcomeWidget extends BaseWidget {
             dock.append(button);
         }
         list.textContent = 'Loading recent projects…';
-        recent.append(title, filter, list);
+        recent.append(title, search, list);
         content.append(start, recent, dock);
         void this.workspaceService.recentWorkspaces().then(paths => {
             if (this.isDisposed) return;
@@ -136,6 +150,10 @@ export class WelcomeWidget extends BaseWidget {
                     const location = document.createElement('small');
                     location.textContent = uri.path.dir.fsPath();
                     button.title = uri.path.fsPath();
+                    const folder = document.createElement('span');
+                    folder.className = 'codicon codicon-folder';
+                    folder.setAttribute('aria-hidden', 'true');
+                    button.prepend(folder);
                     button.append(location);
                     button.onclick = () => {
                         void this.workspaceService.openWorkspace(uri).catch(() => this.setStatus('Cannot open this project. Check its location.'));
@@ -153,7 +171,7 @@ export class WelcomeWidget extends BaseWidget {
                     list.append(more);
                 }
                 if (!list.childElementCount) {
-                    if (!query) list.append(landscape);
+                    if (!query) list.append(artwork);
                     const empty = document.createElement('p');
                     empty.className = 'nx-empty-recent';
                     empty.textContent = query ? 'No matching projects.' : 'Projects you open will appear here.';

@@ -19,6 +19,8 @@ import { CommandContribution, CommandRegistry } from '@theia/core/lib/common';
 import { securityAuditPath, SecurityAuditReader } from '../common/security-audit';
 import { NexcodeThemeContribution } from './nexcode-theme-contribution';
 import '../../src/browser/nexcode-workbench.css';
+import '../../src/browser/glass-shell.css';
+import '../../src/browser/glass-controls.css';
 import { ContainerModule } from '@theia/core/shared/inversify';
 import { FrontendApplicationContribution, bindViewContribution } from '@theia/core/lib/browser';
 import { WidgetFactory } from '@theia/core/lib/browser/widget-manager';

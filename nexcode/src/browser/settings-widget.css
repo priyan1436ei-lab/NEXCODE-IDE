@@ -120,3 +120,34 @@
 @container (max-width: 355px) {
     .nexcode-settings-content .nexcode-theme-gallery { grid-template-columns:1fr; }
 }
+
+.nx-glass-controls .nx-looks {
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));
+    gap:10px;
+    margin-block:14px 20px;
+}
+.nx-glass-controls .nx-looks button {
+    display:grid; gap:4px; padding:7px 7px 10px;
+    text-align:left; white-space:normal; overflow-wrap:anywhere;
+    background:var(--theia-editor-background); color:var(--theia-foreground);
+    font:inherit; font-weight:600; cursor:pointer;
+    border:1px solid var(--nx-rim,var(--theia-widget-border)); border-radius:12px;
+}
+.nx-looks button small { font-size:max(.86em,12px); color:var(--theia-descriptionForeground); font-weight:400; }
+.nx-looks button span {
+    position:relative; height:54px; margin-bottom:4px; border-radius:7px;
+    background:radial-gradient(ellipse at 15% 85%,#36def2,transparent 64%),linear-gradient(120deg,#095267,#17305d 58%,#4495ff);
+}
+.nx-looks [data-look="Iris"] span { background:radial-gradient(ellipse at 20% 100%,#cd91ff,transparent 68%),linear-gradient(120deg,#5139a3,#221d57 55%,#547cf1); }
+.nx-looks [data-look="Graphite"] span { background:linear-gradient(140deg,#415068,#1b2538); }
+.nx-looks button span::before,.nx-looks button span::after {
+    content:""; position:absolute; inset:16% 47% 27% 12%; border-radius:6px;
+    border:1px solid #ffffff75; background:#ffffff26; box-shadow:inset 0 1px #fff5,0 4px 9px #08133738;
+}
+.nx-looks button span::after { inset:30% 12% 13% 40%; background:#0d183987; }
+.nx-looks [data-look="Graphite"] span::after { background:#212c3f; border-radius:2px; }
+.nx-looks button:is(:hover,[aria-pressed=true]) { border-color:var(--theia-focusBorder); }
+.nx-looks button[aria-pressed=true] { box-shadow:0 0 0 1px var(--theia-focusBorder); }
+.nx-looks button[aria-pressed=true] span::after { content:"✓"; display:grid; place-items:center; color:white; }
+.nx-looks button:focus-visible { outline:2px solid var(--theia-focusBorder); outline-offset:3px; }

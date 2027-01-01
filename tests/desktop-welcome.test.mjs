@@ -288,8 +288,22 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
     for (const mode of ['Dawn', 'Midnight']) {
         await page.getByRole('button', { name: 'Use NEXCODE Glass ' + mode, exact: true }).click();
         await page.waitForFunction(id => document.body.dataset.nxGlass === id, mode.toLowerCase());
+        await page.screenshot({path:'release-evidence/desktop/theme-' + mode + '.png', animations:'disabled'});
+    }
+    const looks = page.getByRole('group', {name:'Glass presets'});
+    const motion = page.getByLabel('Interface motion', {exact:true});
+    await motion.selectOption('reduced');
+    for (const [name, material] of [['Graphite','solid'], ['Iris','frosted'], ['Lagoon','clear']]) {
+        const preset = looks.getByRole('button', {name:'Apply ' + name + ' look'});
+        await preset.click();
+        assert.equal(await preset.getAttribute('aria-pressed'), 'true');
+        assert.equal(await page.getByLabel('Glass material', {exact:true}).inputValue(), material);
+        assert.equal(await motion.inputValue(), 'reduced');
+        await looks.evaluate(el => el.scrollIntoView({block:'center'}));
+        await page.screenshot({path:'release-evidence/desktop/look-' + name + '.png', animations:'disabled'});
     }
     await page.getByLabel('Editor tabs', {exact:true}).selectOption('line');
+    assert.equal(await looks.locator('[aria-pressed=true]').count(), 0);
     await page.getByLabel('Glass highlights', {exact:true}).selectOption('bright');
     await page.getByLabel('Interface motion', {exact:true}).selectOption('smooth');
     await page.locator('body[data-nx-tabs="line"][data-nx-reflection="bright"][data-nx-motion="smooth"]').waitFor();

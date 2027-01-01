@@ -28,12 +28,27 @@ export class CheckpointServiceImpl implements CheckpointService {
         await mkdir(temporary);
         try {
             await this.copyEntries(root, temporary, entries);
-            if (await this.info(checkpointDir)) {
-                throw new Error('Checkpoint ID already exists.');
+            // A Windows file watcher can briefly hold a new directory open.
+            // Retry only publication and revalidate the paths on each attempt.
+            for (let attempt = 0; ; attempt++) {
+                if (attempt) {
+                    await this.checkpointRoot(root, false);
+                    await this.assertDirectory(temporary);
+                }
+                if (await this.info(checkpointDir)) {
+                    throw new Error('Checkpoint ID already exists.');
+                }
+                try {
+                    await rename(temporary, checkpointDir);
+                    break;
+                } catch (error) {
+                    if (process.platform !== 'win32' || attempt >= 5 || !(error instanceof Error)
+                        || !('code' in error) || !['EPERM', 'EBUSY'].includes(String(error.code))) throw error;
+                    await new Promise(resolve => setTimeout(resolve, 40 * 2 ** attempt));
+                }
             }
-            await rename(temporary, checkpointDir);
         } finally {
-            await rm(temporary, { recursive: true, force: true });
+            await rm(temporary, { recursive: true, force: true, maxRetries: 3 });
         }
         return { id: safeId, path: checkpointDir, createdAt: this.creationTime(await lstat(checkpointDir)) };
     }

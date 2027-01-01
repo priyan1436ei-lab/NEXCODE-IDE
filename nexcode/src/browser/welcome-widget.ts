@@ -1,3 +1,4 @@
+import '../../src/browser/welcome-refresh.css';
 import URI from '@theia/core/lib/common/uri';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { BaseWidget, Message } from '@theia/core/lib/browser';
@@ -26,7 +27,7 @@ export class WelcomeWidget extends BaseWidget {
         this.addClass('nexcode-welcome-widget');
 
         const content = document.createElement('main');
-        content.className = 'nexcode-welcome-content';
+        content.className = 'nexcode-welcome-content nx-home';
 
         const heading = document.createElement('h1');
         const actions = document.createElement('div');
@@ -44,9 +45,9 @@ export class WelcomeWidget extends BaseWidget {
         this.addEventListener(openRecent, 'click', () => this.executeWorkspaceCommand('workspace:openRecent'));
 
         const tools = this.createAction('Developer Tools', 'theia-button secondary');
-        tools.onclick = () => { void this.commands.executeCommand('nexcode.tools.choose'); };
+        tools.onclick = () => { void this.commands.executeCommand('nexcode.tools.choose').catch(() => this.setStatus('Could not open Developer Tools.')); };
         const template = this.createAction('From Template', 'theia-button secondary');
-        template.onclick = () => { void this.commands.executeCommand('nexcode.tools.template'); };
+        template.onclick = () => { void this.commands.executeCommand('nexcode.tools.template').catch(() => this.setStatus('Could not open the template picker.')); };
         for (const [button, name] of [[createProject, 'new-folder'], [openFolder, 'folder-opened'],
             [openRecent, 'history'], [template, 'files'], [tools, 'tools']] as const) {
             const icon = document.createElement('span');
@@ -55,8 +56,7 @@ export class WelcomeWidget extends BaseWidget {
             button.title = button.textContent || '';
             button.prepend(icon);
         }
-        actions.append(createProject, openFolder, openRecent, template, tools);
-        actions.style.flexWrap = 'wrap';
+        actions.append(openFolder, createProject, template, openRecent, tools);
 
         const status = document.createElement('p');
         status.className = 'nexcode-welcome-status';
@@ -66,7 +66,15 @@ export class WelcomeWidget extends BaseWidget {
         const start = document.createElement('section');
         start.className = 'nx-start';
         heading.textContent = 'NEXCODE';
-        start.append(heading, actions, status);
+        const mark = document.createElement('span');
+        mark.className = 'nx-crystal';
+        mark.setAttribute('aria-hidden', 'true');
+        heading.prepend(mark);
+        const masthead = document.createElement('header');
+        masthead.className = 'nx-home-banner';
+        const quick = document.createElement('h2');
+        quick.textContent = 'Quick start';
+        start.append(quick, actions, status);
         const recent = document.createElement('section');
         recent.className = 'nx-recent';
         const title = document.createElement('h2');
@@ -75,6 +83,12 @@ export class WelcomeWidget extends BaseWidget {
         filter.type = 'search';
         filter.placeholder = 'Filter projects';
         filter.setAttribute('aria-label', 'Filter recent projects');
+        const search = document.createElement('label');
+        search.className = 'nx-home-search';
+        const magnifier = document.createElement('span');
+        magnifier.className = 'codicon codicon-search';
+        magnifier.setAttribute('aria-hidden', 'true');
+        search.append(magnifier, filter);
         const count = document.createElement('span');
         count.className = 'nx-recent-count';
         count.setAttribute('role', 'status');
@@ -84,17 +98,40 @@ export class WelcomeWidget extends BaseWidget {
         // Generate a single static contour motif per welcome view. No animation or canvas timers.
         const ns = 'http://www.w3.org/2000/svg';
         const landscape = document.createElementNS(ns, 'svg');
-        landscape.setAttribute('viewBox', '0 -24 320 170');
+        landscape.setAttribute('viewBox', '0 0 960 160');
+        landscape.setAttribute('preserveAspectRatio', 'none');
         landscape.setAttribute('aria-hidden', 'true');
         landscape.classList.add('nx-contours');
-        for (let i = 0; i < 36; i++) {
-            const curve = document.createElementNS(ns, 'path');
-            const t = i / 35;
-            curve.setAttribute('d', `M-6 ${93-55*t} C76 ${-68+175*t} 116 ${174-168*t} 185 ${64+10*t} S258 ${-34+180*t} 328 ${65-18*t}`);
-            curve.setAttribute('opacity', String(.42 + .54 * Math.abs(2*t-1)));
-            curve.style.stroke = `color-mix(in srgb, var(--nx-wave-start) ${100-i*100/35}%, var(--nx-wave-end))`;
-            landscape.append(curve);
+        // Overlapping translucent folds share a single coordinate space. The
+        // paths have no global fragment IDs, including in split editor groups.
+        const bands = [
+            ['M0 115 C280 75 356 190 531 94 S701 15 960 75', '#477aff', '#9dcdff'],
+            ['M0 120 C265 167 406 98 568 78 S787 184 960 9', '#53f4e7', '#9ffeff'],
+            ['M0 160 C434 158 436 15 617 95 S825 72 960 54', '#1535b2', '#64cfff'],
+            ['M0 148 C304 125 515 192 668 88 S859 159 960 96', '#9780fb', '#d5c4ff'],
+            ['M0 146 C400 86 579 239 818 96 Q905 47 960 79', '#113776', '#80baff']
+        ];
+        for (const [path, fill, edge] of bands) {
+            const fold = document.createElementNS(ns, 'path');
+            fold.setAttribute('d', path + ' V170 H0 Z');
+            fold.style.fill = fill;
+            fold.style.fillOpacity = '.48';
+            fold.style.stroke = edge;
+            fold.style.strokeWidth = '1.5';
+            landscape.append(fold);
         }
+        for (let i = 0; i < 19; i++) {
+            const line = document.createElementNS(ns, 'path');
+            line.setAttribute('d', `M240 156 C480 ${202-i*5} 519 ${28+i*4} 664 ${64+i*3} S854 ${155-i*6} 968 ${-8+i*4}`);
+            line.style.stroke = i === 0 ? '#ffffff' : '#c2fbff';
+            line.style.strokeOpacity = i === 0 ? '.92' : '.34';
+            line.style.strokeWidth = i === 0 ? '2' : '.8';
+            landscape.append(line);
+        }
+        masthead.append(landscape, heading);
+        const artwork = document.createElement('div');
+        artwork.className = 'nx-home-art';
+        artwork.setAttribute('aria-hidden', 'true');
         const dock = document.createElement('nav');
         dock.className = 'nx-launch';
         dock.setAttribute('aria-label', 'Workbench shortcuts');
@@ -119,8 +156,8 @@ export class WelcomeWidget extends BaseWidget {
             dock.append(button);
         }
         list.textContent = 'Loading recent projects…';
-        recent.append(title, filter, list);
-        content.append(start, recent, dock);
+        recent.append(title, search, list);
+        content.append(masthead, start, recent, dock);
         void this.workspaceService.recentWorkspaces().then(paths => {
             if (this.isDisposed) return;
             const projects = Array.from(new Set(paths)).filter(path => path.startsWith('file:')).map(path => new URI(path));
@@ -136,6 +173,10 @@ export class WelcomeWidget extends BaseWidget {
                     const location = document.createElement('small');
                     location.textContent = uri.path.dir.fsPath();
                     button.title = uri.path.fsPath();
+                    const folder = document.createElement('span');
+                    folder.className = 'codicon codicon-folder';
+                    folder.setAttribute('aria-hidden', 'true');
+                    button.prepend(folder);
                     button.append(location);
                     button.onclick = () => {
                         void this.workspaceService.openWorkspace(uri).catch(() => this.setStatus('Cannot open this project. Check its location.'));
@@ -153,7 +194,7 @@ export class WelcomeWidget extends BaseWidget {
                     list.append(more);
                 }
                 if (!list.childElementCount) {
-                    if (!query) list.append(landscape);
+                    if (!query) list.append(artwork);
                     const empty = document.createElement('p');
                     empty.className = 'nx-empty-recent';
                     empty.textContent = query ? 'No matching projects.' : 'Projects you open will appear here.';

@@ -288,8 +288,29 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
     for (const mode of ['Dawn', 'Midnight']) {
         await page.getByRole('button', { name: 'Use NEXCODE Glass ' + mode, exact: true }).click();
         await page.waitForFunction(id => document.body.dataset.nxGlass === id, mode.toLowerCase());
+        await page.screenshot({path:'release-evidence/desktop/theme-' + mode + '.png', animations:'disabled'});
     }
+    const looks = page.getByRole('group', {name:'Glass presets'});
+    const motion = page.getByLabel('Interface motion', {exact:true});
+    await motion.selectOption('reduced');
+    for (const [name, material] of [['Graphite','solid'], ['Iris','frosted'], ['Lagoon','clear']]) {
+        const preset = looks.getByRole('button', {name:'Apply ' + name + ' look'});
+        await preset.click();
+        assert.equal(await preset.getAttribute('aria-pressed'), 'true');
+        assert.equal(await page.getByLabel('Glass material', {exact:true}).inputValue(), material);
+        assert.equal(await motion.inputValue(), 'reduced');
+        await looks.evaluate(el => el.scrollIntoView({block:'center'}));
+        await page.screenshot({path:'release-evidence/desktop/look-' + name + '.png', animations:'disabled'});
+    }
+    await page.getByRole('button', {name:'Save my look', exact:true}).click();
+    await looks.getByRole('button', {name:'Apply Graphite look'}).click();
+    assert.equal(await page.getByLabel('Glass material', {exact:true}).inputValue(), 'solid');
+    await page.getByRole('button', {name:'Apply my look', exact:true}).click();
+    assert.equal(await page.getByLabel('Glass material', {exact:true}).inputValue(), 'clear');
+    assert.equal(await motion.inputValue(), 'reduced');
+    await page.screenshot({path:'release-evidence/desktop/personal-glass.png', animations:'disabled'});
     await page.getByLabel('Editor tabs', {exact:true}).selectOption('line');
+    assert.equal(await looks.locator('[aria-pressed=true]').count(), 0);
     await page.getByLabel('Glass highlights', {exact:true}).selectOption('bright');
     await page.getByLabel('Interface motion', {exact:true}).selectOption('smooth');
     await page.locator('body[data-nx-tabs="line"][data-nx-reflection="bright"][data-nx-motion="smooth"]').waitFor();
@@ -327,6 +348,17 @@ test('persists NEXCODE appearance settings', { timeout: 90_000 }, async t => {
     await catalog.getByLabel('Filter extensions').fill('');
     assert.ok(await catalog.locator('.nx-discovery-result:visible').count() > 0);
     await page.screenshot({ path: 'release-evidence/desktop/extension-discovery.png' });
+    const source = catalog.getByLabel('Extension source');
+    await source.selectOption('local');
+    assert.equal(await catalog.getByLabel('Extension category').isVisible(), false);
+    assert.equal(await catalog.getByRole('button', {name:/Search registry/}).count(), 0);
+    await page.screenshot({path:'release-evidence/desktop/extensions-local.png'});
+    await catalog.getByLabel('Filter extensions').fill('no-such-nx-package-998');
+    await catalog.getByText(/No matching extensions/).waitFor({timeout:5000});
+    await catalog.getByRole('button', {name:'Clear filters'}).click();
+    assert.equal(await catalog.getByLabel('Filter extensions').inputValue(), '');
+    await source.selectOption('topics');
+    assert.equal(await catalog.getByLabel('Extension category').inputValue(), '');
     await catalog.getByRole('button', { name: 'Close', exact: true }).click();
     await page.getByRole('button', { name: 'Customize workspace toolbar' }).click();
     const toolbar = page.getByRole('dialog', { name: 'Workspace toolbar' });
@@ -437,16 +469,33 @@ test('shows and updates action permissions', { timeout: 90_000 }, async t => {
 
     await page.getByLabel('Network access', { exact: true }).selectOption('deny');
     await page.getByLabel('File deletion', { exact: true }).selectOption('ask');
-    await page.getByLabel('Shell commands', { exact: true }).selectOption('allow');
+    const shellMode = page.getByLabel('Shell commands', {exact:true});
+    page.once('dialog', dialog => void dialog.dismiss());
+    await shellMode.selectOption('allow');
+    assert.equal(await shellMode.inputValue(), 'ask');
+    page.once('dialog', dialog => void dialog.accept());
+    await shellMode.selectOption('allow');
 
     await page.getByLabel('Network access', { exact: true }).waitFor({ timeout: 30_000 });
     assert.equal(await page.getByLabel('Network access', { exact: true }).inputValue(), 'deny');
     assert.equal(await page.getByLabel('File deletion', { exact: true }).inputValue(), 'ask');
     assert.equal(await page.getByLabel('Shell commands', { exact: true }).inputValue(), 'allow');
+    const policy = page.locator('.nexcode-permissions-content');
+    await policy.getByRole('button', {name:'Change Allow to Ask'}).click();
+    assert.equal(await shellMode.inputValue(), 'ask');
+    assert.equal(await policy.getByLabel('Network access').inputValue(), 'deny');
+    await policy.getByRole('button', {name:'Deny all'}).click();
+    assert.deepEqual(await policy.locator('select').evaluateAll(nodes => nodes.map(n => n.value)), Array(8).fill('deny'));
+    await page.screenshot({path:'release-evidence/desktop/workspace-permissions.png'});
+    await policy.getByLabel('Workspace reads').selectOption('ask');
 
     await page.getByText('View', { exact: true }).click();
     await page.getByRole('menuitem', { name: 'Security', exact: true }).click();
     await page.getByText('Security Studio', { exact: true }).waitFor({ timeout: 30_000 });
+    page.once('dialog', dialog => void dialog.dismiss());
+    await page.getByRole('button', { name: 'Scan Workspace Secrets', exact: true }).click();
+    await page.getByText('Scan cancelled.', {exact:true}).waitFor({timeout:6000});
+    page.once('dialog', dialog => void dialog.accept());
     await page.getByRole('button', { name: 'Scan Workspace Secrets', exact: true }).click();
     await page.getByText('Scan complete. 1 likely secret pattern found.', { exact: true }).waitFor({ timeout: 30_000 });
     const securityContent = await page.locator('.nexcode-security-content').innerText();
@@ -462,14 +511,14 @@ test('loads a bounded loopback Design preview', { timeout: 90_000 }, async t => 
     t.after(() => cleanupDirectory(workspaceDir));
     const server = createServer((_request, response) => {
         response.setHeader('Content-Type', 'text/html');
-        response.end('<html><body><button>NEXCODE PREVIEW BUTTON</button><script>document.querySelector("button").onclick=()=>parent.postMessage({type:"nexcode:component-selected",tag:"button",label:"Preview button",sourceHint:"src/App.tsx"},"*")</script></body></html>');
+        response.end('<html><body><button>NEXCODE PREVIEW BUTTON</button><script>const trigger=document.querySelector("button");trigger.onclick=()=>{trigger.textContent="Selection sent";parent.postMessage({type:"nexcode:component-selected",tag:"button",label:"Preview button",sourceHint:"src/App.tsx"},"*")}</script></body></html>');
     });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     t.after(() => new Promise(resolve => server.close(resolve)));
     const address = server.address();
     assert.ok(address && typeof address !== 'string');
 
-    const { page } = await openWorkbench(t, workspaceDir);
+    const { page, app } = await openWorkbench(t, workspaceDir);
     await page.getByRole('button', { name: 'Open Folder' }).click();
     const trustPrompt = page.getByRole('button', { name: "No, I don't trust the authors" });
     await trustPrompt.waitFor({ timeout: 30_000 });
@@ -485,7 +534,27 @@ test('loads a bounded loopback Design preview', { timeout: 90_000 }, async t => 
     await page.getByRole('button', { name: 'Load Preview', exact: true }).click();
     await page.getByText(/Preview requested: http:\/\/127\.0\.0\.1:/).waitFor({ timeout: 30_000 });
     await page.locator('.nexcode-design-frame').waitFor({ timeout: 30_000 });
-    await page.frameLocator('.nexcode-design-frame').getByRole('button', { name: 'NEXCODE PREVIEW BUTTON' }).click();
+    const previewFrame = page.frameLocator('.nexcode-design-frame');
+    const target = previewFrame.getByRole('button', {name:'NEXCODE PREVIEW BUTTON'});
+    await target.waitFor({state:'visible', timeout:15000});
+    await page.screenshot({path:'release-evidence/desktop/design-ready.png'});
+    // Resolve each rectangle in its own viewport to avoid nested scroll offsets.
+    const host = page.locator('.nexcode-design-frame');
+    await host.evaluate(el => el.scrollIntoView({block:'nearest',behavior:'instant'}));
+    const outer = await host.evaluate(el => {
+        const box = el.getBoundingClientRect();
+        return {x:box.left + el.clientLeft, y:box.top + el.clientTop};
+    });
+    const inner = await target.evaluate(el => {
+        const box = el.getBoundingClientRect();
+        return {x:box.left + box.width/2, y:box.top + box.height/2};
+    });
+    const x = outer.x + inner.x, y = outer.y + inner.y;
+    assert.ok(await host.evaluate((el, p) => document.elementFromPoint(p.x,p.y) === el, {x,y}));
+    await page.mouse.move(x, y);
+    await page.screenshot({path:'release-evidence/desktop/design-hover.png'});
+    await page.mouse.click(x,y,{delay:100});
+    await previewFrame.getByRole('button', {name:'Selection sent'}).waitFor({timeout:5000});
     await page.getByText(/button: Preview button.*src\/App.tsx/).waitFor({ timeout: 30_000 });
     await page.screenshot({path:'release-evidence/desktop/design-live.png'});
     await page.getByRole('button', {name:'Stop preview'}).click();
@@ -1699,6 +1768,15 @@ test('shows Git branch and commits changes through the workbench', { timeout: 90
     await Promise.all(Array.from({ length: 104 }, (_, i) =>
         writeFile(path.join(workspaceDir, 'page-' + i + '.txt'), 'new file')));
     await page.getByText('1–100 of 105 paths', { exact: true }).waitFor({ timeout: 30000 });
+    const pathSearch = page.getByLabel('Filter changed paths', {exact:true});
+    await pathSearch.fill('UNTOUCHED');
+    await page.getByText('1 of 105 paths match', {exact:true}).waitFor({timeout:8000});
+    await pathSearch.press('Enter');
+    await page.getByText('Reviewed unstaged diff for untouched.txt.', {exact:true}).waitFor({timeout:12000});
+    await page.screenshot({path:'release-evidence/desktop/git-filter.png'});
+    await pathSearch.fill('nonexistent-file-1234567');
+    await page.getByText('0 of 105 paths match', {exact:true}).waitFor({timeout:5000});
+    await pathSearch.fill('');
     await page.getByRole('button', { name: 'Next paths', exact: true }).click();
     await page.getByText('101–105 of 105 paths', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Review untracked diff for untouched.txt' }).waitFor();

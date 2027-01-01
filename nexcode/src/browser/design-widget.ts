@@ -77,9 +77,12 @@ export class DesignWidget extends StudioWidget {
         const empty = document.createElement('div');
         empty.className = 'nx-preview-empty';
         empty.textContent = 'Start your local app, enter its localhost URL above, then choose Load Preview.';
+        const viewport = document.createElement('div');
+        viewport.style.overflow = 'auto';
+        frame.style.transform = 'translateZ(0)';
         const active = (enabled: boolean) => {
             empty.hidden = enabled;
-            frame.hidden = !enabled;
+            viewport.replaceChildren(enabled ? frame : empty);
             stop.disabled = size.disabled = !enabled;
             selection.hidden = !enabled;
         };
@@ -93,16 +96,10 @@ export class DesignWidget extends StudioWidget {
         };
         stop.onclick = clear;
         this.toDispose.push(this.permissions.onDidChange(() => { if (this.permissions.get('network') === 'deny') clear(); }));
-        const viewport = document.createElement('div');
-        viewport.style.overflow = 'auto';
-        viewport.append(empty, frame);
-        content.append(heading, form, size, stop, status, note, viewport, selection);
-        this.addEventListener(frame, 'load', () => {
-            if (frame.hasAttribute('src')) {
-                status.textContent = 'Preview requested: ' + new URL(frame.src).origin +
-                    ' · Blank page? Check your server port and whether the app allows embedding.';
-            }
-        });
+        const controls = document.createElement('div');
+        controls.className = 'nx-preview-controls';
+        controls.append(size, stop);
+        content.append(heading, form, controls, status, note, viewport, selection);
         this.node.append(content);
 
         this.addEventListener(form, 'submit', event => {
@@ -130,9 +127,12 @@ export class DesignWidget extends StudioWidget {
             const mode = await this.securityService.managedNetworkMode();
             if (this.isDisposed || generation !== this.generation) return;
             enforceNetworkMode(mode, parsed.toString());
-            active(true);
+            // Finalize the header before showing the frame. A load-time text wrap
+            // can move a small target between pointer down and pointer up.
+            status.textContent = 'Preview requested: ' + parsed.origin +
+                ' · Blank page? Check your server port and whether the app allows embedding.';
             frame.src = parsed.toString();
-            status.textContent = `Preview requested: ${parsed.origin}`;
+            active(true);
         } catch (error) {
             if (this.isDisposed || generation !== this.generation) return;
             frame.removeAttribute('src');

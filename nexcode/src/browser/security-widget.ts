@@ -7,6 +7,7 @@ import { PermissionService } from './permission-service';
 
 @injectable()
 export class SecurityWidget extends StudioWidget {
+    private scanId = 0;
     static readonly ID = 'nexcode.security';
 
     constructor(
@@ -65,6 +66,11 @@ export class SecurityWidget extends StudioWidget {
         content.append(heading, note, scan, status, findings, auditTitle, refreshAudit, auditStatus, auditList);
         this.node.append(content);
 
+        this.toDispose.push(this.permissions.onDidChange(() => {
+            this.scanId++;
+            findings.replaceChildren();
+            status.textContent = 'Access changed. Run a new scan to see results.';
+        }));
         this.addEventListener(scan, 'click', () => {
             void this.scanWorkspace(scan, status, findings);
         });
@@ -75,6 +81,8 @@ export class SecurityWidget extends StudioWidget {
         status: HTMLElement,
         findingsList: HTMLUListElement
     ): Promise<void> {
+        const id = ++this.scanId;
+        const current = () => !this.isDisposed && this.scanId === id;
         scan.disabled = true;
         findingsList.replaceChildren();
         status.textContent = 'Scanning workspace files...';
@@ -87,13 +95,21 @@ export class SecurityWidget extends StudioWidget {
             if (roots.length === 0) {
                 throw new Error('Open a workspace before scanning for secrets.');
             }
+            if (!current()) return;
+            const mode = this.permissions.get('workspace-read');
+            if (mode === 'deny') throw new Error('Workspace reads are denied.');
+            if (mode === 'ask' && !window.confirm('Read files in the first workspace folder for this secret scan?')) {
+                status.textContent = 'Scan cancelled.';
+                return;
+            }
             const findings = await this.security.scanSecrets(roots[0].resource.path.fsPath());
+            if (!current() || this.permissions.get('workspace-read') !== mode) return;
             this.renderFindings(findings, findingsList);
             status.textContent = findings.length === 0
                 ? 'Scan complete. No likely secret patterns found in scanned files.'
                 : `Scan complete. ${findings.length} likely secret pattern${findings.length === 1 ? '' : 's'} found.`;
         } catch (error) {
-            status.textContent = `Secret scan failed: ${error instanceof Error ? error.message : String(error)}`;
+            if (current()) status.textContent = `Secret scan failed: ${error instanceof Error ? error.message : String(error)}`;
         } finally {
             scan.disabled = false;
         }

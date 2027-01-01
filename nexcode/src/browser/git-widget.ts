@@ -96,6 +96,12 @@ export class GitWidget extends StudioWidget {
         status.setAttribute('role', 'status');
         const result = document.createElement('pre');
         result.className = 'nexcode-git-result';
+        const filter = document.createElement('input');
+        filter.type = 'search';
+        filter.placeholder = 'Filter paths';
+        filter.setAttribute('aria-label', 'Filter changed paths');
+        const count = document.createElement('div');
+        count.setAttribute('role', 'status');
         const rows = document.createElement('div');
         rows.className = 'nexcode-git-paths';
         rows.setAttribute('role', 'group');
@@ -141,7 +147,7 @@ export class GitWidget extends StudioWidget {
         result.tabIndex = 0;
         result.setAttribute('aria-label', 'Git review');
         // Keep the disclosure stationary while the asynchronous status wraps.
-        content.append(title, branches, status, rows, pager, filePath, stagedDiffLabel,
+        content.append(title, branches, status, filter, count, rows, pager, filePath, stagedDiffLabel,
             actions, resolution, feedback, result, staging, commitInput, commit);
         this.node.append(content);
 
@@ -186,6 +192,8 @@ export class GitWidget extends StudioWidget {
             inspecting = queued = false;
             rowKey = branchKey = '';
             changes = [];
+            filter.value = count.textContent = '';
+            count.hidden = true;
             conflictPaths.clear();
             resolution.hidden = true;
             offset = 0;
@@ -297,11 +305,15 @@ export class GitWidget extends StudioWidget {
         };
         // Bound DOM work even when generated files add thousands of paths.
         const renderPage = (start: number): void => {
-            const last = Math.max(0, Math.ceil(changes.length / pageSize) - 1);
+            const query = filter.value.trim().toLowerCase().split('\\').join('/');
+            const paths = query ? changes.filter(entry => entry.path.toLowerCase().includes(query)) : changes;
+            count.hidden = !query;
+            count.textContent = query ? paths.length + ' of ' + changes.length + ' paths match' : '';
+            const last = Math.max(0, Math.ceil(paths.length / pageSize) - 1);
             offset = Math.max(0, Math.min(start, last * pageSize));
-            const end = Math.min(changes.length, offset + pageSize);
+            const end = Math.min(paths.length, offset + pageSize);
             const fragment = document.createDocumentFragment();
-            for (const entry of changes.slice(offset, end)) {
+            for (const entry of paths.slice(offset, end)) {
                 if (conflictPaths.has(entry.path)) appendRow(fragment, entry.path, 'conflict');
                 else if (entry.status === '??') appendRow(fragment, entry.path, 'untracked');
                 else {
@@ -311,10 +323,17 @@ export class GitWidget extends StudioWidget {
             }
             rows.replaceChildren(fragment);
             reflectSelection();
-            pager.hidden = changes.length <= pageSize;
-            range.textContent = pager.hidden ? '' : (offset + 1) + '–' + end + ' of ' + changes.length + ' paths';
+            pager.hidden = paths.length <= pageSize;
+            range.textContent = pager.hidden ? '' : (offset + 1) + '–' + end + ' of ' + paths.length + ' paths';
             previous.disabled = !offset;
-            next.disabled = end === changes.length;
+            next.disabled = end === paths.length;
+        };
+        filter.oninput = () => { renderPage(0); rows.scrollTop = 0; };
+        filter.onkeydown = event => {
+            if (event.key === 'Enter' && !event.isComposing) {
+                event.preventDefault();
+                rows.querySelector('button')?.click();
+            }
         };
         previous.onclick = () => { renderPage(offset - pageSize); rows.scrollTop = 0; };
         next.onclick = () => { renderPage(offset + pageSize); rows.scrollTop = 0; };
@@ -379,7 +398,7 @@ export class GitWidget extends StudioWidget {
                 if (!preview) {
                     result.textContent = ['BRANCH', git.branch, '', 'CONFLICTS',
                         git.conflicts.map(entry => entry.status + ' ' + entry.path).join('\n') || 'none',
-                        '', 'DIFF STAT', git.diff || 'no unstaged diff', '', 'RECENT COMMITS',
+                        '', 'STAGED DIFF STAT', git.stagedDiff || 'no staged diff', '', 'DIFF STAT', git.diff || 'no unstaged diff', '', 'RECENT COMMITS',
                         git.log.join('\n') || 'no commits'].join('\n');
                 } else if (automatic && initialAction === action) {
                     await review(true);

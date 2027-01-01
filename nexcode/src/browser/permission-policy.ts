@@ -23,6 +23,16 @@ const defaultPermissions: Record<PermissionKind, PermissionMode> = {
     deploy: 'deny'
 };
 
+// Bulk changes may only reduce access. Existing denials survive both actions.
+export function restrictPolicy(current: typeof defaultPermissions, action: 'review' | 'deny'): typeof defaultPermissions {
+    const next = { ...current };
+    for (const kind of Object.keys(defaultPermissions) as PermissionKind[]) {
+        if (action === 'deny') next[kind] = 'deny';
+        else if (current[kind] === 'allow') next[kind] = 'ask';
+    }
+    return next;
+}
+
 export function policyKey(workspace: string): string {
     return 'nexcode.permissions.v2:' + encodeURIComponent(workspace || 'no-workspace');
 }

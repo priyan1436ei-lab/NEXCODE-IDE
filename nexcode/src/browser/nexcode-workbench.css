@@ -802,3 +802,15 @@ dialog.nx-studios { width:min(730px,95vw); padding:18px; }
 .nx-studios input { margin-block:12px; }
 .nx-studios h3 { color:var(--theia-textLink-foreground); }
 .nx-response { font-variant-numeric:tabular-nums; }
+
+body[data-nx-glass] dialog.nx-discovery::backdrop { background:#040c1b85; }
+body[data-nx-glass]:not([data-nx-material="solid"],[data-nx-depth="quiet"]) dialog.nx-discovery::backdrop {
+    backdrop-filter:blur(12px) saturate(120%);
+}
+dialog.nx-discovery { width:min(780px,95vw); }
+.nx-discovery :is(select,input,button) { font:inherit; margin:0; min-height:32px; }
+.nx-discovery select { background:var(--theia-dropdown-background); color:var(--theia-dropdown-foreground); padding:4px 8px; }
+.nx-discovery-result { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; padding:8px; gap:6px; border-bottom:1px solid var(--theia-widget-border); }
+.nx-discovery-result strong + span { color:var(--theia-descriptionForeground); }
+.nx-discovery :focus-visible { outline:2px solid var(--theia-focusBorder); outline-offset:1px; }
+.nx-discovery [hidden] { display:none; }

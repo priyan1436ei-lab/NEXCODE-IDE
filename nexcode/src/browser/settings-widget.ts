@@ -134,21 +134,128 @@ export class SettingsWidget extends StudioWidget {
         const heading = document.createElement('h3');
         heading.textContent = 'Liquid Glass';
         const hint = document.createElement('p');
-        hint.textContent = 'Choose a Glass theme for transparency and spacing controls. Agent text changes apply to every theme. These controls stay on this device.';
+        hint.textContent = 'Select a Glass theme above, then pick a look or adjust individual controls. The three presets keep your text size, spacing and motion preferences.';
         const status = document.createElement('p');
         status.setAttribute('role', 'status');
         section.append(heading, hint);
         const settings = loadGlass();
         const inputs = new Map<keyof typeof settings, HTMLSelectElement>();
-        const save = (): void => {
+        const looks = document.createElement('div');
+        looks.className = 'nx-looks';
+        looks.setAttribute('role', 'group');
+        looks.setAttribute('aria-label', 'Glass presets');
+        section.append(looks);
+        const presets = [
+            { name: 'Lagoon', hint: 'Clear · Deep glow', values: { accent: 'mint', material: 'clear', depth: 'deep', lighting: 'tide', shape: 'round', tabs: 'pill', reflection: 'bright' } },
+            { name: 'Iris', hint: 'Frosted · Soft light', values: { accent: 'violet', material: 'frosted', depth: 'prism', lighting: 'aurora', shape: 'soft', tabs: 'pill', reflection: 'soft' } },
+            { name: 'Graphite', hint: 'Solid · Low effects', values: { accent: 'blue', material: 'solid', depth: 'quiet', lighting: 'neutral', shape: 'square', tabs: 'line', reflection: 'flat' } }
+        ];
+        const indicators = presets.map(({name, hint, values}) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.dataset.look = name;
+            button.setAttribute('aria-label', 'Apply ' + name + ' look');
+            const swatch = document.createElement('span');
+            swatch.setAttribute('aria-hidden', 'true');
+            const caption = document.createElement('small');
+            caption.textContent = hint;
+            button.append(swatch, name, caption);
+            looks.append(button);
+            button.onclick = () => {
+                Object.assign(settings, values);
+                for (const [key, select] of inputs) select.value = settings[key];
+                save();
+            };
+            return () => button.setAttribute('aria-pressed', String(
+                (Object.keys(values) as (keyof typeof values)[]).every(key => settings[key] === values[key])));
+        });
+        const updateLooks = () => indicators.forEach(update => update());
+        updateLooks();
+        const save = (message = 'Glass preferences saved.'): void => {
+            updateLooks();
             applyGlass(settings);
             try {
                 localStorage.setItem(glassStorageKey, JSON.stringify(settings));
-                status.textContent = 'Glass preferences saved.';
+                status.textContent = message;
             } catch {
                 status.textContent = 'Local storage unavailable. Changes apply until you reload.';
             }
         };
+        const slotKey = glassStorageKey + '.personal';
+        const slot = document.createElement('div');
+        slot.className = 'nx-personal-look';
+        slot.setAttribute('role', 'group');
+        slot.setAttribute('aria-label', 'Personal glass look');
+        const description = document.createElement('span');
+        const slotTitle = document.createElement('strong');
+        slotTitle.textContent = 'My look';
+        const summary = document.createElement('small');
+        summary.setAttribute('role', 'status');
+        description.append(slotTitle, summary);
+        const store = document.createElement('button');
+        store.type = 'button';
+        store.className = 'theia-button secondary';
+        store.textContent = 'Save my look';
+        store.title = 'Save all Liquid Glass settings on this device, including text size, spacing and motion.';
+        const restore = document.createElement('button');
+        restore.type = 'button';
+        restore.className = 'theia-button';
+        restore.textContent = 'Apply my look';
+        restore.title = 'Restore saved Liquid Glass settings. The current color theme stays selected.';
+        slot.append(description, store, restore);
+        section.append(slot);
+        // Copy only known appearance fields. Never merge raw local storage into settings.
+        const readLook = (): typeof settings | undefined => {
+            restore.disabled = true;
+            let raw: string | null;
+            try { raw = localStorage.getItem(slotKey); }
+            catch {
+                summary.textContent = 'Local storage unavailable.';
+                return;
+            }
+            if (raw === null) {
+                summary.textContent = 'Save all glass controls on this device.';
+                return;
+            }
+            try {
+                const data = JSON.parse(raw);
+                if (!data || typeof data !== 'object' || Array.isArray(data)
+                    || Object.keys(data).length !== glassFields.length) throw new Error();
+                const result = { ...defaultGlass };
+                for (const { key, options } of glassFields) {
+                    if (!Object.prototype.hasOwnProperty.call(data, key)
+                        || !options.some(([value]) => data[key] === value)) throw new Error();
+                    result[key] = data[key];
+                }
+                const accent = glassFields.find(field => field.key === 'accent')?.options.find(([id]) => id === result.accent);
+                summary.textContent = [accent?.[1], result.material, result.uiSize + ' px'].join(' · ');
+                restore.disabled = false;
+                return result;
+            } catch {
+                summary.textContent = 'Invalid saved look. Save again to replace it.';
+                return;
+            }
+        };
+        readLook();
+        this.addEventListener(store, 'click', () => {
+            try {
+                const previous = readLook();
+                if (previous && glassFields.some(({key}) => previous[key] !== settings[key])
+                    && !window.confirm('Replace your saved glass look on this device?')) return;
+                localStorage.setItem(slotKey, JSON.stringify(settings));
+                if (readLook()) summary.textContent = 'Saved · ' + summary.textContent;
+            } catch {
+                summary.textContent = 'Save failed. Check local storage access.';
+            }
+        });
+        this.addEventListener(restore, 'click', () => {
+            const look = readLook();
+            if (!look) return;
+            Object.assign(settings, look);
+            for (const [key, select] of inputs) select.value = settings[key];
+            save('Saved look applied.');
+            summary.textContent = 'Applied · ' + summary.textContent;
+        });
         for (const { key, label, options } of glassFields) {
             const row = document.createElement('label');
             row.textContent = label;
@@ -165,8 +272,10 @@ export class SettingsWidget extends StudioWidget {
             section.append(row);
         }
         const sync = (event: StorageEvent) => {
+            if (event.key === slotKey || event.key === null) readLook();
             if (event.key !== glassStorageKey && event.key !== null) return;
             Object.assign(settings, loadGlass());
+            updateLooks();
             for (const [key, select] of inputs) select.value = settings[key];
             status.textContent = 'Appearance updated from another window.';
         };

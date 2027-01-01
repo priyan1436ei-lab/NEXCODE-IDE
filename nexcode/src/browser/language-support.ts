@@ -11,9 +11,17 @@ export interface LanguageSupportEntry {
 
 export const initialLanguageSupport: LanguageSupportEntry[] = [
     {
+        language: 'Python',
+        extensions: ['.py'],
+        lsp: 'experimental',
+        dap: 'experimental',
+        completion: 'experimental',
+        formatting: 'planned'
+    },
+    {
         language: 'TypeScript',
         extensions: ['.ts', '.tsx'],
-        lsp: 'planned',
+        lsp: 'experimental',
         dap: 'planned',
         completion: 'builtin',
         formatting: 'builtin'
@@ -21,7 +29,7 @@ export const initialLanguageSupport: LanguageSupportEntry[] = [
     {
         language: 'JavaScript',
         extensions: ['.js', '.jsx', '.mjs', '.cjs'],
-        lsp: 'planned',
+        lsp: 'experimental',
         dap: 'planned',
         completion: 'builtin',
         formatting: 'builtin'

@@ -56,7 +56,7 @@ desktop application and Windows installer must be qualified on the new commit.
 | DAP | Integrated debug adapter, trusted launch, breakpoints, scopes, stepping, cleanup |
 | Extensions | Trusted provenance, compatibility, integrity, lifecycle and plugin host policy |
 | Agent isolation | OS-enforced worker filesystem/network/process restrictions, task ownership and cancellation |
-| Credentials | OS-backed vault and explicit credential lifecycle; current session-only mode retained |
+| Credentials | Theia KeyStore for workspace/provider/endpoint-scoped AI credentials with a Model Studio remove-key action; OS-vault persistence depends on provider availability and may fall back to memory; audit reporting and provider credential rotation remain pending |
 | Audit | Additional action coverage, fail-closed trusted-root RPC policy, retention controls and tamper-resistant external export |
 | Crash recovery | Durable change journal and restart-safe checkpoint recovery |
 | Sign/update | Actual signing certificate, verified update manifest, signed installation, rollback |

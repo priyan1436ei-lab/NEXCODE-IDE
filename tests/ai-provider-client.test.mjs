@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
     createChatRequest,
+    aiCredentialAccount,
     createModelListRequest,
     extractAvailableModels,
     extractChatContent,
@@ -184,6 +185,16 @@ test('stores only a validated provider, endpoint, and model selection', () => {
 
     storage.setItem(aiModelSelectionStorageKey, JSON.stringify({ ...selection, apiKey: 'secret' }));
     assert.throws(() => readAIModelSelection(storage), /invalid shape/);
+});
+
+test('scopes AI credentials to the workspace, provider, and endpoint', () => {
+    assert.equal(
+        aiCredentialAccount('C:\\Work\\Project', 'openai-compatible', 'https://api.example.test/v1/'),
+        'NEXCODE.AI:C%3A%5CWork%5CProject:openai-compatible:https%3A%2F%2Fapi.example.test%2Fv1'
+    );
+    assert.throws(() => aiCredentialAccount('', 'gemini', 'https://generativelanguage.googleapis.com/v1beta'), /Open a workspace/);
+    assert.throws(() => aiCredentialAccount('C:\\Work', 'anthropic', 'http://api.example.test/v1'), /require HTTPS/);
+    assert.throws(() => aiCredentialAccount('C:\\Work', 'openai-compatible', 'https://user:pass@api.example.test/v1'), /without embedded credentials/);
 });
 
 test('extracts supported Ollama and OpenAI-compatible response content', () => {

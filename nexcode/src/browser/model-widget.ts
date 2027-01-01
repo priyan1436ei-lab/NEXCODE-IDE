@@ -1,12 +1,15 @@
 import { StudioWidget } from './studio-widget';
+import { KeyStoreService } from '@theia/core/lib/common/key-store';
 import { enforceNetworkMode } from '../common/managed-network';
 import { SecurityService } from '../common/security-service';
 import { WorkspaceSession } from './workspace-session';
+import { WorkspaceTrustService } from '@theia/workspace/lib/browser/workspace-trust-service';
 import { checkProviderAccess, selectionEvent, workspaceModels } from './model-session';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { PermissionService } from './permission-service';
 import { providerCapabilities } from './provider-capabilities';
 import {
+    aiCredentialAccount,
     createModelListRequest,
     defaultAIProviderEndpoints,
     extractAvailableModels,
@@ -18,10 +21,13 @@ export class ModelWidget extends StudioWidget {
     static readonly ID = 'nexcode.model';
     private discoveryRequest?: AbortController;
     private discovered?: { provider: string; endpoint: string; models: Set<string> };
+    private credentialLookup = 0;
 
     constructor(@inject(SecurityService) private readonly securityService: SecurityService,
         @inject(WorkspaceSession) private readonly session: WorkspaceSession,
-        @inject(PermissionService) private readonly permissions: PermissionService) {
+        @inject(PermissionService) private readonly permissions: PermissionService,
+        @inject(KeyStoreService) private readonly credentialStore: KeyStoreService,
+        @inject(WorkspaceTrustService) private readonly trust: WorkspaceTrustService) {
         super();
         this.id = ModelWidget.ID;
         this.title.label = 'Models';
@@ -64,7 +70,7 @@ export class ModelWidget extends StudioWidget {
         apiKey.className = 'nexcode-model-api-key';
         apiKey.type = 'password';
         apiKey.autocomplete = 'off';
-        apiKey.placeholder = 'API key (current session only)';
+        apiKey.placeholder = 'API key (saved securely)';
         apiKey.setAttribute('aria-label', 'Model API key');
         apiKey.disabled = true;
 
@@ -91,11 +97,16 @@ export class ModelWidget extends StudioWidget {
         useModel.type = 'button';
         useModel.textContent = 'Use Selected Model in Agent';
         useModel.disabled = true;
+        const removeKey = document.createElement('button');
+        removeKey.className = 'theia-button secondary';
+        removeKey.type = 'button';
+        removeKey.textContent = 'Remove Saved API Key';
+        removeKey.disabled = true;
 
         const note = document.createElement('small');
         note.style.gridColumn = '1 / -1';
-        note.textContent = 'In Ask mode, Discover Models permits one request to the displayed local endpoint. Remote destinations require confirmation.';
-        form.append(provider, endpoint, apiKey, note, test, cancel);
+        note.textContent = 'In Ask mode, Discover Models permits one request to the displayed local endpoint. Remote destinations require confirmation. Theia uses the OS credential vault when available; otherwise keys remain in app memory and are lost on exit.';
+        form.append(provider, endpoint, apiKey, note, test, cancel, removeKey);
         content.append(heading, capability, form, status, modelList, useModel);
         this.node.append(content);
 
@@ -109,7 +120,8 @@ export class ModelWidget extends StudioWidget {
             modelList.disabled = useModel.disabled = cancel.disabled = true;
             test.disabled = false;
         };
-        this.addEventListener(endpoint, 'input', () => { apiKey.value = ''; invalidate(); });
+        this.addEventListener(endpoint, 'input', () => { this.credentialLookup++; apiKey.value = ''; invalidate(); });
+        this.addEventListener(apiKey, 'input', () => { this.credentialLookup++; });
         this.addEventListener(apiKey, 'input', invalidate);
         this.toDispose.push(this.session.onDidSwitch(() => {
             invalidate();
@@ -127,14 +139,25 @@ export class ModelWidget extends StudioWidget {
                 this.testConnection(provider.value, endpoint.value, apiKey.value, status, modelList, useModel, test, cancel));
         });
         this.addEventListener(cancel, 'click', invalidate);
-        this.addEventListener(useModel, 'click', () => {
+        this.addEventListener(removeKey, 'click', () => {
+            void this.removeSavedCredential(provider.value, endpoint.value, apiKey, status, removeKey);
+        });
+        this.addEventListener(endpoint, 'change', () => { void this.refreshCredentialState(provider.value, endpoint.value, apiKey, removeKey); });
+        this.toDispose.push(this.session.onDidSwitch(() => {
+            this.credentialLookup++;
+            apiKey.value = '';
+            void this.refreshCredentialState(provider.value, endpoint.value, apiKey, removeKey);
+        }));
+        void this.refreshCredentialState(provider.value, endpoint.value, apiKey, removeKey);
+        this.addEventListener(useModel, 'click', async () => {
             if (this.discovered?.provider !== provider.value || this.discovered.endpoint !== endpoint.value ||
                 !this.discovered.models.has(modelList.value)) {
                 invalidate();
                 apiKey.value = '';
                 return;
             }
-            this.saveModelSelection(provider.value, endpoint.value, modelList.value, status);
+            await this.saveModelSelection(provider.value, endpoint.value, modelList.value, apiKey.value, status);
+            await this.refreshCredentialState(provider.value, endpoint.value, apiKey, removeKey);
         });
         this.addEventListener(provider, 'change', () => {
             invalidate();
@@ -143,7 +166,58 @@ export class ModelWidget extends StudioWidget {
             if (Object.values(defaultAIProviderEndpoints).includes(endpoint.value)) {
                 endpoint.value = defaultAIProviderEndpoints[provider.value as keyof typeof defaultAIProviderEndpoints];
             }
+            void this.refreshCredentialState(provider.value, endpoint.value, apiKey, removeKey);
         });
+    }
+
+    private async refreshCredentialState(
+        provider: string, endpoint: string, apiKey: HTMLInputElement, button: HTMLButtonElement
+    ): Promise<void> {
+        const request = ++this.credentialLookup;
+        const workspaceKey = this.session.key;
+        const epoch = this.session.epoch;
+        apiKey.value = '';
+        button.disabled = true;
+        if (provider === 'ollama' || !workspaceKey || this.trust.currentWorkspaceTrust !== true) return;
+        try {
+            if (provider !== 'openai-compatible' && provider !== 'gemini' && provider !== 'anthropic') return;
+            const account = aiCredentialAccount(workspaceKey, provider, endpoint);
+            const saved = await this.credentialStore.getPassword('NEXCODE.AI', account);
+            if (request !== this.credentialLookup || epoch !== this.session.epoch || workspaceKey !== this.session.key) return;
+            apiKey.value = saved ?? '';
+            button.disabled = !saved;
+        } catch {
+            if (request === this.credentialLookup) button.disabled = true;
+        }
+    }
+
+    private async removeSavedCredential(
+        provider: string, endpoint: string, apiKey: HTMLInputElement,
+        status: HTMLElement, button: HTMLButtonElement
+    ): Promise<void> {
+        const request = ++this.credentialLookup;
+        const workspaceKey = this.session.key;
+        const epoch = this.session.epoch;
+        button.disabled = true;
+        try {
+            if (!workspaceKey) throw new Error('Open a workspace before removing provider credentials.');
+            if (provider !== 'openai-compatible' && provider !== 'gemini' && provider !== 'anthropic') {
+                throw new Error('Select a remote provider before removing its API key.');
+            }
+            const account = aiCredentialAccount(workspaceKey, provider, endpoint);
+            const removed = await this.credentialStore.deletePassword('NEXCODE.AI', account);
+            if (request !== this.credentialLookup || epoch !== this.session.epoch || workspaceKey !== this.session.key) return;
+            apiKey.value = '';
+            status.textContent = removed ? 'Saved API key removed from Theia credential service.' : 'No saved API key was found.';
+        } catch (error) {
+            if (request === this.credentialLookup && epoch === this.session.epoch && workspaceKey === this.session.key) {
+                status.textContent = `Could not remove the saved API key: ${error instanceof Error ? error.message : String(error)}`;
+            }
+        } finally {
+            if (request === this.credentialLookup && epoch === this.session.epoch && workspaceKey === this.session.key) {
+                await this.refreshCredentialState(provider, endpoint, apiKey, button);
+            }
+        }
     }
 
     private async testConnection(
@@ -170,6 +244,8 @@ export class ModelWidget extends StudioWidget {
         test.disabled = true;
         cancel.disabled = false;
         try {
+            if (!await this.trust.getWorkspaceTrust()) throw new Error('Model discovery requires a trusted workspace.');
+            controller.signal.throwIfAborted();
             const request = createModelListRequest(providerValue, endpointValue, apiKey);
             enforceNetworkMode(await this.securityService.managedNetworkMode(), request.url);
             if (this.isDisposed) return;
@@ -223,11 +299,26 @@ export class ModelWidget extends StudioWidget {
         }
     }
 
-    private saveModelSelection(providerValue: string, endpointValue: string, modelName: string, status: HTMLElement): void {
+    private async saveModelSelection(providerValue: string, endpointValue: string, modelName: string, apiKey: string, status: HTMLElement): Promise<void> {
+        const request = ++this.credentialLookup;
+        const workspaceKey = this.session.key;
+        const epoch = this.session.epoch;
         try {
-            const selection = saveAIModelSelection(workspaceModels(window.localStorage, this.session.key), providerValue, endpointValue, modelName);
-            window.dispatchEvent(new CustomEvent(selectionEvent, { detail: this.session.key }));
-            status.textContent = `Saved ${selection.provider} model "${selection.model}" for Agent Studio. API keys are not saved.`;
+            if (providerValue !== 'ollama') {
+                if (!apiKey.trim()) throw new Error('Enter an API key before saving this model.');
+                if (providerValue !== 'openai-compatible' && providerValue !== 'gemini' && providerValue !== 'anthropic') {
+                    throw new Error('Select a supported AI provider.');
+                }
+                const account = aiCredentialAccount(workspaceKey, providerValue, endpointValue);
+                await this.credentialStore.setPassword('NEXCODE.AI', account, apiKey.trim());
+            }
+            if (request !== this.credentialLookup || epoch !== this.session.epoch || workspaceKey !== this.session.key) return;
+            const selection = saveAIModelSelection(workspaceModels(window.localStorage, workspaceKey), providerValue, endpointValue, modelName);
+            if (epoch !== this.session.epoch || workspaceKey !== this.session.key) return;
+            window.dispatchEvent(new CustomEvent(selectionEvent, { detail: workspaceKey }));
+            status.textContent = selection.provider === 'ollama'
+                ? `Saved Ollama model "${selection.model}" for Agent Studio.`
+                : `Saved ${selection.provider} model "${selection.model}" and its API key through Theia's credential service. OS-vault persistence depends on system credential-provider availability.`;
         } catch (error) {
             status.textContent = `Could not save model selection: ${error instanceof Error ? error.message : String(error)}`;
         }

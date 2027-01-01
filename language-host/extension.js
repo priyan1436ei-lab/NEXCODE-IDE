@@ -16,7 +16,7 @@ const servers = [
     ['Ruby', ['ruby'], 'ruby-lsp'],
     ['Kotlin', ['kotlin'], 'kotlin-language-server'],
     ['C#', ['csharp'], 'csharp-ls'],
-    ['TypeScript and JavaScript', ['typescript','typescriptreact','javascript','javascriptreact'], 'typescript-language-server', ['--stdio']]
+    ['TypeScript and JavaScript', ['typescript','typescriptreact','javascript','javascriptreact']]
 ];
 const { ServerPool } = require('./lifecycle');
 const pool = new ServerPool();
@@ -42,13 +42,22 @@ async function start(context) {
     if (!picked || epoch !== pool.generation) return;
     const [label, ids, command, args = []] = servers[picked.i];
     const options = command ? {command:executable(command),args} :
-        {module:context.asAbsolutePath('pyright/langserver.index.js'),transport:TransportKind.stdio};
-    const answer = await vscode.window.showWarningMessage('Start ' + (options.command || 'bundled Pyright') +
+        ids[0] === 'python' ?
+            {module:context.asAbsolutePath('pyright/langserver.index.js'),transport:TransportKind.stdio} :
+            {command:process.execPath,args:[
+                context.asAbsolutePath('typescript-language-server/lib/cli.mjs'),'--stdio'
+            ]};
+    const target = command ? options.command :
+        ids[0] === 'python' ? 'bundled Pyright' : 'bundled TypeScript/JavaScript server';
+    const answer = await vscode.window.showWarningMessage('Start ' + target +
         '? The server can read this workspace and run local tools.', {modal:true}, 'Start');
     if (answer !== 'Start' || epoch !== pool.generation || !vscode.workspace.isTrusted) return;
     const ready = await pool.start(label, epoch, () => new LanguageClient('nexcode.' + ids[0], label, options, {
         documentSelector:ids.map(language => ({scheme:'file',language})),
-        diagnosticCollectionName:'nexcode.' + ids[0]
+        diagnosticCollectionName:'nexcode.' + ids[0],
+        ...(ids[0] === 'typescript' ? {
+            initializationOptions:{tsserver:{path:context.asAbsolutePath('typescript/lib/tsserver.js')}}
+        } : {})
     }));
     if (ready) void vscode.window.showInformationMessage(label + ' is ready.');
 }

@@ -1,4 +1,5 @@
 import { StudioWidget } from './studio-widget';
+import { KeyStoreService } from '@theia/core/lib/common/key-store';
 import { projectMemoryControls } from './project-memory-controls';
 import { FileService } from '@theia/filesystem/lib/browser/file-service';
 import { enforceNetworkMode } from '../common/managed-network';
@@ -11,6 +12,7 @@ import { Message } from '@theia/core/lib/browser';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
 import { PermissionService } from './permission-service';
 import {
+    aiCredentialAccount,
     ChatMessage,
     createChatRequest,
     defaultAIProviderEndpoints,
@@ -43,6 +45,7 @@ export class AgentWidget extends StudioWidget {
     private testRunId?: string;
     private pendingEdits?: WorkspaceFilePreview[];
     private pendingWorkspace?: string;
+    private modelSelectionLoad = 0;
     private readonly canCloseMemory: () => boolean;
 
     protected override onCloseRequest(msg: Message): void {
@@ -58,7 +61,8 @@ export class AgentWidget extends StudioWidget {
         @inject(WorkspaceTrustService) private readonly trust: WorkspaceTrustService,
         @inject(PermissionService) private readonly permissions: PermissionService,
         @inject(CheckpointService) private readonly checkpoints: CheckpointService,
-        @inject(WorkspaceEditService) private readonly workspaceEdits: WorkspaceEditService
+        @inject(WorkspaceEditService) private readonly workspaceEdits: WorkspaceEditService,
+        @inject(KeyStoreService) private readonly credentialStore: KeyStoreService
     ) {
         super();
         this.id = AgentWidget.ID;
@@ -129,7 +133,7 @@ export class AgentWidget extends StudioWidget {
         const apiKey = document.createElement('input');
         apiKey.type = 'password';
         apiKey.autocomplete = 'off';
-        apiKey.placeholder = 'API key (current session only)';
+        apiKey.placeholder = 'API key (from secure store)';
         apiKey.setAttribute('aria-label', 'Agent API key');
         apiKey.disabled = true;
 
@@ -290,7 +294,7 @@ export class AgentWidget extends StudioWidget {
         const load = (): void => {
             if ((this.planRequest || this.fileChangeRequest) &&
                 !window.confirm('Cancel the current generation and switch to the saved model?')) return;
-            this.loadModelSelection(provider, endpoint, model, apiKey, status);
+            void this.loadModelSelection(provider, endpoint, model, apiKey, status);
             describe();
         };
         const reset = (): void => {
@@ -349,7 +353,7 @@ export class AgentWidget extends StudioWidget {
             }
         });
         this.addEventListener(loadModel, 'click', load);
-        load();
+        void this.loadModelSelection(provider, endpoint, model, apiKey, status);
         this.addEventListener(cancel, 'click', () => {
             this.planRequest?.abort();
         });
@@ -388,29 +392,45 @@ export class AgentWidget extends StudioWidget {
         });
     }
 
-    private loadModelSelection(
+    private async loadModelSelection(
         provider: HTMLSelectElement,
         endpoint: HTMLInputElement,
         model: HTMLInputElement,
         apiKey: HTMLInputElement,
         status: HTMLElement
-    ): void {
+    ): Promise<void> {
+        const loadId = ++this.modelSelectionLoad;
+        const workspaceKey = this.session.key;
+        const epoch = this.session.epoch;
         try {
-            const selection = readAIModelSelection(workspaceModels(window.localStorage, this.session.key));
+            const selection = readAIModelSelection(workspaceModels(window.localStorage, workspaceKey));
             if (!selection) {
+                if (loadId !== this.modelSelectionLoad) return;
                 status.textContent = 'No Model Studio selection has been saved.';
                 return;
             }
+            let savedKey = '';
+            if (selection.provider !== 'ollama' && this.trust.currentWorkspaceTrust === true) {
+                const account = aiCredentialAccount(workspaceKey, selection.provider, selection.endpoint);
+                savedKey = await this.credentialStore.getPassword('NEXCODE.AI', account) ?? '';
+            }
+            if (loadId !== this.modelSelectionLoad || epoch !== this.session.epoch || workspaceKey !== this.session.key) return;
             provider.value = selection.provider;
-            provider.dispatchEvent(new Event('change'));
             endpoint.value = selection.endpoint;
             model.value = selection.model;
-            apiKey.value = '';
+            apiKey.value = savedKey;
+            apiKey.disabled = selection.provider === 'ollama';
             status.textContent = selection.provider === 'ollama'
                 ? `Loaded saved Ollama model "${selection.model}".`
-                : `Loaded saved ${selection.provider === 'gemini' ? 'Google Gemini'
-                    : selection.provider === 'anthropic' ? 'Anthropic Claude' : 'OpenAI-compatible'} model "${selection.model}". Enter an API key to use it.`;
+                : this.trust.currentWorkspaceTrust !== true
+                    ? `Loaded saved ${selection.provider} model. Trust this workspace before accessing its saved API key.`
+                : savedKey
+                    ? `Loaded saved ${selection.provider === 'gemini' ? 'Google Gemini'
+                        : selection.provider === 'anthropic' ? 'Anthropic Claude' : 'OpenAI-compatible'} model and OS-backed API key.`
+                    : `Loaded saved ${selection.provider === 'gemini' ? 'Google Gemini'
+                        : selection.provider === 'anthropic' ? 'Anthropic Claude' : 'OpenAI-compatible'} model. Add an API key in Model Studio.`;
         } catch (error) {
+            if (loadId !== this.modelSelectionLoad || epoch !== this.session.epoch) return;
             status.textContent = `Could not load Model Studio selection: ${error instanceof Error ? error.message : String(error)}`;
         }
     }
@@ -443,6 +463,8 @@ export class AgentWidget extends StudioWidget {
         let timedOut = false;
         let timeoutSeconds: number | undefined;
         try {
+            if (!await this.trust.getWorkspaceTrust()) throw new Error('AI actions require a trusted workspace.');
+            controller.signal.throwIfAborted();
             timeoutSeconds = parseGenerationTimeoutSeconds(timeoutValue);
             if (this.permissions.get('network') === 'deny') {
                 throw new Error('Network access is denied by the Permission Dashboard.');
@@ -526,6 +548,8 @@ export class AgentWidget extends StudioWidget {
         let timeoutSeconds: number | undefined;
         const roleOutputs: string[] = [];
         try {
+            if (!await this.trust.getWorkspaceTrust()) throw new Error('AI actions require a trusted workspace.');
+            controller.signal.throwIfAborted();
             timeoutSeconds = parseGenerationTimeoutSeconds(timeoutValue);
             if (this.permissions.get('network') === 'deny') {
                 throw new Error('Network access is denied by the Permission Dashboard.');

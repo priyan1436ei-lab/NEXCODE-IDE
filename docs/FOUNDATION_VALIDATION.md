@@ -31,7 +31,7 @@ development machine; they do not establish a minimum supported Windows build.
 | Windows packaging | NSIS/electron-builder configuration is present and `dist:win` reached native dependency rebuild; it is blocked here because no Visual Studio installation is visible to node-gyp; installer/update/uninstall evidence remains pending |
 | Git service | Direct regression verifies status/diff/log inspection and creates a confirmed local commit in a temporary repository |
 | Settings view | Electron smoke sets theme, editor font size and font family, and verifies the keyboard-shortcut reference |
-| Language support | Initial TypeScript, JavaScript, JSON and Markdown support matrix is unit-tested; DAP support remains planned |
+| Language support | Bundled Pyright and TypeScript/JavaScript LSP pass stdio protocol qualification; the UI support matrix labels them experimental until full desktop journeys pass; DAP adapters remain unqualified in the installed UI |
 | Provider capabilities | Ollama and OpenAI-compatible capability registry unit-tests prohibit assumption of feature parity |
 | Agent checkpoints | Direct regression creates a workspace checkpoint, changes a source file, restores the checkpoint, and verifies the original content |
 | Checkpoint symlinks | Direct regression verifies junction and symbolic-link entries are excluded from workspace snapshots |

@@ -39,7 +39,7 @@ export class LanguageWidget extends StudioWidget {
         const heading = document.createElement('h2');
         heading.textContent = 'Language Intelligence';
         const note = document.createElement('p');
-        note.textContent = 'Monaco offers built-in editing capabilities. The Debug view requires a compatible adapter. External language servers are not bundled. The snapshot analyzer below uses the TypeScript compiler without executing project code.';
+        note.textContent = 'Bundled Pyright and TypeScript/JavaScript servers can be started for trusted local projects. Other language servers and debug adapters require separately installed tools. The snapshot analyzer below uses the TypeScript compiler without executing project code.';
         const table = document.createElement('table');
         table.className = 'nexcode-language-table';
         const head = document.createElement('thead');

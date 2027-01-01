@@ -10,6 +10,8 @@ delete manifest.dependencies;
 writeFileSync(out+'/package.json', JSON.stringify(manifest,null,2));
 await build({entryPoints:[src+'/extension.js'],outfile:out+'/extension.js',bundle:true,external:['vscode'],platform:'node',format:'cjs'});
 cpSync(src+'/node_modules/pyright',out+'/pyright',{recursive:true});
+cpSync(src+'/node_modules/typescript',out+'/typescript',{recursive:true});
+cpSync(src+'/node_modules/typescript-language-server',out+'/typescript-language-server',{recursive:true});
 for (const name of readdirSync(src+'/node_modules').filter(n=>!n.startsWith('.'))) {
     const dir = src+'/node_modules/'+name;
     for (const file of readdirSync(dir).filter(n=>/^(license|notice|copyright)/i.test(n)))

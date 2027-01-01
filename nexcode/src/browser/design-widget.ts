@@ -97,12 +97,6 @@ export class DesignWidget extends StudioWidget {
         viewport.style.overflow = 'auto';
         viewport.append(empty, frame);
         content.append(heading, form, size, stop, status, note, viewport, selection);
-        this.addEventListener(frame, 'load', () => {
-            if (frame.hasAttribute('src')) {
-                status.textContent = 'Preview requested: ' + new URL(frame.src).origin +
-                    ' · Blank page? Check your server port and whether the app allows embedding.';
-            }
-        });
         this.node.append(content);
 
         this.addEventListener(form, 'submit', event => {
@@ -130,9 +124,12 @@ export class DesignWidget extends StudioWidget {
             const mode = await this.securityService.managedNetworkMode();
             if (this.isDisposed || generation !== this.generation) return;
             enforceNetworkMode(mode, parsed.toString());
+            // Finalize the header before showing the frame. A load-time text wrap
+            // can move a small target between pointer down and pointer up.
+            status.textContent = 'Preview requested: ' + parsed.origin +
+                ' · Blank page? Check your server port and whether the app allows embedding.';
             active(true);
             frame.src = parsed.toString();
-            status.textContent = `Preview requested: ${parsed.origin}`;
         } catch (error) {
             if (this.isDisposed || generation !== this.generation) return;
             frame.removeAttribute('src');

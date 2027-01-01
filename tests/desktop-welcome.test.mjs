@@ -487,7 +487,7 @@ test('loads a bounded loopback Design preview', { timeout: 90_000 }, async t => 
     t.after(() => cleanupDirectory(workspaceDir));
     const server = createServer((_request, response) => {
         response.setHeader('Content-Type', 'text/html');
-        response.end('<html><body><button>NEXCODE PREVIEW BUTTON</button><script>document.querySelector("button").onclick=()=>parent.postMessage({type:"nexcode:component-selected",tag:"button",label:"Preview button",sourceHint:"src/App.tsx"},"*")</script></body></html>');
+        response.end('<html><body><button disabled>NEXCODE PREVIEW BUTTON</button><script>const trigger=document.querySelector("button");trigger.onclick=()=>{trigger.textContent="Selection sent";parent.postMessage({type:"nexcode:component-selected",tag:"button",label:"Preview button",sourceHint:"src/App.tsx"},"*")};window.onload=()=>requestAnimationFrame(()=>trigger.disabled=false)</script></body></html>');
     });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     t.after(() => new Promise(resolve => server.close(resolve)));
@@ -510,7 +510,9 @@ test('loads a bounded loopback Design preview', { timeout: 90_000 }, async t => 
     await page.getByRole('button', { name: 'Load Preview', exact: true }).click();
     await page.getByText(/Preview requested: http:\/\/127\.0\.0\.1:/).waitFor({ timeout: 30_000 });
     await page.locator('.nexcode-design-frame').waitFor({ timeout: 30_000 });
-    await page.frameLocator('.nexcode-design-frame').getByRole('button', { name: 'NEXCODE PREVIEW BUTTON' }).click();
+    const previewFrame = page.frameLocator('.nexcode-design-frame');
+    await previewFrame.getByRole('button', { name: 'NEXCODE PREVIEW BUTTON' }).click({timeout:15000});
+    await previewFrame.getByRole('button', {name:'Selection sent'}).waitFor({timeout:5000});
     await page.getByText(/button: Preview button.*src\/App.tsx/).waitFor({ timeout: 30_000 });
     await page.screenshot({path:'release-evidence/desktop/design-live.png'});
     await page.getByRole('button', {name:'Stop preview'}).click();

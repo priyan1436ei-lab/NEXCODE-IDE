@@ -487,7 +487,7 @@ test('loads a bounded loopback Design preview', { timeout: 90_000 }, async t => 
     t.after(() => cleanupDirectory(workspaceDir));
     const server = createServer((_request, response) => {
         response.setHeader('Content-Type', 'text/html');
-        response.end('<html><body><button style="margin:36px;padding:16px">NEXCODE PREVIEW BUTTON</button><script>const trigger=document.querySelector("button");trigger.onclick=()=>{trigger.textContent="Selection sent";parent.postMessage({type:"nexcode:component-selected",tag:"button",label:"Preview button",sourceHint:"src/App.tsx"},"*")}</script></body></html>');
+        response.end('<html><body><button>NEXCODE PREVIEW BUTTON</button><script>const trigger=document.querySelector("button");trigger.onclick=()=>{trigger.textContent="Selection sent";parent.postMessage({type:"nexcode:component-selected",tag:"button",label:"Preview button",sourceHint:"src/App.tsx"},"*")}</script></body></html>');
     });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     t.after(() => new Promise(resolve => server.close(resolve)));
@@ -544,7 +544,7 @@ test('loads a bounded loopback Design preview', { timeout: 90_000 }, async t => 
     await page.screenshot({path:'release-evidence/desktop/design-hover.png'});
     await page.mouse.click(x,y,{delay:100});
     console.log('Preview parent input', JSON.stringify(await page.evaluate(() => window.nxEvents.slice(-5))));
-    console.log('Preview frame input',JSON.stringify(await previewFrame.locator('body').evaluate(el => [window.nxEvents?.slice(-5),el.innerHTML,document.hasFocus()])));
+    console.log('Preview frame input',JSON.stringify(await previewFrame.locator('body').evaluate(el => [window.nxEvents?.slice(-5),el.textContent.slice(0,22),document.hasFocus()])));
     await previewFrame.getByRole('button', {name:'Selection sent'}).waitFor({timeout:5000});
     await page.getByText(/button: Preview button.*src\/App.tsx/).waitFor({ timeout: 30_000 });
     await page.screenshot({path:'release-evidence/desktop/design-live.png'});

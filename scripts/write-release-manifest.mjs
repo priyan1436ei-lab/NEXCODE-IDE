@@ -22,7 +22,10 @@ for await (const chunk of createReadStream(filePath)) {
     hash.update(chunk);
 }
 const git = spawnSync('git', ['rev-parse', '--verify', 'HEAD'], { encoding: 'utf8', windowsHide: true });
-const commit = git.status === 0 ? git.stdout.trim() : null;
+const gitStatus = spawnSync('git', ['status', '--porcelain', '--untracked-files=all'],
+    { encoding: 'utf8', windowsHide: true });
+const cleanWorktree = gitStatus.status === 0 && gitStatus.stdout.trim() === '';
+const commit = cleanWorktree && git.status === 0 ? git.stdout.trim() : null;
 const lock = await readFile(new URL('../package-lock.json', import.meta.url));
 const manifest = {
     schemaVersion: 1,

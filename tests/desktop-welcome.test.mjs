@@ -763,7 +763,7 @@ test('discovers Ollama, OpenAI-compatible, Gemini, and Anthropic models', { time
 
     const { page } = await openWorkbench(t, workspaceDir);
     await page.getByRole('button', { name: 'Open Folder' }).click();
-    const trustPrompt = page.getByRole('button', { name: "No, I don't trust the authors" });
+    const trustPrompt = page.getByRole('button', { name: 'Yes, I trust the authors' });
     await trustPrompt.waitFor({ timeout: 30_000 });
     await trustPrompt.click();
 
@@ -784,8 +784,12 @@ test('discovers Ollama, OpenAI-compatible, Gemini, and Anthropic models', { time
     assert.equal(discoveryAuthorization, 'Bearer NEXCODE_MODEL_DISCOVERY_KEY');
     assert.equal(await page.getByLabel('Model API key', { exact: true }).getAttribute('type'), 'password');
     await page.getByRole('button', { name: 'Use Selected Model in Agent', exact: true }).click();
-    await page.getByText('Saved openai-compatible model "gpt-test" for Agent Studio. API keys are not saved.', { exact: true })
-        .waitFor({ timeout: 30_000 });
+    const modelStatus = page.locator('.nexcode-model-status').last();
+    const modelStatusElement = await modelStatus.elementHandle();
+    assert.ok(modelStatusElement);
+    await page.waitForFunction(element => /^(Saved |Could not save model selection:)/.test(element.textContent ?? ''), modelStatusElement);
+    assert.equal(await modelStatus.innerText(),
+        "Saved openai-compatible model \"gpt-test\" and its API key through Theia's credential service. OS-vault persistence depends on system credential-provider availability.");
     const savedSelection = await savedModel(page);
     assert.deepEqual(JSON.parse(savedSelection), {
         provider: 'openai-compatible',
@@ -811,7 +815,7 @@ test('discovers Ollama, OpenAI-compatible, Gemini, and Anthropic models', { time
     await modelPanel.getByLabel('Available models', { exact: true }).selectOption('gemini-test');
     assert.equal(discoveryGeminiKey, 'NEXCODE_GEMINI_DISCOVERY_KEY');
     await modelPanel.getByRole('button', { name: 'Use Selected Model in Agent', exact: true }).click();
-    await page.getByText('Saved gemini model "gemini-test" for Agent Studio. API keys are not saved.', { exact: true })
+    await page.getByText("Saved gemini model \"gemini-test\" and its API key through Theia's credential service. OS-vault persistence depends on system credential-provider availability.", { exact: true })
         .waitFor({ timeout: 30_000 });
     const geminiProfile = await savedModel(page);
     assert.deepEqual(JSON.parse(geminiProfile), {
@@ -829,7 +833,7 @@ test('discovers Ollama, OpenAI-compatible, Gemini, and Anthropic models', { time
     await modelPanel.getByLabel('Available models', { exact: true }).selectOption('claude-test');
     assert.equal(discoveryAnthropicKey, 'NEXCODE_ANTHROPIC_DISCOVERY_KEY');
     await modelPanel.getByRole('button', { name: 'Use Selected Model in Agent', exact: true }).click();
-    await page.getByText('Saved anthropic model "claude-test" for Agent Studio. API keys are not saved.', { exact: true })
+    await page.getByText("Saved anthropic model \"claude-test\" and its API key through Theia's credential service. OS-vault persistence depends on system credential-provider availability.", { exact: true })
         .waitFor({ timeout: 30_000 });
     const anthropicProfile = await savedModel(page);
     assert.deepEqual(JSON.parse(anthropicProfile), {
@@ -860,12 +864,12 @@ test('discovers Ollama, OpenAI-compatible, Gemini, and Anthropic models', { time
     const agentPanel = page.locator('.nexcode-agent-widget:visible').last();
     assert.equal(await agentPanel.getByLabel('Agent model', { exact: true }).inputValue(), 'claude-test');
     await agentPanel.getByRole('button', { name: 'Load Model Studio Selection', exact: true }).click();
-    await page.getByText('Loaded saved Anthropic Claude model "claude-test". Enter an API key to use it.', { exact: true })
+    await page.getByText('Loaded saved Anthropic Claude model and OS-backed API key.', { exact: true })
         .waitFor({ timeout: 30_000 });
     assert.equal(await agentPanel.getByLabel('Agent AI provider', { exact: true }).inputValue(), 'anthropic');
     assert.equal(await agentPanel.getByLabel('Agent endpoint', { exact: true }).inputValue(), `http://127.0.0.1:${address.port}/v1`);
     assert.equal(await agentPanel.getByLabel('Agent model', { exact: true }).inputValue(), 'claude-test');
-    assert.equal(await agentPanel.getByLabel('Agent API key', { exact: true }).inputValue(), '');
+    assert.equal(await agentPanel.getByLabel('Agent API key', { exact: true }).inputValue(), 'NEXCODE_ANTHROPIC_DISCOVERY_KEY');
 });
 
 test('generates and approves an agent plan before test execution', { timeout: 90_000 }, async t => {
@@ -1006,7 +1010,7 @@ test('generates and approves an agent plan before test execution', { timeout: 90
         hasText: /Approved file changes applied|Could not apply file change|application cancelled|Blocked:|Generate and review/
     });
     await outcome.waitFor({ timeout: 30_000 });
-    assert.match(await outcome.innerText(), /^Approved file changes applied\. Checkpoint created:/);
+    assert.match(await outcome.innerText(), /^Approved file changes applied\. Undo is available for up to 10 minutes\. Checkpoint created:/);
     assert.equal(await readFile(path.join(workspaceDir, 'src/agent-note.txt'), 'utf8'), 'Approved agent change\n');
     assert.equal(await readFile(path.join(workspaceDir, 'src/agent-note-extra.txt'), 'utf8'), 'Second approved change\n');
 
@@ -1033,6 +1037,11 @@ test('generates and approves an agent plan before test execution', { timeout: 90
     assert.equal(report.exitCode, 0);
     assert.deepEqual(report.tests.map(result => result.outcome), ['passed', 'passed', 'passed', 'passed']);
     assert.notEqual(report.finishedAt, initialEvidence.finishedAt);
+
+    await page.getByRole('button', { name: 'Undo Last Agent Change', exact: true }).click();
+    await page.getByText('Approved Agent undo completed.', { exact: true }).waitFor({ timeout: 30_000 });
+    assert.equal(await readFile(path.join(workspaceDir, 'src/agent-note.txt'), 'utf8'), 'Original agent note\n');
+    await assert.rejects(readFile(path.join(workspaceDir, 'src/agent-note-extra.txt')), { code: 'ENOENT' });
 });
 
 test('times out stalled Agent Studio requests and discards partial or applicable output', { timeout: 90_000 }, async t => {
@@ -1167,8 +1176,6 @@ test('cancels active Agent generation when network permission changes', { timeou
     await page.getByText('View', { exact: true }).click();
     await page.getByRole('menuitem', { name: 'Permissions', exact: true }).click();
     await page.getByLabel('Network access', { exact: true }).selectOption('deny');
-    await page.getByText('View', { exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Agent', exact: true }).click();
     await page.getByText('Agent work cancelled because network or workspace-read permissions changed.', { exact: true })
         .waitFor({ timeout: 30_000 });
 
@@ -2499,6 +2506,40 @@ test('creates a valid Python launch configuration from the command palette', {ti
     });
 });
 
+test('creates a Node.js launch configuration for the bundled pwa-node adapter', {timeout: 90000}, async t => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'nexcode-node-debug-'));
+    t.after(() => cleanupDirectory(dir));
+    const {page} = await openWorkbench(t,dir);
+    await page.getByRole('button',{name:'Open Folder'}).click();
+    await page.getByRole('button',{name:'Yes, I trust the authors'}).click();
+
+    let confirmation;
+    page.on('dialog', dialog => {
+        confirmation = dialog.message();
+        void dialog.accept();
+    });
+    await page.keyboard.press('Control+Shift+P');
+    const input = page.locator('.quick-input-widget input');
+    await runPaletteCommand(page,input,'NEXCODE: Create Node.js Launch Configuration');
+
+    const launchPath = path.join(dir,'.theia','launch.json');
+    await waitForPath(launchPath);
+    assert.match(confirmation, /Create \.theia\/launch\.json for Node\.js/);
+    assert.deepEqual(JSON.parse(await readFile(launchPath,'utf8')), {
+        version: '0.2.0',
+        configurations: [{
+            name: 'Node.js: active file',
+            type: 'pwa-node',
+            request: 'launch',
+            program: '${file}',
+            cwd: '${workspaceFolder}',
+            args: [],
+            skipFiles: ['<node_internals>/**'],
+            console: 'integratedTerminal'
+        }]
+    });
+});
+
 test('developer journey: undo, redo, save, search and review in one Git workspace', {timeout: 150_000}, async t => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'nexcode journey '));
     t.after(() => cleanupDirectory(dir));
@@ -2557,6 +2598,8 @@ test('developer journey: undo, redo, save, search and review in one Git workspac
             assert.ok(r && r.width > 0 && r.height > 0);
             const x = r.x + r.width / 2, y = r.y + r.height / 2;
             await page.mouse.move(x, y, {steps: 14});
+            await page.evaluate(() => new Promise(resolve =>
+                requestAnimationFrame(() => requestAnimationFrame(resolve))));
             assert.ok(await target.evaluate((el,p) => el.matches(':hover') &&
                 el.contains(document.elementFromPoint(p.x,p.y)), {x,y}), 'Pointer intercepted: ' + await target.innerText());
             if (hoverShot) await capture(hoverShot);

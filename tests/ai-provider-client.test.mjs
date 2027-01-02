@@ -214,6 +214,10 @@ test('scopes AI credentials to the workspace, provider, and endpoint', () => {
     );
     assert.throws(() => aiCredentialAccount('', 'gemini', 'https://generativelanguage.googleapis.com/v1beta'), /Open a workspace/);
     assert.throws(() => aiCredentialAccount('C:\\Work', 'anthropic', 'http://api.example.test/v1'), /require HTTPS/);
+    assert.equal(
+        aiCredentialAccount('C:\\Work', 'openai-compatible', 'http://127.0.0.1:3100/v1'),
+        'NEXCODE.AI:C%3A%5CWork:openai-compatible:http%3A%2F%2F127.0.0.1%3A3100%2Fv1'
+    );
     assert.throws(() => aiCredentialAccount('C:\\Work', 'openai-compatible', 'https://user:pass@api.example.test/v1'), /without embedded credentials/);
 });
 

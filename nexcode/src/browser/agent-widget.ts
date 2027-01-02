@@ -92,6 +92,8 @@ export class AgentWidget extends StudioWidget {
     private testRunId?: string;
     private pendingEdits?: WorkspaceFilePreview[];
     private pendingWorkspace?: string;
+    private lastAppliedAgentChange?: { workspace: string; previews: WorkspaceFilePreview[]; expiresAt: number };
+    private undoExpiryTimer?: number;
     private modelSelectionLoad = 0;
     private readonly canCloseMemory: () => boolean;
 
@@ -275,6 +277,11 @@ export class AgentWidget extends StudioWidget {
         applyChange.type = 'button';
         applyChange.textContent = 'Apply Approved Changes';
         applyChange.disabled = true;
+        const undoChange = document.createElement('button');
+        undoChange.className = 'theia-button';
+        undoChange.type = 'button';
+        undoChange.textContent = 'Undo Last Agent Change';
+        undoChange.disabled = true;
         const cancelTests = document.createElement('button');
         cancelTests.className = 'theia-button';
         cancelTests.type = 'button';
@@ -288,7 +295,7 @@ export class AgentWidget extends StudioWidget {
         restore.className = 'theia-button';
         restore.type = 'button';
         restore.textContent = 'Restore Latest';
-        actions.append(approve, generateChange, cancelChange, applyChange, run, cancelTests, checkpoint, restore);
+        actions.append(approve, generateChange, cancelChange, applyChange, undoChange, run, cancelTests, checkpoint, restore);
 
         const sandbox = document.createElement('button');
         sandbox.className = 'theia-button';
@@ -356,6 +363,7 @@ export class AgentWidget extends StudioWidget {
             memory.reset();
             const nextNetworkMode = this.permissions.get('network');
             const nextReadMode = this.permissions.get('workspace-read');
+            const nextEditMode = this.permissions.get('workspace-edit');
             const networkChanged = nextNetworkMode !== networkMode;
             const readChanged = nextReadMode !== readMode;
             networkMode = nextNetworkMode;
@@ -370,6 +378,9 @@ export class AgentWidget extends StudioWidget {
                 status.textContent = resumeOnly
                     ? 'Saved coordinated plan progress cleared because network or workspace-read permissions changed.'
                     : 'Agent work cancelled because network or workspace-read permissions changed.';
+            }
+            if (nextReadMode === 'deny' || nextEditMode === 'deny') {
+                this.clearAgentUndo(undoChange);
             }
         }));
         const load = (): void => {
@@ -387,6 +398,7 @@ export class AgentWidget extends StudioWidget {
             role.value = 'developer';
             task.value = apiKey.value = '';
             includeContext.checked = false;
+            this.clearAgentUndo(undoChange);
             provider.value = 'ollama';
             apiKey.disabled = true;
             endpoint.value = defaultAIProviderEndpoints.ollama;
@@ -398,7 +410,11 @@ export class AgentWidget extends StudioWidget {
             if ((event as CustomEvent).detail === this.session.key) load();
         };
         window.addEventListener(selectionEvent, onSelection);
-        this.toDispose.push({ dispose: () => { window.removeEventListener(selectionEvent, onSelection); reset(); } });
+        this.toDispose.push({ dispose: () => {
+            window.removeEventListener(selectionEvent, onSelection);
+            reset();
+            this.clearUndoExpiryTimer();
+        } });
         const resetDestination = (): void => {
             apiKey.value = model.value = '';
             includeContext.checked = false;
@@ -504,7 +520,10 @@ export class AgentWidget extends StudioWidget {
             this.fileChangeRequest?.abort();
         });
         this.addEventListener(applyChange, 'click', () => {
-            void this.applyFileChange(status, changePreview, applyChange);
+            void this.applyFileChange(status, changePreview, applyChange, undoChange);
+        });
+        this.addEventListener(undoChange, 'click', () => {
+            void this.undoLastAgentChange(status, changePreview, undoChange);
         });
         this.addEventListener(run, 'click', () => {
             void this.runDeclaredTests(status, run, cancelTests);
@@ -1078,7 +1097,8 @@ export class AgentWidget extends StudioWidget {
     private async applyFileChange(
         status: HTMLElement,
         previewElement: HTMLElement,
-        apply: HTMLButtonElement
+        apply: HTMLButtonElement,
+        undo: HTMLButtonElement
     ): Promise<void> {
         const epoch = this.session.epoch;
         const previews = this.pendingEdits;
@@ -1117,17 +1137,121 @@ export class AgentWidget extends StudioWidget {
             if (epoch !== this.session.epoch) return;
             if (this.pendingEdits !== previews) return;
             this.requireCheckpointAccess();
-            await this.workspaceEdits.applyFiles(root, previews, true);
+            const expiresAt = await this.workspaceEdits.applyFiles(root, previews, true);
             if (epoch !== this.session.epoch) return;
             if (this.pendingEdits !== previews) return;
             this.pendingEdits = undefined;
+            this.lastAppliedAgentChange = {
+                workspace: root,
+                previews: previews.map(preview => ({ ...preview })),
+                expiresAt
+            };
+            undo.disabled = false;
+            this.armAgentUndoExpiry(expiresAt, undo, status, previewElement);
             previewElement.textContent = `Applied ${previews.length} file changes. Recovery checkpoint: ${checkpoint.id}`;
-            status.textContent = `Approved file changes applied. Checkpoint created: ${checkpoint.id}`;
+            status.textContent = `Approved file changes applied. Undo is available for up to 10 minutes. Checkpoint created: ${checkpoint.id}`;
         } catch (error) {
             if (epoch !== this.session.epoch || this.pendingEdits !== previews) return;
             apply.disabled = false;
             status.textContent = `Could not apply file change: ${error instanceof Error ? error.message : String(error)}`;
         }
+    }
+
+    private async undoLastAgentChange(
+        status: HTMLElement,
+        previewElement: HTMLElement,
+        undo: HTMLButtonElement
+    ): Promise<void> {
+        const epoch = this.session.epoch;
+        const applied = this.lastAppliedAgentChange;
+        if (!applied) {
+            status.textContent = 'There is no recent Agent change available to undo in this session.';
+            return;
+        }
+        if (applied.expiresAt <= Date.now()) {
+            this.expireAgentUndo(applied, undo, status, previewElement);
+            return;
+        }
+        if (this.permissions.get('workspace-read') === 'deny' || this.permissions.get('workspace-edit') === 'deny') {
+            status.textContent = 'Workspace read and edit permissions are required to undo Agent changes.';
+            return;
+        }
+        const paths = applied.previews.map(preview => preview.path).join('\n');
+        if (!window.confirm(`Undo the last applied Agent change to these files?\n\n${paths}\n\nNew files created by the Agent will be removed.`)) {
+            status.textContent = 'Agent undo cancelled.';
+            return;
+        }
+        undo.disabled = true;
+        try {
+            if (!await this.trust.getWorkspaceTrust()) throw new Error('This action requires a trusted workspace.');
+            if (epoch !== this.session.epoch || applied !== this.lastAppliedAgentChange) return;
+            await this.workspaceService.ready;
+            if (epoch !== this.session.epoch || applied !== this.lastAppliedAgentChange) return;
+            const roots = await this.workspaceService.roots;
+            if (epoch !== this.session.epoch || applied !== this.lastAppliedAgentChange) return;
+            if (roots.length !== 1 || roots[0].resource.path.fsPath() !== applied.workspace) {
+                throw new Error('Workspace changed since the Agent edit. Undo is unavailable in this workspace.');
+            }
+            this.requireCheckpointAccess();
+            await this.workspaceEdits.undoFiles(applied.workspace, applied.previews, true);
+            if (epoch !== this.session.epoch || applied !== this.lastAppliedAgentChange) return;
+            this.clearAgentUndo(undo);
+            previewElement.textContent = 'Last Agent change undone. Original files were restored and Agent-created files were removed.';
+            status.textContent = 'Approved Agent undo completed.';
+        } catch (error) {
+            if (epoch !== this.session.epoch || applied !== this.lastAppliedAgentChange) return;
+            if (applied.expiresAt <= Date.now()) {
+                this.expireAgentUndo(applied, undo, status, previewElement);
+                return;
+            }
+            undo.disabled = false;
+            status.textContent = `Could not undo Agent change: ${error instanceof Error ? error.message : String(error)}`;
+        }
+    }
+
+    private clearUndoExpiryTimer(): void {
+        if (this.undoExpiryTimer !== undefined) {
+            window.clearTimeout(this.undoExpiryTimer);
+            this.undoExpiryTimer = undefined;
+        }
+    }
+
+    private clearAgentUndo(undo: HTMLButtonElement): void {
+        this.clearUndoExpiryTimer();
+        this.lastAppliedAgentChange = undefined;
+        undo.disabled = true;
+    }
+
+    private armAgentUndoExpiry(
+        expiresAt: number,
+        undo: HTMLButtonElement,
+        status: HTMLElement,
+        previewElement: HTMLElement
+    ): void {
+        this.clearUndoExpiryTimer();
+        const expire = (): void => {
+            const applied = this.lastAppliedAgentChange;
+            if (!applied || applied.expiresAt !== expiresAt) return;
+            const remaining = expiresAt - Date.now();
+            if (remaining > 0) {
+                this.undoExpiryTimer = window.setTimeout(expire, remaining);
+                return;
+            }
+            this.expireAgentUndo(applied, undo, status, previewElement);
+        };
+        this.undoExpiryTimer = window.setTimeout(expire, Math.max(0, expiresAt - Date.now()));
+    }
+
+    private expireAgentUndo(
+        applied: { workspace: string; previews: WorkspaceFilePreview[]; expiresAt: number },
+        undo: HTMLButtonElement,
+        status: HTMLElement,
+        previewElement: HTMLElement
+    ): void {
+        if (this.lastAppliedAgentChange !== applied) return;
+        this.clearAgentUndo(undo);
+        previewElement.textContent = 'The Agent undo window expired. Use the recovery checkpoint if you need to restore these files.';
+        status.textContent = 'Agent undo expired after 10 minutes. The recovery checkpoint is still available.';
     }
 
     private async createCheckpoint(status: HTMLElement): Promise<void> {

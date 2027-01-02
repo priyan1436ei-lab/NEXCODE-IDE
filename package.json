@@ -8,7 +8,7 @@
   },
   "scripts": {
     "build:electron": "npm --prefix electron-app run bundle",
-    "dist:win": "npm run build:electron:production && electron-builder --win nsis --x64 --project electron-app && node scripts/write-release-manifest.mjs",
+    "dist:win": "npm run build:electron:production && electron-builder --win nsis --x64 --project electron-app --publish never && node scripts/write-release-manifest.mjs",
     "prepare": "npm run prepare --workspace=nexcode",
     "postinstall": "theia check:theia-version",
     "start:electron": "npm --prefix electron-app start",

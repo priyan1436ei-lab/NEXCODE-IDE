@@ -8,9 +8,28 @@ assert.ok(executablePath && path.isAbsolute(executablePath), 'Supply the install
 const profile = await mkdtemp(path.join(os.tmpdir(), 'nexcode-installed-profile-'));
 let app;
 try {
-    app = await electron.launch({ executablePath, args: ['--user-data-dir='+profile], timeout:60000 });
+    app = await electron.launch({
+        executablePath,
+        args: ['--user-data-dir='+profile],
+        env: { ...process.env, THEIA_CONFIG_DIR: path.join(profile, 'theia-config') },
+        timeout:60000
+    });
+    app.process().stderr?.on('data', chunk => process.stderr.write(chunk));
     const page = await app.firstWindow();
-    await page.getByRole('button', {name:'Create Project'}).waitFor({timeout:60000});
+    page.on('console', message => {
+        if (message.type() === 'error') console.error('Installed renderer:', message.text());
+    });
+    page.on('pageerror', error => console.error('Installed renderer exception:', error));
+    try {
+        await page.getByRole('button', {name:'Create Project'}).waitFor({timeout:60000});
+    } catch (error) {
+        console.error('Installed window at timeout', {
+            title: await page.title(),
+            url: page.url(),
+            body: await page.locator('body').innerText().catch(() => '')
+        });
+        throw error;
+    }
     await page.getByRole('button', {name:'Open Folder'}).waitFor({timeout:30000});
     await mkdir('release-evidence/desktop', {recursive:true});
     await page.evaluate(() => document.fonts.ready.then(() => undefined));

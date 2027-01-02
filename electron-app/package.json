@@ -58,6 +58,7 @@
     "appId": "com.nexcode.desktop",
     "productName": "NEXCODE",
     "asar": true,
+    "publish": null,
     "extraResources": [{ "from": "server-plugins", "to": "server-plugins" }],
     "directories": {
       "output": "../dist"

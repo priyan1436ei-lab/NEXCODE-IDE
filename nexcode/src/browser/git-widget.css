@@ -167,6 +167,9 @@
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 70px), 1fr));
     gap: 6px;
 }
+.nexcode-git-content .nx-git-actions > :is(input, select) {
+    grid-column: 1 / -1;
+}
 .nexcode-git-content .nexcode-git-path strong { display: block; font-weight: 600; }
 .nexcode-git-content .nexcode-git-path span { color: var(--theia-descriptionForeground); }
 .nexcode-git-path { background: var(--theia-input-background); }

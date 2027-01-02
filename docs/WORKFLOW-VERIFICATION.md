@@ -9,22 +9,25 @@ Open a trusted workspace and use Ctrl+Shift+P to find NEXCODE commands.
 5. Check SQLite schema and query plans, reverse dependencies, preview width and HTTPS API token handling. Secret persistence depends on native key storage. Docker, remote shells and other database clients require installed command-line tools. Shell sessions do not mount remote workspaces.
 6. Treat scripts/windows-release.ps1 and scripts/update-windows.ps1 as unqualified release tooling. Test only on disposable Windows machines with a trusted signing identity and numeric release versions. Check invalid signatures, incorrect hashes, downgrade refusal, failed install and rollback before enabling distribution. Updates require explicit invocation.
 
-## Linux checks
+## Fixture and build checks
 
 - npm run build --workspace=nexcode
-- npm run test:fixture (139 passed)
+- npm run test:fixture (222 passed on the Windows development environment)
 - npm run verify:fixture (4 passed)
-- npm run build:electron:production (browser, node and Electron compiled)
+- npm run build:electron (passed on Windows after native toolchain/addon setup; browser, Node and Electron targets compiled, language-server qualification passed, and the pinned js-debug VSIX checksum verified)
+- npm run test:desktop:production (production bundle, language and plugin qualification, fixture evidence, and all 38 desktop journeys passed; includes the 5,000-file startup/search sample)
+- npm run dist:win (built the unsigned x64 NSIS installer; release manifest correctly leaves commit null for this dirty worktree)
+- pwsh.exe -NoProfile -NonInteractive -File scripts/verify-windows-installer.ps1 (installer hash, temporary install, welcome-screen launch, and uninstall passed)
 - python scripts/qualify-debugpy.py (debugpy 1.8.23 protocol smoke test)
 - node --expose-gc scripts/qualify-scale.mjs (100,000 generated files for ripgrep search and a separate short compiler heap check)
 
-Desktop UI, sustained memory use, multi-monitor behavior, live remote services and signed Windows installation remain unverified. The search benchmark does not measure IntelliSense over 100,000 files.
+Development and production Electron bundles, all 38 production desktop journeys, and unsigned installer install/launch/uninstall smoke checks now pass. The desktop measurements are development-machine observations, not performance budgets. Sustained memory use, multi-monitor behavior, live remote services, signed release/update qualification, custom application icon, repository metadata, and clean-machine Windows support remain unverified. The search benchmark does not measure IntelliSense over 100,000 files.
 
 ## Python DAP qualification
 
 On the Windows development environment, `node scripts/qualify-python-debug-adapter.mjs` passed in a disposable virtual environment with Python 3.15.2 and debugpy 1.8.23. The harness resolves the interpreter through NEXCODE's actual Python `DebugAdapterContribution`, checks the adapter arguments and import preflight, then verifies adapter launch, breakpoint hit, stack frame, local variable inspection, watch evaluation, continue, and termination. The temporary environment was removed afterward. This qualifies the real adapter-resolution and debugpy stdio/DAP protocol paths, not NEXCODE's Theia UI journey or a packaged desktop build.
 
-`node --test tests/node-inspector.test.mjs` exercises Node's loopback Inspector protocol directly. It is not a DAP adapter or an integrated NEXCODE Node debugging journey; Node launch debugging remains an open gate.
+The Agent undo action is available for 10 minutes after an approved change. Its UI follows the server-issued deadline, disables when the window expires, and directs users to the recovery checkpoint; a stale action is also rejected by the backend. The Create Node.js Launch Configuration command generates `.theia/launch.json` for the packaged `pwa-node` adapter, using the active file and workspace as defaults. `node --test tests/debug-flow.test.mjs` covers the generated configuration. `node --test tests/node-inspector.test.mjs` exercises Node's loopback Inspector protocol directly; it is not a DAP adapter or an integrated NEXCODE Node debugging journey.
 
 NEXCODE pins [Open VSX `ms-vscode.js-debug` 1.151.0](https://open-vsx.org/api/ms-vscode/js-debug/1.151.0) in the Electron plugin manifest, downloads the packed VSIX into `server-plugins`, and verifies its SHA-256 and extension metadata before building. The verified manifest declares MIT, VS Code engine `^1.80.0`, Node debugger types and activation events, and limited untrusted-workspace support; the installed Theia plugin host declares API `1.146.0`. The extension also requests proposed `workspaceTrust`, `tunnels`, and `browser` APIs, so host support cannot be inferred from its version range. The existing local plugin runtime and Electron resource packaging include this directory. Plugin-host activation, trust/permissions behavior, proposed-API compatibility, and a real desktop DAP launch journey remain unqualified.
 

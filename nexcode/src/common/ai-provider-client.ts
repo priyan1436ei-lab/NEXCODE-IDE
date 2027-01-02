@@ -101,6 +101,10 @@ interface ProviderEndpoint {
 
 export const aiModelSelectionStorageKey = 'nexcode.ai-model-selection.v1';
 
+function isLoopbackHostname(hostname: string): boolean {
+    return ['localhost', '127.0.0.1', '[::1]'].includes(hostname);
+}
+
 export function aiCredentialAccount(workspace: string, provider: AIProvider, endpoint: string): string {
     if (!workspace.trim()) {
         throw new Error('Open a workspace before accessing provider credentials.');
@@ -115,7 +119,7 @@ export function aiCredentialAccount(workspace: string, provider: AIProvider, end
     if (url.username || url.password || url.search || url.hash) {
         throw new Error('Use an endpoint without embedded credentials, query, or fragment.');
     }
-    if (provider !== 'ollama' && url.protocol !== 'https:') {
+    if (provider !== 'ollama' && url.protocol !== 'https:' && !isLoopbackHostname(url.hostname)) {
         throw new Error('Remote AI providers require HTTPS.');
     }
     return `NEXCODE.AI:${encodeURIComponent(workspace)}:${provider}:${encodeURIComponent(url.href.replace(/\/+$/, ''))}`;
@@ -617,8 +621,7 @@ function validateProviderBase(providerValue: string, endpointValue: string): Pic
     }
 
     if (providerValue !== 'ollama') {
-        const isLoopback = ['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname);
-        if (endpoint.protocol !== 'https:' && !isLoopback) {
+        if (endpoint.protocol !== 'https:' && !isLoopbackHostname(endpoint.hostname)) {
             const providerName = providerValue === 'gemini' ? 'Google Gemini'
                 : providerValue === 'anthropic' ? 'Anthropic Claude' : 'OpenAI-compatible';
             throw new Error(`Remote ${providerName} endpoints require HTTPS.`);

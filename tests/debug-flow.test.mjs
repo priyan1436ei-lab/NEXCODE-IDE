@@ -3,6 +3,7 @@ import test from 'node:test';
 import { nativeAdapters } from '../nexcode/lib/node/native-debug.js';
 import { pythonDebug } from '../nexcode/lib/node/python-debug.js';
 import { createPythonLaunchFile } from '../nexcode/lib/common/python-debug-config.js';
+import { createNodeLaunchFile } from '../nexcode/lib/common/node-debug-config.js';
 
 test('generated Python launch file and debugger defaults stay identical', () => {
     const launchFile = createPythonLaunchFile();
@@ -18,6 +19,22 @@ test('generated Python launch file and debugger defaults stay identical', () => 
             console: 'internalConsole',
             justMyCode: true,
             stopOnEntry: false
+        }]
+    });
+});
+
+test('generated Node launch file targets the bundled pwa-node debugger safely', () => {
+    assert.deepEqual(createNodeLaunchFile(), {
+        version: '0.2.0',
+        configurations: [{
+            name: 'Node.js: active file',
+            type: 'pwa-node',
+            request: 'launch',
+            program: '${file}',
+            cwd: '${workspaceFolder}',
+            args: [],
+            skipFiles: ['<node_internals>/**'],
+            console: 'integratedTerminal'
         }]
     });
 });

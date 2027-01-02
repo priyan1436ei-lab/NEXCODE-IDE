@@ -17,6 +17,7 @@ import { PermissionService, PermissionKind } from './permission-service';
 import { firstConflict, plans, argument, executable, runFile, templates, Plan } from './tool-plans';
 import { getProjectNameValidationError } from './project-name';
 import { createPythonLaunchFile } from '../common/python-debug-config';
+import { createNodeLaunchFile } from '../common/node-debug-config';
 
 @injectable()
 export class ToolActions implements CommandContribution {
@@ -48,6 +49,26 @@ export class ToolActions implements CommandContribution {
             if (folders.length === 1) return folders[0].resource;
             const choice = await choose(folders.map(f => f.resource.toString()), 'Choose workspace folder');
             return folders.find(f => f.resource.toString() === choice)?.resource;
+        };
+        const createLaunchFile = async (description: string, launchFile: object): Promise<void> => {
+            const epoch = this.session.epoch;
+            const location = await root();
+            if (!location) return;
+            if (!await this.trust.getWorkspaceTrust()) throw new Error('Debug setup is unavailable in Restricted Mode.');
+            const valid = () => epoch === this.session.epoch && this.trust.currentWorkspaceTrust === true
+                && this.permissions.get('workspace-edit') !== 'deny' && this.permissions.get('workspace-read') !== 'deny'
+                && this.workspace.tryGetRoots().some(folder => !folder.isSymbolicLink && folder.resource.isEqual(location));
+            if (!valid()) throw new Error('Workspace changed or read/edit access is blocked. Review Permissions.');
+            if (!window.confirm(`Create .theia/launch.json for ${description} in ${location.path.fsPath()}?`)) return;
+            const directory = location.resolve('.theia');
+            if (!await this.fs.exists(directory) && valid()) await this.fs.createFolder(directory);
+            if (!valid() || (await this.fs.resolve(directory)).isSymbolicLink) {
+                throw new Error('Configuration directory not available or permissions changed.');
+            }
+            const file = directory.resolve('launch.json');
+            if (await this.fs.exists(file) || !valid()) throw new Error('Existing configuration or permissions changed.');
+            await this.fs.create(file, JSON.stringify(launchFile, null, 2), { overwrite: false });
+            if (valid()) await this.editors.open(file);
         };
         const launch = async (plan: Plan, location?: import('@theia/core/lib/common/uri').default) => {
             const epoch = this.session.epoch;
@@ -182,23 +203,10 @@ export class ToolActions implements CommandContribution {
             document.body.append(panel);
             panel.showModal();
         });
-        register('debugConfig', 'Create Python Launch Configuration', async () => {
-            const epoch = this.session.epoch;
-            const location = await root();
-            if (!location) return;
-            if (!await this.trust.getWorkspaceTrust()) throw new Error('Debug setup is unavailable in Restricted Mode.');
-            const valid = () => epoch === this.session.epoch && this.trust.currentWorkspaceTrust === true
-                && this.permissions.get('workspace-edit') !== 'deny' && this.permissions.get('workspace-read') !== 'deny';
-            if (!valid()) throw new Error('Workspace changed or read/edit access is blocked. Review Permissions.');
-            if (!window.confirm('Create .theia/launch.json for Python debugpy in ' + location.path.fsPath() + '?')) return;
-            const dir = location.resolve('.theia');
-            if (!await this.fs.exists(dir) && valid()) await this.fs.createFolder(dir);
-            if ((await this.fs.resolve(dir)).isSymbolicLink || !valid()) throw new Error('Configuration directory not available.');
-            const file = dir.resolve('launch.json');
-            if (await this.fs.exists(file) || !valid()) throw new Error('Existing configuration or permissions changed.');
-            await this.fs.create(file, JSON.stringify(createPythonLaunchFile(), null, 2), { overwrite: false });
-            if (valid()) await this.editors.open(file);
-        });
+        register('debugConfig', 'Create Python Launch Configuration',
+            () => createLaunchFile('Python debugpy', createPythonLaunchFile()));
+        register('nodeDebugConfig', 'Create Node.js Launch Configuration',
+            () => createLaunchFile('Node.js', createNodeLaunchFile()));
         register('template', 'Create Project from Template', async () => {
             const epoch = this.session.epoch;
             const base = await root();

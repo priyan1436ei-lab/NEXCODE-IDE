@@ -11,6 +11,7 @@ test('release gate runs production desktop smoke and checks installer artifacts'
     assert.match(app.scripts.bundle, /--mode development/);
     assert.match(app.scripts['bundle:production'], /--mode production/);
     assert.match(root.scripts['dist:win'], /build:electron:production/);
+    assert.match(root.scripts['dist:win'], /--publish never/);
     assert.match(root.scripts['test:desktop:production'], /build:electron:production/);
     const stages = ['npm ci', 'npm run test:fixture', 'npm run verify:fixture',
         'npm run qualify:dependencies', 'npm run test:desktop:production', 'npm run dist:win'];

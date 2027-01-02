@@ -8,6 +8,7 @@ test('Windows release configuration targets x64 NSIS without a silent installer'
     assert.equal(build.appId, 'com.nexcode.desktop');
     assert.equal(build.productName, 'NEXCODE');
     assert.equal(build.asar, true);
+    assert.equal(build.publish, null);
     assert.equal(build.win.target[0].target, 'nsis');
     assert.deepEqual(build.win.target[0].arch, ['x64']);
     assert.equal(build.nsis.oneClick, false);
@@ -47,4 +48,7 @@ test('release manifest refuses missing installers and never hashes its own stale
     assert.match(manifest.lockfileSha256, /^[a-f0-9]{64}$/);
     assert.equal(manifest.signatureVerification, 'not-performed');
     assert.equal(manifest.installedApplicationTest, 'not-performed');
+    const { stdout: worktreeStatus } = await exec('git', ['status', '--porcelain', '--untracked-files=all']);
+    const { stdout: head } = await exec('git', ['rev-parse', '--verify', 'HEAD']);
+    assert.equal(manifest.commit, worktreeStatus.trim() ? null : head.trim());
 });

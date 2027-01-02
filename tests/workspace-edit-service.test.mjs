@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { WorkspaceEditServiceImpl } from '../nexcode/lib/node/workspace-edit-service.js';
+import { AGENT_UNDO_TTL_MS } from '../nexcode/lib/common/workspace-edit-service.js';
 
 test('previews, guards stale edits, and applies an explicitly approved file change', async t => {
     const workspace = await mkdtemp(path.join(os.tmpdir(), 'nexcode-workspace-edit-'));
@@ -65,6 +66,63 @@ test('previews and applies multiple files only when every reviewed snapshot is c
     await service.applyFiles(workspace, currentPreviews, true);
     assert.equal(await readFile(path.join(workspace, 'src/first.txt'), 'utf8'), 'first proposed\n');
     assert.equal(await readFile(path.join(workspace, 'src/second.txt'), 'utf8'), 'second proposed\n');
+});
+
+test('undo restores replaced files and removes files created by the applied Agent change', async t => {
+    const workspace = await mkdtemp(path.join(os.tmpdir(), 'nexcode-workspace-edit-undo-'));
+    t.after(() => rm(workspace, { recursive: true, force: true }));
+    await mkdir(path.join(workspace, 'src'));
+    await writeFile(path.join(workspace, 'src/existing.txt'), 'original\n');
+
+    const service = new WorkspaceEditServiceImpl();
+    const previews = await service.previewFiles(workspace, [
+        { path: 'src/existing.txt', content: 'updated\n' },
+        { path: 'src/created.txt', content: 'new file\n' }
+    ]);
+    await service.applyFiles(workspace, previews, true);
+    assert.equal(await readFile(path.join(workspace, 'src/existing.txt'), 'utf8'), 'updated\n');
+    assert.equal(await readFile(path.join(workspace, 'src/created.txt'), 'utf8'), 'new file\n');
+
+    await assert.rejects(service.undoFiles(workspace, previews, false), /explicit approval/);
+    await service.undoFiles(workspace, previews, true);
+    assert.equal(await readFile(path.join(workspace, 'src/existing.txt'), 'utf8'), 'original\n');
+    await assert.rejects(readFile(path.join(workspace, 'src/created.txt')), { code: 'ENOENT' });
+    await assert.rejects(service.undoFiles(workspace, previews, true), /No current applied Agent change/);
+});
+
+test('Agent undo refuses to overwrite an external edit made after the applied change', async t => {
+    const workspace = await mkdtemp(path.join(os.tmpdir(), 'nexcode-workspace-edit-undo-stale-'));
+    t.after(() => rm(workspace, { recursive: true, force: true }));
+    const file = path.join(workspace, 'file.txt');
+    await writeFile(file, 'original\n');
+    const service = new WorkspaceEditServiceImpl();
+    const preview = await service.previewFile(workspace, 'file.txt', 'agent version\n');
+    await service.applyFile(workspace, preview, true);
+    await writeFile(file, 'newer user edit\n');
+
+    await assert.rejects(service.undoFiles(workspace, [preview], true), /File changed after the Agent edit/);
+    assert.equal(await readFile(file, 'utf8'), 'newer user edit\n');
+});
+
+test('Agent undo expires at the server-issued deadline', async t => {
+    const workspace = await mkdtemp(path.join(os.tmpdir(), 'nexcode-workspace-edit-undo-expiry-'));
+    t.after(() => rm(workspace, { recursive: true, force: true }));
+    const file = path.join(workspace, 'file.txt');
+    await writeFile(file, 'original\n');
+    const service = new WorkspaceEditServiceImpl();
+    const preview = await service.previewFile(workspace, 'file.txt', 'agent version\n');
+    const expiresAt = await service.applyFile(workspace, preview, true);
+    assert.ok(expiresAt > Date.now());
+    assert.ok(expiresAt <= Date.now() + AGENT_UNDO_TTL_MS);
+
+    const realNow = Date.now;
+    try {
+        Date.now = () => expiresAt;
+        await assert.rejects(service.undoFiles(workspace, [preview], true), /No current applied Agent change/);
+    } finally {
+        Date.now = realNow;
+    }
+    assert.equal(await readFile(file, 'utf8'), 'agent version\n');
 });
 
 test('rejects traversal, protected metadata, symlinks, and oversized edits', async t => {

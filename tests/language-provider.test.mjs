@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { initialLanguageSupport } from '../nexcode/lib/browser/language-support.js';
 import { providerCapabilities } from '../nexcode/lib/browser/provider-capabilities.js';
 
@@ -14,6 +17,134 @@ test('publishes an explicit initial language support matrix', () => {
     assert.equal(typescript?.lsp, 'experimental');
     assert.equal(typescript?.dap, 'planned');
     assert.equal(javascript?.lsp, 'experimental');
+});
+
+test('starts and disposes bundled language servers through the language-host extension', async () => {
+    const require = createRequire(import.meta.url);
+    const Module = require('node:module');
+    const extensionPath = path.resolve(fileURLToPath(new URL('../language-host/extension.js', import.meta.url)));
+    const staged = path.join(path.dirname(extensionPath), 'staged-server');
+    const commands = new Map();
+    const errors = [];
+    const warnings = [];
+    const clients = [];
+    const disposable = { dispose() {} };
+    const statusBarItem = { show() { this.visible = true; }, dispose() {} };
+    let selectedServer = 'TypeScript and JavaScript';
+    const vscode = {
+        StatusBarAlignment: { Left: 1 },
+        workspace: {
+            workspaceFolders: [{ uri: { scheme: 'file' } }],
+            isTrusted: true,
+            onDidChangeWorkspaceTrust: () => disposable,
+            onDidChangeWorkspaceFolders: () => disposable
+        },
+        commands: {
+            registerCommand: (name, callback) => {
+                commands.set(name, callback);
+                return disposable;
+            }
+        },
+        window: {
+            createStatusBarItem: () => statusBarItem,
+            showQuickPick: async items => items.find(item => item.label === selectedServer),
+            showWarningMessage: async message => {
+                warnings.push(message);
+                return 'Start';
+            },
+            showInformationMessage: async () => {},
+            showErrorMessage: async message => errors.push(message)
+        }
+    };
+    class FakeLanguageClient {
+        constructor(id, name, serverOptions, clientOptions) {
+            Object.assign(this, { id, name, serverOptions, clientOptions });
+            clients.push(this);
+        }
+        onDidChangeState(listener) {
+            this.stateListener = listener;
+            return disposable;
+        }
+        async start() { this.stateListener?.({ newState: 2 }); }
+        async dispose() {
+            this.disposed = true;
+            this.stateListener?.({ newState: 1 });
+        }
+    }
+
+    const originalLoad = Module._load;
+    let extension;
+    try {
+        Module._load = function(request, parent, isMain) {
+            if (request === 'vscode') return vscode;
+            if (request === 'vscode-languageclient/node') {
+                return {
+                    LanguageClient: FakeLanguageClient,
+                    State: { Stopped: 1, Running: 2, Starting: 3 },
+                    TransportKind: { stdio: 1 }
+                };
+            }
+            return originalLoad.call(this, request, parent, isMain);
+        };
+        delete require.cache[extensionPath];
+        extension = require(extensionPath);
+        extension.activate({
+            subscriptions: [],
+            asAbsolutePath: relative => path.join(staged, relative)
+        });
+        await commands.get('nexcode.lsp.start')();
+
+        assert.equal(clients.length, 1);
+        assert.equal(statusBarItem.text, '$(symbol-method) 1 language server');
+        assert.match(statusBarItem.tooltip, /TypeScript and JavaScript/);
+        assert.equal(statusBarItem.command, 'nexcode.lsp.restart');
+        clients[0].stateListener({ newState: 1 });
+        assert.equal(statusBarItem.text, '$(warning) 1 language server stopped');
+        assert.match(statusBarItem.tooltip, /stopped/);
+        assert.equal(clients[0].serverOptions.command, process.execPath);
+        assert.deepEqual(clients[0].serverOptions.args, [
+            path.join(staged, 'typescript-language-server/lib/cli.mjs'),
+            '--stdio'
+        ]);
+        assert.deepEqual(clients[0].clientOptions.documentSelector.map(item => item.language), [
+            'typescript', 'typescriptreact', 'javascript', 'javascriptreact'
+        ]);
+        assert.equal(
+            clients[0].clientOptions.initializationOptions.tsserver.path,
+            path.join(staged, 'typescript/lib/tsserver.js')
+        );
+        await commands.get('nexcode.lsp.restart')();
+        assert.equal(clients[0].disposed, true);
+        assert.equal(clients.length, 2);
+        assert.deepEqual(clients[1].serverOptions.args, [
+            path.join(staged, 'typescript-language-server/lib/cli.mjs'),
+            '--stdio'
+        ]);
+        await commands.get('nexcode.lsp.stop')();
+        assert.equal(clients[1].disposed, true);
+        assert.equal(statusBarItem.text, '$(symbol-method) Language servers');
+        assert.equal(statusBarItem.command, 'nexcode.lsp.start');
+
+        selectedServer = 'Pyright';
+        await commands.get('nexcode.lsp.start')();
+        assert.equal(clients.length, 3);
+        assert.deepEqual(clients[2].serverOptions, {
+            module: path.join(staged, 'pyright/langserver.index.js'),
+            transport: 1
+        });
+        assert.deepEqual(clients[2].clientOptions.documentSelector, [
+            { scheme: 'file', language: 'python' }
+        ]);
+        await commands.get('nexcode.lsp.stop')();
+        assert.equal(clients[2].disposed, true);
+        assert.ok(warnings.some(message => /bundled TypeScript\/JavaScript server/.test(message)));
+        assert.ok(warnings.some(message => /bundled Pyright/.test(message)));
+        assert.deepEqual(errors, []);
+    } finally {
+        if (extension) await extension.deactivate();
+        Module._load = originalLoad;
+        delete require.cache[extensionPath];
+    }
 });
 
 test('publishes provider capabilities without assuming feature parity', () => {

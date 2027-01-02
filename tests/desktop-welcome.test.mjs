@@ -1116,11 +1116,77 @@ test('times out stalled Agent Studio requests and discards partial or applicable
     assert.equal(fileChangeCalls, 1);
 });
 
+test('cancels active Agent generation when network permission changes', { timeout: 90_000 }, async t => {
+    const workspaceDir = await mkdtemp(path.join(os.tmpdir(), 'nexcode-agent-permission-'));
+    t.after(() => cleanupDirectory(workspaceDir));
+    let responseClosed = false;
+    let closeResponse;
+    const responseClosedPromise = new Promise(resolve => { closeResponse = resolve; });
+    const server = createServer((request, response) => {
+        response.setHeader('Access-Control-Allow-Origin', '*');
+        response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+        response.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+        if (request.method === 'OPTIONS') {
+            response.statusCode = 204;
+            response.end();
+            return;
+        }
+        request.on('end', () => {
+            response.on('close', () => {
+                responseClosed = true;
+                closeResponse();
+            });
+            response.setHeader('Content-Type', 'application/x-ndjson');
+            response.write(`${JSON.stringify({ message: { content: 'Partial plan output' } })}\n`);
+        });
+        request.resume();
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise(resolve => {
+        server.closeAllConnections();
+        server.close(resolve);
+    }));
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+
+    const { page } = await openWorkbench(t, workspaceDir);
+    await page.getByRole('button', { name: 'Open Folder' }).click();
+    const trustPrompt = page.getByRole('button', { name: 'Yes, I trust the authors' });
+    await trustPrompt.waitFor({ timeout: 30_000 });
+    await trustPrompt.click();
+
+    await page.getByText('View', { exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Agent', exact: true }).click();
+    await page.getByRole('heading', { name: 'Agent Studio' }).waitFor({ timeout: 30_000 });
+    await page.getByLabel('Agent endpoint').fill(`http://127.0.0.1:${address.port}`);
+    await page.getByLabel('Agent model', { exact: true }).fill('qwen2.5-coder:7b');
+    await page.getByLabel('Agent task').fill('Create a minimal reviewable plan.');
+    await page.getByRole('button', { name: 'Generate Plan', exact: true }).click();
+    await page.getByText('Partial plan output', { exact: true }).waitFor({ timeout: 30_000 });
+
+    await page.getByText('View', { exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Permissions', exact: true }).click();
+    await page.getByLabel('Network access', { exact: true }).selectOption('deny');
+    await page.getByText('View', { exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Agent', exact: true }).click();
+    await page.getByText('Agent work cancelled because network or workspace-read permissions changed.', { exact: true })
+        .waitFor({ timeout: 30_000 });
+
+    assert.equal(await page.locator('.nexcode-agent-plan').textContent(), 'No plan generated.');
+    assert.equal(await page.getByRole('button', { name: 'Approve Plan', exact: true }).isEnabled(), false);
+    assert.equal(await Promise.race([
+        responseClosedPromise.then(() => true),
+        new Promise(resolve => setTimeout(() => resolve(false), 5000))
+    ]), true, 'the provider stream should be aborted when network permission changes');
+});
+
 test('coordinates sequential role passes and discards a cancelled workflow', { timeout: 90_000 }, async t => {
     const workspaceDir = await mkdtemp(path.join(os.tmpdir(), 'nexcode-agent-coordinator-'));
     t.after(() => cleanupDirectory(workspaceDir));
     const requests = [];
     const roles = ['Architect', 'Developer', 'Testing', 'Security', 'Reviewer'];
+    let resolveCancellationRequest;
+    const cancellationRequest = new Promise(resolve => { resolveCancellationRequest = resolve; });
     const server = createServer((request, response) => {
         response.setHeader('Access-Control-Allow-Origin', '*');
         response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -1138,13 +1204,20 @@ test('coordinates sequential role passes and discards a cancelled workflow', { t
         request.on('end', () => {
             const payload = JSON.parse(body);
             requests.push(payload);
+            if (requests.length === 7) resolveCancellationRequest();
             const role = roles.find(name => payload.messages?.[0]?.content.includes(`Role focus: ${name}.`));
             assert.ok(role, 'each coordinated request must identify its assigned role');
             if (requests.length === 7 && role === 'Developer') {
-                response.write(`${JSON.stringify({ message: { content: 'Partial Developer finding for cancellation' } })}\n`);
+                response.write(`${JSON.stringify({ message: { content: '{"summary":"Partial' } })}\n`);
                 return;
             }
-            response.end(`${JSON.stringify({ message: { content: `${role} finding ${requests.length}.` } })}\n`
+            response.end(`${JSON.stringify({ message: { content: JSON.stringify({
+                schemaVersion: 1,
+                summary: `${role} finding ${requests.length}.`,
+                findings: [],
+                risks: [],
+                nextSteps: []
+            }) } })}\n`
                 + `${JSON.stringify({ done: true })}\n`);
         });
     });
@@ -1184,14 +1257,166 @@ test('coordinates sequential role passes and discards a cancelled workflow', { t
     assert.equal(await page.getByRole('button', { name: 'Approve Plan', exact: true }).isEnabled(), true);
 
     await page.getByRole('button', { name: 'Run Coordinated Plan', exact: true }).click();
-    await page.waitForFunction(() =>
-        document.querySelector('.nexcode-agent-plan')?.textContent?.includes('Partial Developer finding for cancellation'),
-    { timeout: 30_000 });
+    await cancellationRequest;
+    await page.getByText('Developer role is reviewing the task...', { exact: true }).waitFor({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Cancel Plan', exact: true }).click();
     await page.getByText('Coordinated plan cancelled. Partial output discarded.', { exact: true })
         .waitFor({ timeout: 30_000 });
     assert.equal(await page.getByRole('button', { name: 'Approve Plan', exact: true }).isEnabled(), false);
     assert.equal(requests.length, 7);
+});
+
+test('resumes coordinated roles after a provider failure without repeating completed roles', { timeout: 90_000 }, async t => {
+    const workspaceDir = await mkdtemp(path.join(os.tmpdir(), 'nexcode-agent-resume-'));
+    t.after(() => cleanupDirectory(workspaceDir));
+    const requests = [];
+    const roles = ['Architect', 'Developer', 'Testing', 'Security', 'Reviewer'];
+    const server = createServer((request, response) => {
+        response.setHeader('Access-Control-Allow-Origin', '*');
+        response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+        response.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+        if (request.method === 'OPTIONS') {
+            response.statusCode = 204;
+            response.end();
+            return;
+        }
+        let body = '';
+        request.on('data', chunk => { body += chunk; });
+        request.on('end', () => {
+            const payload = JSON.parse(body);
+            requests.push(payload);
+            const role = roles.find(name => payload.messages?.[0]?.content.includes(`Role focus: ${name}.`));
+            assert.ok(role);
+            if (role === 'Developer' && requests.filter(item =>
+                item.messages[0].content.includes('Role focus: Developer.')).length === 1) {
+                response.statusCode = 503;
+                response.end('Temporary provider failure.');
+                return;
+            }
+            response.setHeader('Content-Type', 'application/x-ndjson');
+            response.end(`${JSON.stringify({ message: { content: JSON.stringify({
+                schemaVersion: 1,
+                summary: `${role} finding.`,
+                findings: [],
+                risks: [],
+                nextSteps: []
+            }) } })}\n`
+                + `${JSON.stringify({ done: true })}\n`);
+        });
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise(resolve => {
+        server.closeAllConnections();
+        server.close(resolve);
+    }));
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+
+    const { page } = await openWorkbench(t, workspaceDir);
+    await page.getByRole('button', { name: 'Open Folder' }).click();
+    const trustPrompt = page.getByRole('button', { name: 'Yes, I trust the authors' });
+    await trustPrompt.waitFor({ timeout: 30_000 });
+    await trustPrompt.click();
+
+    await page.getByText('View', { exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Agent', exact: true }).click();
+    await page.getByRole('heading', { name: 'Agent Studio' }).waitFor({ timeout: 30_000 });
+    await page.getByLabel('Agent endpoint').fill(`http://127.0.0.1:${address.port}`);
+    await page.getByLabel('Agent model', { exact: true }).fill('qwen2.5-coder:7b');
+    await page.getByLabel('Agent task').fill('Review a safe, testable attendance feature proposal.');
+
+    await page.getByRole('button', { name: 'Run Coordinated Plan', exact: true }).click();
+    await page.getByText(/Coordinated plan failed during Developer:/).waitFor({ timeout: 30_000 });
+    assert.equal(requests.length, 2);
+    assert.equal(await page.locator('.nexcode-agent-plan').textContent(), 'Architect\nArchitect finding.\n\n');
+    await page.getByRole('button', { name: 'Resume Coordinated Plan', exact: true }).click();
+    await page.getByText('Coordinated plan ready for review. 5 roles completed; nothing was applied.', { exact: true })
+        .waitFor({ timeout: 30_000 });
+
+    const requestedRoles = requests.map(payload => roles.find(name =>
+        payload.messages[0].content.includes(`Role focus: ${name}.`)));
+    assert.deepEqual(requestedRoles, ['Architect', 'Developer', 'Developer', 'Testing', 'Security', 'Reviewer']);
+    assert.match(requests[2].messages[1].content, /"role":"Architect","summary":"Architect finding\."/);
+    assert.doesNotMatch(await page.locator('.nexcode-agent-plan').textContent(), /Temporary provider failure/);
+    assert.equal(await page.getByRole('button', { name: 'Approve Plan', exact: true }).isEnabled(), true);
+});
+
+test('applies one total timeout across all coordinated Agent roles', { timeout: 90_000 }, async t => {
+    const workspaceDir = await mkdtemp(path.join(os.tmpdir(), 'nexcode-agent-total-timeout-'));
+    t.after(() => cleanupDirectory(workspaceDir));
+    const requests = [];
+    const roles = ['Architect', 'Developer', 'Testing', 'Security', 'Reviewer'];
+    let resolveSecondRoleRequest;
+    const secondRoleRequest = new Promise(resolve => { resolveSecondRoleRequest = resolve; });
+    const server = createServer((request, response) => {
+        response.setHeader('Access-Control-Allow-Origin', '*');
+        response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+        response.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+        if (request.method === 'OPTIONS') {
+            response.statusCode = 204;
+            response.end();
+            return;
+        }
+        let body = '';
+        request.on('data', chunk => { body += chunk; });
+        request.on('end', () => {
+            const payload = JSON.parse(body);
+            requests.push(payload);
+            if (requests.length === 2) resolveSecondRoleRequest();
+            const role = roles.find(name => payload.messages?.[0]?.content.includes(`Role focus: ${name}.`));
+            assert.ok(role);
+            response.setHeader('Content-Type', 'application/x-ndjson');
+            const result = JSON.stringify({
+                schemaVersion: 1,
+                summary: `${role} final finding.`,
+                findings: [],
+                risks: [],
+                nextSteps: []
+            });
+            const split = Math.max(1, Math.floor(result.length / 2));
+            response.write(`${JSON.stringify({ message: { content: result.slice(0, split) } })}\n`);
+            const timer = setTimeout(() => {
+                response.end(`${JSON.stringify({ message: { content: result.slice(split) } })}\n`
+                    + `${JSON.stringify({ done: true })}\n`);
+            }, 3000);
+            response.on('close', () => clearTimeout(timer));
+        });
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise(resolve => {
+        server.closeAllConnections();
+        server.close(resolve);
+    }));
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+
+    const { page } = await openWorkbench(t, workspaceDir);
+    await page.getByRole('button', { name: 'Open Folder' }).click();
+    const trustPrompt = page.getByRole('button', { name: 'Yes, I trust the authors' });
+    await trustPrompt.waitFor({ timeout: 30_000 });
+    await trustPrompt.click();
+
+    await page.getByText('View', { exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Agent', exact: true }).click();
+    await page.getByRole('heading', { name: 'Agent Studio' }).waitFor({ timeout: 30_000 });
+    await page.getByLabel('Agent endpoint').fill(`http://127.0.0.1:${address.port}`);
+    await page.getByLabel('Agent model', { exact: true }).fill('qwen2.5-coder:7b');
+    await page.getByLabel('Agent generation timeout (seconds)').fill('5');
+    await page.getByLabel('Agent task').fill('Review a bounded task.');
+    await page.getByRole('button', { name: 'Run Coordinated Plan', exact: true }).click();
+
+    await secondRoleRequest;
+    await page.getByText(
+        "Coordinated plan timed out during Developer after 5 seconds total. Completed role findings remain in this session's memory; resume continues with a fresh timeout.",
+        { exact: true }
+    )
+        .waitFor({ timeout: 30_000 });
+    assert.equal(requests.length, 2, 'the shared timeout should stop before later role requests');
+    const partialPlan = await page.locator('.nexcode-agent-plan').textContent();
+    assert.match(partialPlan, /Architect/);
+    assert.doesNotMatch(partialPlan, /Developer/);
+    assert.equal(await page.getByRole('button', { name: 'Resume Coordinated Plan', exact: true }).isEnabled(), true);
+    assert.equal(await page.getByRole('button', { name: 'Approve Plan', exact: true }).isEnabled(), false);
 });
 
 test('uses OpenAI-compatible, Gemini, and Anthropic providers with in-memory API keys', { timeout: 90_000 }, async t => {
@@ -1358,6 +1583,19 @@ test('shows requirement status from matching workspace evidence', { timeout: 90_
     t.after(() => cleanupDirectory(parentDir));
     const workspaceDir = path.join(parentDir, 'attendance');
     await cp(path.resolve('tests/fixtures/attendance'), workspaceDir, { recursive: true });
+    await writeFile(path.join(workspaceDir, 'src', 'alias-entry.js'),
+        "import { aliasTarget } from '@/alias-target';\nexport { aliasTarget };\n");
+    await writeFile(path.join(workspaceDir, 'src', 'alias-target.js'), 'export const aliasTarget = true;\n');
+    await writeFile(path.join(workspaceDir, 'jsconfig.base.json'), JSON.stringify({
+        compilerOptions: { baseUrl: '.', paths: { '@/*': ['src/*'] } }
+    }, null, 2));
+    await writeFile(path.join(workspaceDir, 'jsconfig.json'), JSON.stringify({
+        extends: ['./jsconfig.base.json']
+    }, null, 2));
+    const requirementsPath = path.join(workspaceDir, '.nexcode', 'requirements.json');
+    const requirements = JSON.parse(await readFile(requirementsPath, 'utf8'));
+    requirements.requirements[0].sourceFiles.push('src/alias-entry.js');
+    await writeFile(requirementsPath, JSON.stringify(requirements, null, 2));
     assert.equal((await new TestExecutionServiceImpl().runDeclaredTests(workspaceDir)).exitCode, 0);
 
     const { page } = await openWorkbench(t, workspaceDir);
@@ -1425,6 +1663,7 @@ test('shows requirement status from matching workspace evidence', { timeout: 90_
     await page.getByText(/Coverage: analyzed \d+ files from \d+ declared files/)
         .waitFor({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Open src/attendance-register.js', exact: true }).getByText('src/attendance-register.js', { exact: true }).waitFor({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Open src/alias-target.js', exact: true }).waitFor({ timeout: 30_000 });
     await page.locator('.nexcode-architecture-edge-import').first().waitFor({ timeout: 30_000 });
 
     await page.screenshot({path:'release-evidence/desktop/architecture-map.png'});
@@ -2224,6 +2463,40 @@ test('starts bundled Pyright from the command palette in a trusted workspace', {
     await page.getByText('Pyright is ready.',{exact:false}).first().waitFor({timeout:30000});
     await page.keyboard.press('Control+Shift+P');
     await runPaletteCommand(page,input,'NEXCODE: Stop Language Servers');
+});
+
+test('creates a valid Python launch configuration from the command palette', {timeout: 90000}, async t => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'nexcode-python-debug-'));
+    t.after(() => cleanupDirectory(dir));
+    const {page} = await openWorkbench(t,dir);
+    await page.getByRole('button',{name:'Open Folder'}).click();
+    await page.getByRole('button',{name:'Yes, I trust the authors'}).click();
+
+    let confirmation;
+    page.on('dialog', dialog => {
+        confirmation = dialog.message();
+        void dialog.accept();
+    });
+    await page.keyboard.press('Control+Shift+P');
+    const input = page.locator('.quick-input-widget input');
+    await runPaletteCommand(page,input,'NEXCODE: Create Python Launch Configuration');
+
+    const launchPath = path.join(dir,'.theia','launch.json');
+    await waitForPath(launchPath);
+    assert.match(confirmation, /Create \.theia\/launch\.json for Python debugpy/);
+    assert.deepEqual(JSON.parse(await readFile(launchPath,'utf8')), {
+        version: '0.2.0',
+        configurations: [{
+            name: 'Python: active file',
+            type: 'nexcode-python',
+            request: 'launch',
+            program: '${file}',
+            cwd: '${workspaceFolder}',
+            console: 'internalConsole',
+            justMyCode: true,
+            stopOnEntry: false
+        }]
+    });
 });
 
 test('developer journey: undo, redo, save, search and review in one Git workspace', {timeout: 150_000}, async t => {

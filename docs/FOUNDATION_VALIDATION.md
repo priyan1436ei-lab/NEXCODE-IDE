@@ -29,10 +29,10 @@ development machine; they do not establish a minimum supported Windows build.
 | Database Studio | Electron smoke executes a read-only SQLite query and renders its result; backend regressions cover CRUD and release one-off query handles |
 | Parallel Reality | Direct regression creates detached Git worktrees and runs the shared test command in two alternatives |
 | Windows packaging | NSIS/electron-builder configuration is present and `dist:win` reached native dependency rebuild; it is blocked here because no Visual Studio installation is visible to node-gyp; installer/update/uninstall evidence remains pending |
-| Git service | Direct regression verifies status/diff/log inspection and creates a confirmed local commit in a temporary repository |
+| Git service | Direct regression verifies status/diff/log/reflog, staged commits, branch workflows, configured-remote fetch/push, explicit selected-remote branch publishing with upstream setup, non-overwriting annotated tag creation/push, clean fast-forward-only pull, and stash/apply behavior in disposable repositories |
 | Settings view | Electron smoke sets theme, editor font size and font family, and verifies the keyboard-shortcut reference |
-| Language support | Bundled Pyright and TypeScript/JavaScript LSP pass stdio protocol qualification; the UI support matrix labels them experimental until full desktop journeys pass; DAP adapters remain unqualified in the installed UI |
-| Provider capabilities | Ollama and OpenAI-compatible capability registry unit-tests prohibit assumption of feature parity |
+| Language support | Bundled Pyright and TypeScript/JavaScript LSP pass stdio qualification for unsaved diagnostics, completion, cross-file definition/references, hover, local rename and diagnostic clearing; TypeScript formatting is also qualified; running/starting/stopped status-bar states and extension launch/restart/stop configuration are regression-tested for both; Python and native GDB/LLDB adapters have PATH/missing-tool regressions only, and remain unqualified in the installed UI |
+| Provider capabilities | Ollama and OpenAI-compatible capability registry tests prohibit assumptions of feature parity; provider token-usage parsing covers Ollama, OpenAI-compatible, Gemini and Anthropic metadata without estimating monetary cost |
 | Agent checkpoints | Direct regression creates a workspace checkpoint, changes a source file, restores the checkpoint, and verifies the original content |
 | Checkpoint symlinks | Direct regression verifies junction and symbolic-link entries are excluded from workspace snapshots |
 | Secret scanner | Direct regression finds private-key, API-key and password patterns while findings contain only file, line and rule evidence |

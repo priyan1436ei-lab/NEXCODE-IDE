@@ -8,7 +8,14 @@ import { FileService } from '@theia/filesystem/lib/browser/file-service';
 import { FileStat } from '@theia/filesystem/lib/common/files';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
 import { parseRequirementsManifest, Requirement } from './requirements-manifest';
-import { relativeImports, resolveRelativeImport } from './import-analysis';
+import {
+    loadProjectPathConfig,
+    pathAliasImports,
+    ProjectPathConfig,
+    relativeImports,
+    resolvePathAlias,
+    resolveRelativeImport
+} from './import-analysis';
 
 interface ArchitectureNode {
     id: string;
@@ -28,9 +35,9 @@ interface ArchitectureCoverage {
     analyzedFiles: number;
     missingFiles: number;
     fileLimitOmissions: number;
-    relativeImportsFound: number;
-    relativeImportsResolved: number;
-    relativeImportsUnresolved: number;
+    localImportsFound: number;
+    localImportsResolved: number;
+    localImportsUnresolved: number;
     importLimitOmissions: number;
     moduleLimitOmissions: number;
     edgeLimitOmissions: number;
@@ -131,6 +138,7 @@ export class ArchitectureWidget extends StudioWidget {
         requirements: Requirement[],
         ensureCurrent: () => void
     ): Promise<ArchitectureProject> {
+        const pathConfig = await this.readProjectPathConfig(root, ensureCurrent);
         const nodes: ArchitectureNode[] = [{ id: 'project', label: projectName, kind: 'project' }];
         const edges: ArchitectureEdge[] = [];
         const nodeIds = new Set(nodes.map(node => node.id));
@@ -182,9 +190,9 @@ export class ArchitectureWidget extends StudioWidget {
             analyzedFiles: 0,
             missingFiles: 0,
             fileLimitOmissions: Math.max(0, fileEntries.length - MAX_ANALYZED_FILES),
-            relativeImportsFound: 0,
-            relativeImportsResolved: 0,
-            relativeImportsUnresolved: 0,
+            localImportsFound: 0,
+            localImportsResolved: 0,
+            localImportsUnresolved: 0,
             importLimitOmissions: 0,
             moduleLimitOmissions: 0,
             edgeLimitOmissions: 0
@@ -206,16 +214,19 @@ export class ArchitectureWidget extends StudioWidget {
                 acceptTextOnly: true
             })).value;
             coverage.analyzedFiles++;
-            const imports = relativeImports(source, filePath);
-            coverage.relativeImportsFound += imports.length;
+            const imports = [...new Set([
+                ...relativeImports(source, filePath),
+                ...(pathConfig ? pathAliasImports(source, filePath, pathConfig) : [])
+            ])];
+            coverage.localImportsFound += imports.length;
             coverage.importLimitOmissions += Math.max(0, imports.length - MAX_IMPORTS_PER_FILE);
             for (const specifier of imports.slice(0, MAX_IMPORTS_PER_FILE)) {
-                const importedPath = await this.resolveImport(root, filePath, specifier, ensureCurrent);
+                const importedPath = await this.resolveImport(root, filePath, specifier, pathConfig, ensureCurrent);
                 if (!importedPath) {
-                    coverage.relativeImportsUnresolved++;
+                    coverage.localImportsUnresolved++;
                     continue;
                 }
-                coverage.relativeImportsResolved++;
+                coverage.localImportsResolved++;
                 const importedId = `source:${importedPath}`;
                 if (!nodeIds.has(importedId)) {
                     if (inferredModules >= MAX_INFERRED_MODULES) {
@@ -252,23 +263,57 @@ export class ArchitectureWidget extends StudioWidget {
         return { root, nodes, edges, coverage };
     }
 
-    private async resolveImport(root: FileStat, fromFile: string, specifier: string, ensureCurrent: () => void): Promise<string | undefined> {
-        const resolved = resolveRelativeImport(fromFile, specifier);
-        if (!resolved) {
+    private async readProjectPathConfig(root: FileStat, ensureCurrent: () => void): Promise<ProjectPathConfig | undefined> {
+        for (const name of ['tsconfig.json', 'jsconfig.json']) {
+            ensureCurrent();
+            const uri = root.resource.resolve(name);
+            if (!await this.fileService.exists(uri)) {
+                continue;
+            }
+            return loadProjectPathConfig(name, async configPath => {
+                ensureCurrent();
+                const configUri = root.resource.resolve(configPath);
+                if (!await this.fileService.exists(configUri)) {
+                    return undefined;
+                }
+                ensureCurrent();
+                const content = (await this.fileService.read(configUri, {
+                    length: MAX_SOURCE_BYTES,
+                    acceptTextOnly: true
+                })).value;
+                ensureCurrent();
+                return content;
+            });
+        }
+        return undefined;
+    }
+
+    private async resolveImport(
+        root: FileStat,
+        fromFile: string,
+        specifier: string,
+        pathConfig: ProjectPathConfig | undefined,
+        ensureCurrent: () => void
+    ): Promise<string | undefined> {
+        const relative = resolveRelativeImport(fromFile, specifier);
+        const bases = relative ? [relative] : pathConfig ? resolvePathAlias(specifier, pathConfig) : [];
+        if (bases.length === 0) {
             return undefined;
         }
-        const hasExtension = /\.[a-z0-9]+$/i.test(resolved);
-        const candidates = hasExtension
-            ? [resolved]
-            : [
-                `${resolved}.ts`, `${resolved}.tsx`, `${resolved}.js`, `${resolved}.jsx`,
-                `${resolved}.mjs`, `${resolved}.cjs`, `${resolved}.json`,
-                `${resolved}/index.ts`, `${resolved}/index.tsx`, `${resolved}/index.js`, `${resolved}/index.jsx`
-            ];
-        for (const candidate of candidates) {
-            ensureCurrent();
-            if (await this.fileService.exists(root.resource.resolve(candidate))) {
-                return candidate;
+        for (const base of bases) {
+            const hasExtension = /\.[a-z0-9]+$/i.test(base);
+            const candidates = hasExtension
+                ? [base]
+                : [
+                    `${base}.ts`, `${base}.tsx`, `${base}.js`, `${base}.jsx`,
+                    `${base}.mjs`, `${base}.cjs`, `${base}.json`,
+                    `${base}/index.ts`, `${base}/index.tsx`, `${base}/index.js`, `${base}/index.jsx`
+                ];
+            for (const candidate of candidates) {
+                ensureCurrent();
+                if (await this.fileService.exists(root.resource.resolve(candidate))) {
+                    return candidate;
+                }
             }
         }
         return undefined;
@@ -281,7 +326,7 @@ export class ArchitectureWidget extends StudioWidget {
         heading.textContent = '2D Requirement, Evidence & Source Topology';
         const note = document.createElement('p');
         note.className = 'nexcode-architecture-note';
-        note.textContent = `Requirements come from the manifest. TypeScript/JavaScript syntax is scanned for relative imports in up to ${MAX_ANALYZED_FILES} linked and transitively discovered files, reading at most ${Math.round(MAX_SOURCE_BYTES / 1024)} KiB per file; unresolved and non-relative imports are omitted; require calls are heuristic, not proven runtime dependencies.`;
+        note.textContent = `Requirements come from the manifest. TypeScript/JavaScript syntax is scanned for relative imports and root tsconfig/jsconfig paths aliases in up to ${MAX_ANALYZED_FILES} linked and transitively discovered files, reading at most ${Math.round(MAX_SOURCE_BYTES / 1024)} KiB per file. Local relative and workspace node_modules config extends are followed up to 16 files. Unresolved and external imports are omitted; require calls are heuristic, not proven runtime dependencies.`;
         this.content.append(heading, note);
 
         for (const project of projects) {
@@ -289,8 +334,8 @@ export class ArchitectureWidget extends StudioWidget {
             coverage.className = 'nexcode-architecture-note';
             coverage.textContent = `Coverage: analyzed ${project.coverage.analyzedFiles} files from ${project.coverage.declaredFiles} declared files; `
                 + `${project.coverage.missingFiles} missing and ${project.coverage.fileLimitOmissions} beyond the file limit. `
-                + `Resolved ${project.coverage.relativeImportsResolved}/${project.coverage.relativeImportsFound} relative imports; `
-                + `${project.coverage.relativeImportsUnresolved} unresolved and ${project.coverage.importLimitOmissions} beyond the per-file import limit. `
+                + `Resolved ${project.coverage.localImportsResolved}/${project.coverage.localImportsFound} local imports; `
+                + `${project.coverage.localImportsUnresolved} unresolved and ${project.coverage.importLimitOmissions} beyond the per-file import limit. `
                 + `Graph limits omitted ${project.coverage.moduleLimitOmissions} modules and ${project.coverage.edgeLimitOmissions} edges.`;
             this.content.append(coverage);
             const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');

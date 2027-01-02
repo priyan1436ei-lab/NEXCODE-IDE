@@ -44,16 +44,54 @@ test('runtime plans preserve spaces, reject unsafe inputs and gate mutating acti
     assert.equal(Object.keys(templates).length,6);
 });
 import { firstConflict } from '../nexcode/lib/browser/tool-plans.js';
-import { pythonDebug } from '../nexcode/lib/node/python-debug.js';
+import { createPythonDebugAdapter, pythonDebug, verifyDebugpy } from '../nexcode/lib/node/python-debug.js';
 test('merge review separates both edits and skips the diff3 base',()=>{
     assert.deepEqual(firstConflict('prefix\r\n<<<<<<< ours\r\nA\r\n||||||| common\r\nold\r\n=======\r\nB\r\n>>>>>>> theirs\r\n'),{start:2,end:8,ours:'A\r\n',theirs:'B\r\n'});
     assert.throws(()=>firstConflict('<<<<<<< left\nwrong\n'));
     assert.equal(firstConflict('ok'),undefined);
 });
-test('Python adapter accepts launches only and ignores custom adapter overrides',()=>{
-    const [config]=pythonDebug.provideDebugConfigurations();
-    assert.deepEqual(pythonDebug.provideDebugAdapterExecutable({...config,command:'other'}).args,['-I','-m','debugpy.adapter']);
-    assert.throws(()=>pythonDebug.provideDebugAdapterExecutable({...config,request:'attach'}));
+test('Python adapter resolves its interpreter, explains missing tools and accepts launches only',async()=>{
+    const verifierCalls = [];
+    const adapterContribution = createPythonDebugAdapter(async executable => verifierCalls.push(executable));
+    const [config]=adapterContribution.provideDebugConfigurations();
+    const { chmodSync, mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const root = mkdtempSync(join(tmpdir(), 'nexcode-python-debug-'));
+    const command = process.platform === 'win32' ? 'python' : 'python3';
+    const extension = process.platform === 'win32' ? '.exe' : '';
+    const originalPath = process.env.PATH;
+    try {
+        const executable = join(root, command + extension);
+        writeFileSync(executable, '');
+        chmodSync(executable, 0o755);
+        process.env.PATH = root;
+        const adapter = await adapterContribution.provideDebugAdapterExecutable({...config,command:'other'});
+        assert.equal(adapter.command, executable);
+        assert.deepEqual(adapter.args,['-I','-m','debugpy.adapter']);
+        assert.deepEqual(verifierCalls,[executable]);
+        process.env.PATH = '';
+        assert.throws(()=>adapterContribution.provideDebugAdapterExecutable(config),/Python debugging requires .* on PATH/);
+        assert.throws(()=>pythonDebug.provideDebugAdapterExecutable({...config,request:'attach'}));
+    } finally {
+        if (originalPath === undefined) delete process.env.PATH;
+        else process.env.PATH = originalPath;
+        rmSync(root, {recursive:true,force:true});
+    }
+});
+
+test('debugpy preflight uses an isolated bounded import and explains missing packages',async()=>{
+    let invocation;
+    await verifyDebugpy('python',async(...args)=>{invocation=args;});
+    assert.deepEqual(invocation,[
+        'python',
+        ['-I','-c','import debugpy'],
+        {timeout:5000,windowsHide:true,maxBuffer:16*1024}
+    ]);
+    await assert.rejects(
+        verifyDebugpy('python',async()=>{throw new Error("No module named 'debugpy'");}),
+        /cannot import debugpy\. Install debugpy into this interpreter/
+    );
 });
 
 test('large path index follows unsaved imports, index modules and cycles without reading unrelated files', async () => {
@@ -69,13 +107,38 @@ test('large path index follows unsaved imports, index modules and cycles without
     assert.deepEqual([...files.keys()], ['src/0.ts','lib/index.ts']);
 });
 
-test('native DAP launches fixed adapter commands and rejects attach', async () => {
+test('native DAP resolves fixed adapter executables and explains missing tools', async () => {
     const { nativeAdapters } = await import('../nexcode/lib/node/native-debug.js');
-    assert.deepEqual(nativeAdapters.map(adapter => adapter.provideDebugAdapterExecutable({request:'launch',command:'untrusted'})),
-        [{command:'lldb-dap',args:[]},{command:'gdb',args:['-nx','-i=dap']}]);
-    for (const adapter of nativeAdapters) {
-        assert.throws(() => adapter.provideDebugAdapterExecutable({request:'attach'}));
-        assert.equal(adapter.provideDebugConfigurations()[0].type, adapter.type);
+    const { chmodSync, mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const root = mkdtempSync(join(tmpdir(), 'nexcode-native-dap-'));
+    const extension = process.platform === 'win32' ? '.exe' : '';
+    const originalPath = process.env.PATH;
+    try {
+        for (const name of ['lldb-dap', 'gdb']) {
+            const binary = join(root, name + extension);
+            writeFileSync(binary, '');
+            chmodSync(binary, 0o755);
+        }
+        process.env.PATH = root;
+        assert.deepEqual(nativeAdapters.map(adapter => adapter.provideDebugAdapterExecutable({
+            request:'launch',command:'untrusted'
+        })), [
+            {command:join(root, 'lldb-dap' + extension),args:[]},
+            {command:join(root, 'gdb' + extension),args:['-nx','-i=dap']}
+        ]);
+        process.env.PATH = '';
+        assert.throws(() => nativeAdapters[0].provideDebugAdapterExecutable({request:'launch'}),
+            /requires lldb-dap.*on PATH/);
+        for (const adapter of nativeAdapters) {
+            assert.throws(() => adapter.provideDebugAdapterExecutable({request:'attach'}));
+            assert.equal(adapter.provideDebugConfigurations()[0].type, adapter.type);
+        }
+    } finally {
+        if (originalPath === undefined) delete process.env.PATH;
+        else process.env.PATH = originalPath;
+        rmSync(root, {recursive:true,force:true});
     }
 });
 

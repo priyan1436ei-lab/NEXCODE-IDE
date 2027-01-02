@@ -34,9 +34,10 @@ plus new review-integrity controls.
 | --- | --- |
 | Workspace search | Production selector and diagnostics revised; Windows rerun required |
 | Workbench, Git, evidence, API/DB, architecture, design | Existing functions and tests; remaining detailed roadmap journeys incomplete |
+| Git remotes | Confirmed fetch-all, selected-remote branch and tag publishing, configured Git push target, clean fast-forward-only pull, bounded read-only HEAD reflog and guarded stash/apply workflows implemented; upstream ahead/behind state is visible; divergence, local-change, branch/tag-publishing and stash regressions pass in disposable repositories; live-host authentication and remote conflict/recovery UX remain pending |
 | TypeScript and JavaScript | Bundled local TypeScript LSP and protocol qualification; full desktop project journeys pending |
-| Multilingual LSP | Bundled Pyright and TypeScript/JavaScript protocol qualification; external server compatibility and full GUI journeys pending |
-| DAP | Node Inspector and debugpy stdio protocol qualification; full desktop debugging and native GDB/LLDB journeys pending |
+| Multilingual LSP | Bundled Pyright and TypeScript/JavaScript stdio qualification for unsaved diagnostics, completion, cross-file definition/references, hover, local rename and diagnostic clearing; TypeScript formatting and tsconfig/jsconfig `paths` alias qualification, plus running/starting/stopped status-bar qualification; extension launch/restart/stop configuration qualification for both; bundler-specific aliases, external server compatibility and full GUI journeys pending |
+| DAP | Node Inspector and debugpy stdio protocol qualification; Python PATH and debugpy import preflight plus native GDB/LLDB PATH checks; full desktop debugging and native adapter journeys pending |
 | Agent isolation | Review ownership and filtered processes; OS-enforced isolation and worker lifecycle pending |
 | Permissions | Backend edit review binding; broader trusted-root, shell/network authorization and RPC identity pending |
 | Credentials | Theia KeyStore is used for AI provider credentials, scoped by workspace/provider/endpoint; the OS-backed provider may fall back to in-memory storage when unavailable; comprehensive log redaction and audit reporting remain pending |

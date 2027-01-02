@@ -181,6 +181,215 @@ test('lists local branches and switches only with explicit confirmation', async 
     assert.ok((await service.inspect(workspace)).branches.includes('unmerged'));
 });
 
+test('fetches configured remotes and only pulls fast-forward into a clean worktree', async t => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'nexcode-git-sync-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const bare = path.join(root, 'remote.git');
+    const seed = path.join(root, 'seed');
+    const workspace = path.join(root, 'workspace');
+    await mkdir(seed);
+    const git = (cwd, ...args) => execFileAsync('git', args, { cwd });
+    await execFileAsync('git', ['init', '-q', '--bare', '--initial-branch=main', bare]);
+    await git(seed, 'init', '-q', '-b', 'main');
+    await git(seed, 'config', 'user.email', 'nexcode@example.invalid');
+    await git(seed, 'config', 'user.name', 'NEXCODE Test');
+    await writeFile(path.join(seed, 'remote.txt'), 'initial\n');
+    await git(seed, 'add', '.');
+    await git(seed, 'commit', '-qm', 'initial');
+    await git(seed, 'remote', 'add', 'origin', bare);
+    await git(seed, 'push', '-u', 'origin', 'main');
+    await git(root, 'clone', '-q', bare, workspace);
+    await git(workspace, 'config', 'user.email', 'nexcode@example.invalid');
+    await git(workspace, 'config', 'user.name', 'NEXCODE Test');
+
+    const service = new GitServiceImpl();
+    const initialHead = (await git(workspace, 'rev-parse', 'HEAD')).stdout.trim();
+    assert.deepEqual((await service.inspect(workspace)).tracking, {
+        name: 'origin/main',
+        ahead: 0,
+        behind: 0
+    });
+    await writeFile(path.join(seed, 'remote.txt'), 'remote update\n');
+    await git(seed, 'commit', '-qam', 'remote update');
+    await git(seed, 'push');
+    await assert.rejects(service.fetch(workspace, false), /explicit confirmation/);
+    assert.equal(await service.fetch(workspace, true), 'Fetched configured Git remotes.');
+    assert.equal((await git(workspace, 'rev-parse', 'HEAD')).stdout.trim(), initialHead);
+    assert.notEqual((await git(workspace, 'rev-parse', 'origin/main')).stdout.trim(), initialHead);
+    assert.deepEqual((await service.inspect(workspace)).tracking, {
+        name: 'origin/main',
+        ahead: 0,
+        behind: 1
+    });
+
+    await writeFile(path.join(workspace, 'local.txt'), 'keep local work\n');
+    await assert.rejects(service.pull(workspace, true), /local changes/);
+    await rm(path.join(workspace, 'local.txt'));
+    await assert.rejects(service.pull(workspace, false), /explicit confirmation/);
+    assert.equal(await service.pull(workspace, true), 'Fast-forward pull completed.');
+    const pulledHead = (await git(workspace, 'rev-parse', 'HEAD')).stdout.trim();
+    assert.equal(pulledHead, (await git(workspace, 'rev-parse', 'origin/main')).stdout.trim());
+
+    await writeFile(path.join(workspace, 'local-commit.txt'), 'push this commit\n');
+    await git(workspace, 'add', '.');
+    await git(workspace, 'commit', '-qm', 'local commit');
+    assert.deepEqual((await service.inspect(workspace)).tracking, {
+        name: 'origin/main',
+        ahead: 1,
+        behind: 0
+    });
+    await assert.rejects(service.push(workspace, false), /explicit confirmation/);
+    assert.equal(await service.push(workspace, true), 'Push completed using the configured Git push target.');
+    assert.equal(
+        (await git(bare, '--git-dir', bare, 'rev-parse', 'refs/heads/main')).stdout.trim(),
+        (await git(workspace, 'rev-parse', 'HEAD')).stdout.trim()
+    );
+
+    await writeFile(path.join(workspace, 'divergent.txt'), 'local commit\n');
+    await git(workspace, 'add', '.');
+    await git(workspace, 'commit', '-qm', 'local divergence');
+    const divergentHead = (await git(workspace, 'rev-parse', 'HEAD')).stdout.trim();
+    await git(seed, 'pull', '--ff-only');
+    await writeFile(path.join(seed, 'remote.txt'), 'second remote update\n');
+    await git(seed, 'commit', '-qam', 'second remote update');
+    await git(seed, 'push');
+    await service.fetch(workspace, true);
+    await assert.rejects(service.pull(workspace, true));
+    assert.equal((await git(workspace, 'rev-parse', 'HEAD')).stdout.trim(), divergentHead);
+    assert.equal(await readFile(path.join(workspace, 'divergent.txt'), 'utf8'), 'local commit\n');
+    assert.deepEqual((await service.inspect(workspace)).tracking, {
+        name: 'origin/main',
+        ahead: 1,
+        behind: 1
+    });
+});
+
+test('requires configured remotes and an upstream before syncing', async t => {
+    const workspace = await mkdtemp(path.join(os.tmpdir(), 'nexcode-git-no-upstream-'));
+    t.after(() => rm(workspace, { recursive: true, force: true }));
+    await execFileAsync('git', ['init', '-q', '-b', 'main'], { cwd: workspace });
+    const service = new GitServiceImpl();
+    await assert.rejects(service.fetch(workspace, true), /no configured Git remotes/);
+    await assert.rejects(service.pull(workspace, true), /no Git upstream/);
+    await assert.rejects(service.push(workspace, true), /no Git upstream/);
+});
+
+test('publishes the current branch only to a selected configured remote', async t => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'nexcode-git-publish-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const workspace = path.join(root, 'workspace');
+    const remote = path.join(root, 'publish.git');
+    await mkdir(workspace);
+    const git = (cwd, ...args) => execFileAsync('git', args, { cwd });
+    await execFileAsync('git', ['init', '-q', '--bare', '--initial-branch=main', remote]);
+    await git(workspace, 'init', '-q', '-b', 'main');
+    await git(workspace, 'config', 'user.email', 'nexcode@example.invalid');
+    await git(workspace, 'config', 'user.name', 'NEXCODE Test');
+    await writeFile(path.join(workspace, 'initial.txt'), 'publishable commit\n');
+    await git(workspace, 'add', '.');
+    await git(workspace, 'commit', '-qm', 'publishable commit');
+    await git(workspace, 'remote', 'add', 'publish-target', remote);
+
+    const service = new GitServiceImpl();
+    assert.deepEqual((await service.inspect(workspace)).remotes, ['publish-target']);
+    await assert.rejects(service.publishBranch(workspace, 'publish-target', false), /explicit confirmation/);
+    await assert.rejects(service.publishBranch(workspace, 'unknown', true), /configured Git remote/);
+    assert.match(await service.publishBranch(workspace, 'publish-target', true), /Published main to publish-target/);
+    assert.equal(
+        (await git(root, '--git-dir', remote, 'rev-parse', 'refs/heads/main')).stdout.trim(),
+        (await git(workspace, 'rev-parse', 'HEAD')).stdout.trim()
+    );
+    assert.deepEqual((await service.inspect(workspace)).tracking, {
+        name: 'publish-target/main',
+        ahead: 0,
+        behind: 0
+    });
+
+    await git(workspace, 'switch', '--detach');
+    await assert.rejects(service.publishBranch(workspace, 'publish-target', true), /detached HEAD/);
+});
+
+test('stashes tracked changes and applies a selected stash only to a clean worktree', async t => {
+    const workspace = await mkdtemp(path.join(os.tmpdir(), 'nexcode-git-stash-'));
+    t.after(() => rm(workspace, { recursive: true, force: true }));
+    await execFileAsync('git', ['init', '-q', '-b', 'main'], { cwd: workspace });
+    await execFileAsync('git', ['config', 'user.email', 'nexcode@example.invalid'], { cwd: workspace });
+    await execFileAsync('git', ['config', 'user.name', 'NEXCODE Test'], { cwd: workspace });
+    await execFileAsync('git', ['config', 'core.autocrlf', 'false'], { cwd: workspace });
+    await writeFile(path.join(workspace, 'tracked.txt'), 'base\n');
+    await execFileAsync('git', ['add', '.'], { cwd: workspace });
+    await execFileAsync('git', ['commit', '-qm', 'base'], { cwd: workspace });
+    await writeFile(path.join(workspace, 'tracked.txt'), 'stashed change\n');
+    await writeFile(path.join(workspace, 'untracked.txt'), 'stays in worktree\n');
+
+    const service = new GitServiceImpl();
+    await assert.rejects(service.stashChanges(workspace, false), /explicit confirmation/);
+    assert.match(await service.stashChanges(workspace, true), /Untracked files were left/);
+    assert.equal(await readFile(path.join(workspace, 'tracked.txt'), 'utf8'), 'base\n');
+    assert.equal(await readFile(path.join(workspace, 'untracked.txt'), 'utf8'), 'stays in worktree\n');
+    await assert.rejects(service.stashChanges(workspace, true), /No tracked changes to stash/);
+
+    const stash = (await service.inspect(workspace)).stashes[0];
+    assert.ok(stash);
+    assert.match(stash.ref, /^stash@\{\d+\}$/);
+    assert.match(stash.oid, /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i);
+    await assert.rejects(service.applyStash(workspace, stash.oid, false), /explicit confirmation/);
+    await assert.rejects(service.applyStash(workspace, '0'.repeat(stash.oid.length), true), /no longer available/);
+    await assert.rejects(service.applyStash(workspace, stash.oid, true), /clean worktree/);
+
+    await rm(path.join(workspace, 'untracked.txt'));
+    assert.match(await service.applyStash(workspace, stash.oid, true), /stash entry was retained/);
+    assert.equal(await readFile(path.join(workspace, 'tracked.txt'), 'utf8'), 'stashed change\n');
+    assert.equal((await service.inspect(workspace)).stashes[0].oid, stash.oid);
+
+    await execFileAsync('git', ['stash', 'drop', stash.ref], { cwd: workspace });
+    await assert.rejects(service.applyStash(workspace, stash.oid, true), /no longer available/);
+});
+
+test('creates annotated tags and pushes only the selected tag to a configured remote', async t => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'nexcode-git-tag-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const workspace = path.join(root, 'workspace');
+    const bare = path.join(root, 'remote.git');
+    await mkdir(workspace);
+    const git = (cwd, ...args) => execFileAsync('git', args, { cwd });
+    await execFileAsync('git', ['init', '-q', '--bare', '--initial-branch=main', bare]);
+    await git(workspace, 'init', '-q', '-b', 'main');
+    await git(workspace, 'config', 'user.email', 'nexcode@example.invalid');
+    await git(workspace, 'config', 'user.name', 'NEXCODE Test');
+    await git(workspace, 'config', 'core.autocrlf', 'false');
+    await writeFile(path.join(workspace, 'release.txt'), 'release contents\n');
+    await git(workspace, 'add', '.');
+    await git(workspace, 'commit', '-qm', 'release contents');
+    await git(workspace, 'remote', 'add', 'release-target', bare);
+
+    const service = new GitServiceImpl();
+    assert.deepEqual((await service.inspect(workspace)).tags, []);
+    await assert.rejects(service.createTag(workspace, 'v1.0', 'First release', false), /explicit confirmation/);
+    await assert.rejects(service.createTag(workspace, 'bad tag', 'Invalid ref', true), /not a valid Git ref/);
+    await assert.rejects(service.createTag(workspace, 'v1.0', '  ', true), /message must contain/);
+    assert.match(await service.createTag(workspace, 'v1.0', 'First release', true), /Created annotated tag v1.0/);
+    assert.equal((await git(workspace, 'cat-file', '-t', 'refs/tags/v1.0')).stdout.trim(), 'tag');
+    assert.ok((await service.inspect(workspace)).tags.includes('v1.0'));
+    await assert.rejects(service.createTag(workspace, 'v1.0', 'Replacement', true), /will not be overwritten/);
+    await assert.rejects(service.pushTag(workspace, 'v1.0', 'unknown', true), /configured Git remote/);
+    await assert.rejects(service.pushTag(workspace, 'v1.0', 'release-target', false), /explicit confirmation/);
+    assert.match(await service.pushTag(workspace, 'v1.0', 'release-target', true), /Pushed tag v1.0/);
+    assert.match((await git(root, '--git-dir', bare, 'show-ref', '--verify', 'refs/tags/v1.0')).stdout, /refs\/tags\/v1\.0/);
+});
+
+test('redacts credentials from Git synchronization errors', async () => {
+    const service = new GitServiceImpl();
+    service.git = async () => {
+        throw new Error("Authentication failed for 'https://alice:secret@example.invalid/repo.git?access_token=query-secret'");
+    };
+    await assert.rejects(service.networkGit('unused', ['fetch']), error => {
+        assert.match(error.message, /https:\/\/\[redacted\]@example\.invalid\/repo\.git\?access_token=\[redacted\]/);
+        assert.doesNotMatch(error.message, /alice|secret|query-secret/);
+        return true;
+    });
+});
+
 test('reviews nested untracked files with spaces without changing the index', async t => {
     const workspace = await mkdtemp(path.join(os.tmpdir(), 'nexcode git review '));
     t.after(() => rm(workspace, { recursive: true, force: true }));
@@ -209,6 +418,7 @@ test('fast status preserves unborn and detached HEAD, branch names and staged-on
     const empty = await service.inspect(dir);
     assert.equal(empty.branch, 'main');
     assert.deepEqual(empty.log, []);
+    assert.deepEqual(empty.reflog, []);
     await writeFile(path.join(dir,'note.txt'), 'v1');
     await git('add','.');
     await git('-c','user.name=Test','-c','user.email=test@example.invalid','commit','-qm','first');
@@ -220,10 +430,12 @@ test('fast status preserves unborn and detached HEAD, branch names and staged-on
     assert.deepEqual(staged.branches,['a-first','main']);
     assert.equal(staged.diff,'');
     assert.equal(staged.status[0].status,'M ');
+    assert.ok(staged.reflog.some(entry => entry.includes('first')));
     await git('switch','--detach');
     const detached = await service.inspect(dir);
     assert.equal(detached.branch,'(detached HEAD)');
     assert.equal(detached.log.length,1);
+    assert.ok(detached.reflog.length > 0);
 });
 
 test('coalesces Git bursts, keeps separate roots independent and refreshes after a stage', async t => {

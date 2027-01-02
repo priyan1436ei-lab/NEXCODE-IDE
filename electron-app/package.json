@@ -46,12 +46,13 @@
     "electron": "45.4.1"
   },
   "scripts": {
-    "bundle": "npm run languages && npm run rebuild && theia build --mode development",
+    "plugins": "theia download:plugins --packed && node ../scripts/verify-js-debug-plugin.mjs",
+    "bundle": "npm run languages && npm run plugins && npm run rebuild && theia build --mode development",
     "rebuild": "theia rebuild:electron --cacheRoot ..",
     "start": "theia start",
     "watch": "npm run rebuild && theia build --watch --mode development",
     "languages": "npm --prefix ../language-host ci --ignore-scripts --no-audit --no-fund && node ../scripts/bundle-languages.mjs && node ../scripts/qualify-languages.mjs",
-    "bundle:production": "npm run languages && npm run rebuild && theia build --mode production"
+    "bundle:production": "npm run languages && npm run plugins && npm run rebuild && theia build --mode production"
   },
   "build": {
     "appId": "com.nexcode.desktop",
@@ -98,5 +99,9 @@
         }
       }
     }
+  },
+  "theiaPluginsDir": "server-plugins",
+  "theiaPlugins": {
+    "ms-vscode.js-debug": "https://open-vsx.org/api/ms-vscode/js-debug/1.151.0/file/ms-vscode.js-debug-1.151.0.vsix"
   }
 }

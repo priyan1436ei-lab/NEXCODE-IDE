@@ -6,8 +6,10 @@ import {
     createModelListRequest,
     extractAvailableModels,
     extractChatContent,
+    extractChatUsage,
     aiModelSelectionStorageKey,
     readAIModelSelection,
+    readBoundedJsonResponse,
     saveAIModelSelection,
     streamChatContent
 } from '../nexcode/lib/common/ai-provider-client.js';
@@ -91,6 +93,24 @@ test('requests streamed completions from both provider protocols', () => {
 
     assert.equal(JSON.parse(ollama.init.body).stream, true);
     assert.equal(JSON.parse(compatible.init.body).stream, true);
+});
+
+test('enables provider-specific JSON mode for streamed agent role contracts', () => {
+    const messages = [{ role: 'user', content: 'Return the typed role result.' }];
+    const cases = [
+        ['ollama', 'http://127.0.0.1:11434', '', 'qwen-coder'],
+        ['openai-compatible', 'https://api.example.test/v1', 'test-key', 'coder-model'],
+        ['gemini', 'https://generativelanguage.googleapis.com/v1beta', 'gemini-key', 'gemini-2.5-flash'],
+        ['anthropic', 'https://api.anthropic.com/v1', 'claude-key', 'claude-test']
+    ];
+    const bodies = cases.map(([provider, endpoint, key, model]) =>
+        JSON.parse(createChatRequest(provider, endpoint, key, model, messages, true, undefined, true).init.body));
+
+    assert.deepEqual(bodies.map(body => body.stream), [true, true, undefined, true]);
+    assert.equal(bodies[0].format, 'json');
+    assert.deepEqual(bodies[1].response_format, { type: 'json_object' });
+    assert.deepEqual(bodies[2].generationConfig, { responseMimeType: 'application/json' });
+    assert.match(bodies[3].system, /Respond with one JSON object and no markdown/);
 });
 
 test('keeps Ollama requests local-protocol compatible and supports cancellation', () => {
@@ -209,13 +229,35 @@ test('extracts supported Ollama and OpenAI-compatible response content', () => {
     }), 'plan content');
 });
 
+test('extracts only valid token counts from supported provider metadata', () => {
+    assert.deepEqual(extractChatUsage('ollama', { prompt_eval_count: 7, eval_count: 5 }), {
+        inputTokens: 7, outputTokens: 5, totalTokens: 12
+    });
+    assert.deepEqual(extractChatUsage('openai-compatible', {
+        usage: { prompt_tokens: 11, completion_tokens: 4, total_tokens: 15 }
+    }), { inputTokens: 11, outputTokens: 4, totalTokens: 15 });
+    assert.deepEqual(extractChatUsage('gemini', {
+        usageMetadata: { promptTokenCount: 13, candidatesTokenCount: 6, totalTokenCount: 19 }
+    }), { inputTokens: 13, outputTokens: 6, totalTokens: 19 });
+    assert.deepEqual(extractChatUsage('anthropic', {
+        message: { usage: { input_tokens: 17 } }
+    }), { inputTokens: 17 });
+    assert.deepEqual(extractChatUsage('anthropic', {
+        usage: { output_tokens: 8 }
+    }), { outputTokens: 8 });
+    assert.equal(extractChatUsage('openai-compatible', {
+        usage: { prompt_tokens: -1, completion_tokens: '3', total_tokens: Infinity }
+    }), undefined);
+    assert.equal(extractChatUsage('unsupported', { usage: { total_tokens: 1 } }), undefined);
+});
+
 test('decodes fragmented OpenAI SSE events and preserves UTF-8 token boundaries', async () => {
     const encoder = new TextEncoder();
     const chunks = [
         encoder.encode('data: {"choices":[{"delta":{"content":"Hello '),
         encoder.encode('🌌').slice(0, 2),
         encoder.encode('🌌').slice(2),
-        encoder.encode('"}}]}\r\n\r\ndata: {"choices":[{"delta":{"content":"!"}}]}\r\n\r\ndata: [DONE]\r\n\r\n')
+        encoder.encode('"}}]}\r\n\r\ndata: {"choices":[{"delta":{"content":"!"}}]}\r\n\r\ndata: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":3,"total_tokens":15}}\r\n\r\ndata: [DONE]\r\n\r\n')
     ];
     const body = new ReadableStream({
         start(controller) {
@@ -224,11 +266,48 @@ test('decodes fragmented OpenAI SSE events and preserves UTF-8 token boundaries'
         }
     });
     const output = [];
-    for await (const content of streamChatContent('openai-compatible', body)) {
+    let usage;
+    for await (const content of streamChatContent('openai-compatible', body, value => { usage = value; })) {
         output.push(content);
     }
 
     assert.deepEqual(output, ['Hello 🌌', '!']);
+    assert.deepEqual(usage, { inputTokens: 12, outputTokens: 3, totalTokens: 15 });
+});
+
+test('cancels streamed provider responses that exceed the 1 MiB response limit', async () => {
+    let cancelled = false;
+    const body = new ReadableStream({
+        start(controller) {
+            controller.enqueue(new Uint8Array(1024 * 1024 + 1));
+        },
+        cancel() {
+            cancelled = true;
+        }
+    });
+
+    await assert.rejects(async () => {
+        for await (const content of streamChatContent('ollama', body)) {
+            void content;
+        }
+    }, /1 MiB response limit/);
+    assert.equal(cancelled, true);
+});
+
+test('bounds non-streamed provider JSON responses and cancels oversized bodies', async () => {
+    assert.deepEqual(await readBoundedJsonResponse(new Response('{"ok":true}'), 32), { ok: true });
+
+    let cancelled = false;
+    const body = new ReadableStream({
+        start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"tooLarge":true}'));
+        },
+        cancel() {
+            cancelled = true;
+        }
+    });
+    await assert.rejects(readBoundedJsonResponse(new Response(body), 8), /byte limit/);
+    assert.equal(cancelled, true);
 });
 
 test('decodes Ollama newline-delimited chunks and rejects malformed streaming JSON', async () => {

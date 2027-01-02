@@ -22,6 +22,26 @@ export interface AIModelSelection {
     model: string;
 }
 
+export interface ProviderTokenUsage {
+    inputTokens?: number;
+    outputTokens?: number;
+    totalTokens?: number;
+}
+
+export class AIProviderHttpError extends Error {
+    readonly retryable: boolean;
+
+    constructor(providerName: string, readonly status: number) {
+        super(`${providerName} returned HTTP ${status}.`);
+        this.name = 'AIProviderHttpError';
+        this.retryable = status === 408 || status === 425 || status === 429 || (status >= 500 && status <= 599);
+    }
+}
+
+const MAX_STREAM_RESPONSE_BYTES = 1024 * 1024;
+export const MAX_CHAT_JSON_RESPONSE_BYTES = 16 * 1024 * 1024;
+export const MAX_MODEL_LIST_RESPONSE_BYTES = 2 * 1024 * 1024;
+
 export interface StringStorage {
     getItem(key: string): string | null;
     setItem(key: string, value: string): void;
@@ -33,6 +53,45 @@ export const defaultAIProviderEndpoints: Record<AIProvider, string> = {
     gemini: 'https://generativelanguage.googleapis.com/v1beta',
     anthropic: 'https://api.anthropic.com/v1'
 };
+
+export async function readBoundedJsonResponse(response: Response, maximumBytes: number): Promise<unknown> {
+    if (!Number.isSafeInteger(maximumBytes) || maximumBytes < 1) {
+        throw new Error('A positive safe response byte limit is required.');
+    }
+    if (!response.body) {
+        throw new Error('AI provider response does not contain a body.');
+    }
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let responseBytes = 0;
+    try {
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            if (!value) continue;
+            responseBytes += value.byteLength;
+            if (responseBytes > maximumBytes) {
+                try {
+                    await reader.cancel();
+                } catch (error) {
+                    const reason = error instanceof Error ? error.message : String(error);
+                    throw new Error(`AI provider response exceeded its ${maximumBytes}-byte limit; cancellation failed: ${reason}`);
+                }
+                throw new Error(`AI provider response exceeded its ${maximumBytes}-byte limit.`);
+            }
+            chunks.push(value);
+        }
+    } finally {
+        reader.releaseLock();
+    }
+    const bytes = new Uint8Array(responseBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    return JSON.parse(new TextDecoder().decode(bytes));
+}
 
 interface ProviderEndpoint {
     provider: AIProvider;
@@ -198,7 +257,8 @@ export function createModelListRequest(providerValue: string, endpointValue: str
 
 export async function* streamChatContent(
     providerValue: string,
-    body: ReadableStream<Uint8Array>
+    body: ReadableStream<Uint8Array>,
+    onUsage?: (usage: ProviderTokenUsage) => void
 ): AsyncGenerator<string> {
     if (providerValue !== 'ollama' && providerValue !== 'openai-compatible' && providerValue !== 'gemini'
         && providerValue !== 'anthropic') {
@@ -206,10 +266,23 @@ export async function* streamChatContent(
     }
     const reader = body.getReader();
     const decoder = new TextDecoder();
-    const parser = new ChatStreamParser(providerValue);
+    const parser = new ChatStreamParser(providerValue, onUsage);
+    let responseBytes = 0;
     try {
         while (true) {
             const { value, done } = await reader.read();
+            if (value) {
+                responseBytes += value.byteLength;
+                if (responseBytes > MAX_STREAM_RESPONSE_BYTES) {
+                    try {
+                        await reader.cancel();
+                    } catch (error) {
+                        const reason = error instanceof Error ? error.message : String(error);
+                        throw new Error(`AI provider stream exceeded the 1 MiB response limit; cancellation failed: ${reason}`);
+                    }
+                    throw new Error('AI provider stream exceeded the 1 MiB response limit.');
+                }
+            }
             const text = decoder.decode(value, { stream: !done });
             for (const content of parser.push(text, done)) {
                 yield content;
@@ -221,6 +294,57 @@ export async function* streamChatContent(
     } finally {
         reader.releaseLock();
     }
+}
+
+export function extractChatUsage(providerValue: string, payload: unknown): ProviderTokenUsage | undefined {
+    if (providerValue !== 'ollama' && providerValue !== 'openai-compatible' && providerValue !== 'gemini'
+        && providerValue !== 'anthropic') {
+        return undefined;
+    }
+    const root = asRecord(payload);
+    if (!root) return undefined;
+
+    let usage: Record<string, unknown> | undefined;
+    let input: unknown;
+    let output: unknown;
+    let total: unknown;
+    if (providerValue === 'ollama') {
+        input = root.prompt_eval_count;
+        output = root.eval_count;
+        total = root.total_tokens;
+    } else if (providerValue === 'openai-compatible') {
+        usage = asRecord(root.usage);
+        input = usage?.prompt_tokens;
+        output = usage?.completion_tokens;
+        total = usage?.total_tokens;
+    } else if (providerValue === 'gemini') {
+        usage = asRecord(root.usageMetadata);
+        input = usage?.promptTokenCount;
+        output = usage?.candidatesTokenCount;
+        total = usage?.totalTokenCount;
+    } else {
+        const message = asRecord(root.message);
+        usage = asRecord(root.usage) ?? asRecord(message?.usage);
+        input = usage?.input_tokens;
+        output = usage?.output_tokens;
+        total = usage?.total_tokens;
+    }
+
+    const inputTokens = tokenCount(input);
+    const outputTokens = tokenCount(output);
+    const reportedTotal = tokenCount(total);
+    const computedTotal = inputTokens !== undefined && outputTokens !== undefined
+        ? inputTokens + outputTokens
+        : undefined;
+    const totalTokens = reportedTotal ?? (
+        computedTotal !== undefined && Number.isSafeInteger(computedTotal) ? computedTotal : undefined
+    );
+    if (inputTokens === undefined && outputTokens === undefined && totalTokens === undefined) return undefined;
+    return {
+        ...(inputTokens === undefined ? {} : { inputTokens }),
+        ...(outputTokens === undefined ? {} : { outputTokens }),
+        ...(totalTokens === undefined ? {} : { totalTokens })
+    };
 }
 
 export function extractAvailableModels(providerValue: string, payload: unknown): AvailableModel[] | undefined {
@@ -297,7 +421,10 @@ class ChatStreamParser {
     private pending = '';
     private eventData: string[] = [];
 
-    constructor(private readonly provider: AIProvider) {}
+    constructor(
+        private readonly provider: AIProvider,
+        private readonly onUsage?: (usage: ProviderTokenUsage) => void
+    ) {}
 
     push(text: string, final: boolean): string[] {
         this.pending += text;
@@ -360,9 +487,21 @@ class ChatStreamParser {
             }
             throw error;
         }
+        const usage = extractChatUsage(this.provider, payload);
+        if (usage) this.onUsage?.(usage);
         const content = extractChatDelta(this.provider, payload);
         return content === undefined ? [] : [content];
     }
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+    return value && typeof value === 'object' && !Array.isArray(value)
+        ? value as Record<string, unknown>
+        : undefined;
+}
+
+function tokenCount(value: unknown): number | undefined {
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }
 
 function extractChatDelta(provider: AIProvider, payload: unknown): string | undefined {

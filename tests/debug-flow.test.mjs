@@ -2,6 +2,25 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { nativeAdapters } from '../nexcode/lib/node/native-debug.js';
 import { pythonDebug } from '../nexcode/lib/node/python-debug.js';
+import { createPythonLaunchFile } from '../nexcode/lib/common/python-debug-config.js';
+
+test('generated Python launch file and debugger defaults stay identical', () => {
+    const launchFile = createPythonLaunchFile();
+    assert.deepEqual(pythonDebug.provideDebugConfigurations(), launchFile.configurations);
+    assert.deepEqual(launchFile, {
+        version: '0.2.0',
+        configurations: [{
+            name: 'Python: active file',
+            type: 'nexcode-python',
+            request: 'launch',
+            program: '${file}',
+            cwd: '${workspaceFolder}',
+            console: 'internalConsole',
+            justMyCode: true,
+            stopOnEntry: false
+        }]
+    });
+});
 
 for (const adapter of [pythonDebug, ...nativeAdapters]) {
     test(`${adapter.type} refuses unsupported sessions before pre-launch tasks and adapter selection`, () => {

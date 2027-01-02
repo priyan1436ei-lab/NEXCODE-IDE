@@ -4,7 +4,7 @@ import { inject, injectable } from '@theia/core/shared/inversify';
 import { open, OpenerService } from '@theia/core/lib/browser';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
 import { PermissionService } from './permission-service';
-import { GitService, GitStatusEntry } from '../common/git-service';
+import { GitService, GitStashEntry, GitStatusEntry } from '../common/git-service';
 import { CheckpointService } from '../common/checkpoint-service';
 
 @injectable()
@@ -91,6 +91,55 @@ export class GitWidget extends StudioWidget {
         commit.className = 'theia-button';
         commit.type = 'button';
         commit.textContent = 'Commit Staged';
+        const fetch = document.createElement('button');
+        fetch.className = 'theia-button';
+        fetch.type = 'button';
+        fetch.textContent = 'Fetch Remotes';
+        const pull = document.createElement('button');
+        pull.className = 'theia-button';
+        pull.type = 'button';
+        pull.textContent = 'Pull (Fast-forward only)';
+        const push = document.createElement('button');
+        push.className = 'theia-button';
+        push.type = 'button';
+        push.textContent = 'Push Current Branch';
+        const remote = document.createElement('select');
+        remote.setAttribute('aria-label', 'Git remote for branch publishing');
+        const publish = document.createElement('button');
+        publish.className = 'theia-button';
+        publish.type = 'button';
+        publish.textContent = 'Publish Branch';
+        const stashChanges = document.createElement('button');
+        stashChanges.className = 'theia-button';
+        stashChanges.type = 'button';
+        stashChanges.textContent = 'Stash Tracked Changes';
+        const stashSelect = document.createElement('select');
+        stashSelect.setAttribute('aria-label', 'Saved Git stash');
+        stashSelect.append(new Option('No saved stashes', ''));
+        const applyStash = document.createElement('button');
+        applyStash.className = 'theia-button';
+        applyStash.type = 'button';
+        applyStash.textContent = 'Apply Stash';
+        const tagName = document.createElement('input');
+        tagName.setAttribute('aria-label', 'Git tag name');
+        tagName.maxLength = 120;
+        tagName.placeholder = 'Tag name';
+        const tagMessage = document.createElement('input');
+        tagMessage.setAttribute('aria-label', 'Git tag annotation');
+        tagMessage.maxLength = 500;
+        tagMessage.placeholder = 'Tag annotation';
+        const createTag = document.createElement('button');
+        createTag.className = 'theia-button';
+        createTag.type = 'button';
+        createTag.textContent = 'Create Annotated Tag';
+        const pushTag = document.createElement('button');
+        pushTag.className = 'theia-button';
+        pushTag.type = 'button';
+        pushTag.textContent = 'Push Tag';
+        const syncActions = document.createElement('div');
+        syncActions.className = 'nx-git-actions';
+        syncActions.append(fetch, pull, push, remote, publish, stashChanges, stashSelect, applyStash,
+            tagName, tagMessage, createTag, pushTag);
         const status = document.createElement('p');
         status.className = 'nexcode-git-status';
         status.setAttribute('role', 'status');
@@ -148,7 +197,7 @@ export class GitWidget extends StudioWidget {
         result.setAttribute('aria-label', 'Git review');
         // Keep the disclosure stationary while the asynchronous status wraps.
         content.append(title, branches, status, filter, count, rows, pager, filePath, stagedDiffLabel,
-            actions, resolution, feedback, result, staging, commitInput, commit);
+            actions, resolution, feedback, result, staging, commitInput, commit, syncActions);
         this.node.append(content);
 
         let generation = 0;
@@ -163,6 +212,12 @@ export class GitWidget extends StudioWidget {
         let scope: string | undefined;
         let ready = false;
         let writing = false;
+        let currentBranch = '';
+        let remotes: string[] = [];
+        let remoteKey = '';
+        let stashes: GitStashEntry[] = [];
+        let stashKey = '';
+        let tags: string[] = [];
         let outcome = '';
         let preview = false;
         const pageSize = 100;
@@ -180,6 +235,21 @@ export class GitWidget extends StudioWidget {
                 resolveTheirs, commit, reviewDiff, openFile, filePath, branch, newBranchName, commitInput, stagedDiff]) {
                 control.disabled = !ready || writing;
             }
+            for (const control of [fetch, pull, push]) {
+                control.disabled = !ready || writing || this.permissions.get('network') === 'deny';
+            }
+            remote.disabled = !ready || writing || !remotes.length;
+            publish.disabled = !ready || writing || this.permissions.get('network') === 'deny'
+                || !currentBranch || currentBranch === '(detached HEAD)' || !remotes.includes(remote.value);
+            stashChanges.disabled = !ready || writing || this.permissions.get('workspace-edit') === 'deny';
+            stashSelect.disabled = !ready || writing || !stashes.length;
+            applyStash.disabled = !ready || writing || this.permissions.get('workspace-edit') === 'deny'
+                || !stashes.some(entry => entry.oid === stashSelect.value);
+            tagName.disabled = tagMessage.disabled = !ready || writing;
+            createTag.disabled = !ready || writing || this.permissions.get('workspace-edit') === 'deny'
+                || !tagName.value.trim() || !tagMessage.value.trim();
+            pushTag.disabled = !ready || writing || this.permissions.get('network') === 'deny'
+                || !tagName.value.trim() || !remotes.includes(remote.value);
             refresh.disabled = writing;
             rows.inert = pager.inert = writing;
         };
@@ -187,6 +257,15 @@ export class GitWidget extends StudioWidget {
             generation++;
             action++;
             ready = writing = preview = false;
+            currentBranch = '';
+            remotes = [];
+            remoteKey = '';
+            stashes = [];
+            stashKey = '';
+            tags = [];
+            remote.replaceChildren();
+            stashSelect.replaceChildren(new Option('No saved stashes', ''));
+            tagName.value = tagMessage.value = '';
             outcome = '';
             scope = undefined;
             inspecting = queued = false;
@@ -369,6 +448,29 @@ export class GitWidget extends StudioWidget {
                 scope = root;
                 const git = await this.git.inspect(root);
                 if (!current() || scope !== root) return;
+                currentBranch = git.branch;
+                remotes = git.remotes;
+                stashes = git.stashes;
+                tags = git.tags;
+                const nextRemoteKey = JSON.stringify(remotes);
+                if (remoteKey !== nextRemoteKey) {
+                    const options = document.createDocumentFragment();
+                    for (const name of remotes) options.append(new Option(name, name));
+                    remote.replaceChildren(options);
+                    remoteKey = nextRemoteKey;
+                }
+                if (!remotes.includes(remote.value)) remote.value = remotes[0] ?? '';
+                const nextStashKey = JSON.stringify(stashes);
+                if (stashKey !== nextStashKey) {
+                    const options = stashes.length
+                        ? stashes.map(entry => new Option(`${entry.ref}: ${entry.summary}`, entry.oid))
+                        : [new Option('No saved stashes', '')];
+                    stashSelect.replaceChildren(...options);
+                    stashKey = nextStashKey;
+                }
+                if (!stashes.some(entry => entry.oid === stashSelect.value)) {
+                    stashSelect.value = stashes[0]?.oid ?? '';
+                }
                 const selected = branch.value;
                 const nextBranches = JSON.stringify(git.branches);
                 if (branchKey !== nextBranches) {
@@ -398,14 +500,23 @@ export class GitWidget extends StudioWidget {
                 if (!preview) {
                     result.textContent = ['BRANCH', git.branch, '', 'CONFLICTS',
                         git.conflicts.map(entry => entry.status + ' ' + entry.path).join('\n') || 'none',
+                        '', 'UPSTREAM', git.tracking
+                            ? `${git.tracking.name} (ahead ${git.tracking.ahead}, behind ${git.tracking.behind})`
+                            : 'not configured',
                         '', 'STAGED DIFF STAT', git.stagedDiff || 'no staged diff', '', 'DIFF STAT', git.diff || 'no unstaged diff', '', 'RECENT COMMITS',
-                        git.log.join('\n') || 'no commits'].join('\n');
+                            git.log.join('\n') || 'no commits', '', 'RECENT HEAD REFLOG',
+                            git.reflog.join('\n') || 'no reflog entries',
+                            '', 'LOCAL TAGS (latest 100)',
+                            tags.join('\n') || 'no tags'].join('\n');
                 } else if (automatic && initialAction === action) {
                     await review(true);
                     if (!current()) return;
                 }
                 const suffix = conflicts.size ? ` • ${conflicts.size} conflict${conflicts.size === 1 ? '' : 's'}` : '';
-                status.textContent = `On ${git.branch} • ${git.status.length} changed path${git.status.length === 1 ? '' : 's'}${suffix}`;
+                const tracking = git.tracking
+                    ? ` • ${git.tracking.name} (ahead ${git.tracking.ahead}, behind ${git.tracking.behind})`
+                    : '';
+                status.textContent = `On ${git.branch} • ${git.status.length} changed path${git.status.length === 1 ? '' : 's'}${tracking}${suffix}`;
                 if (outcome) {
                     feedback.textContent = outcome;
                     outcome = '';
@@ -425,9 +536,18 @@ export class GitWidget extends StudioWidget {
                 }
             }
         };
-        const mutate = async (question: string, failure: string, run: (root: string, current: () => boolean) => Promise<string>): Promise<void> => {
+        const mutate = async (
+            question: string,
+            failure: string,
+            run: (root: string, current: () => boolean) => Promise<string>,
+            options: { network?: boolean; workspaceEdit?: boolean } = {}
+        ): Promise<void> => {
             if (!scope || !ready || writing) return;
-            if (this.permissions.get('workspace-edit') === 'deny') {
+            if (options.network && this.permissions.get('network') === 'deny') {
+                feedback.textContent = 'Blocked: network permission is denied.';
+                return;
+            }
+            if (options.workspaceEdit !== false && this.permissions.get('workspace-edit') === 'deny') {
                 feedback.textContent = 'Blocked: workspace edit permission is denied.';
                 return;
             }
@@ -442,7 +562,15 @@ export class GitWidget extends StudioWidget {
             try {
                 if (await this.root() !== scope || !current()) return;
                 const root = scope;
-                const message = await session.track('Updating Git', () => run(root, current));
+                const message = await session.track('Updating Git', () => {
+                    if (options.network && this.permissions.get('network') === 'deny') {
+                        throw new Error('Network permission was denied.');
+                    }
+                    if (options.workspaceEdit !== false && this.permissions.get('workspace-edit') === 'deny') {
+                        throw new Error('Workspace edit permission was denied.');
+                    }
+                    return run(root, current);
+                });
                 // Publish completion together with refreshed branch and file controls.
                 // A failed refresh still preserves the write outcome in its error handler.
                 if (current()) outcome = message;
@@ -538,6 +666,72 @@ export class GitWidget extends StudioWidget {
                 return 'Commit completed.';
             });
         });
+        const syncOptions = { network: true, workspaceEdit: false };
+        command(fetch, () => mutate(
+            'Fetch updates from all configured Git remotes? This updates remote-tracking refs but does not modify working files. Repository hooks may run.',
+            'Git fetch',
+            root => this.git.fetch(root, true),
+            syncOptions
+        ));
+        command(pull, () => mutate(
+            'Pull the current branch from its configured upstream using fast-forward only? Local changes must be committed or stashed. Repository hooks may run.',
+            'Git pull',
+            root => this.git.pull(root, true),
+            syncOptions
+        ));
+        command(push, () => mutate(
+            'Push commits from the current branch using its configured Git push target? Repository hooks may run.',
+            'Git push',
+            root => this.git.push(root, true),
+            syncOptions
+        ));
+        command(publish, () => {
+            const destination = remote.value;
+            const branchName = currentBranch;
+            return mutate(
+                `Publish the current branch "${branchName}" to "${destination}" and configure it as its upstream?`,
+                'Git branch publishing',
+                root => this.git.publishBranch(root, destination, true),
+                syncOptions
+            );
+        });
+        command(stashChanges, () => mutate(
+            'Stash tracked staged and unstaged changes? Untracked files will remain in the worktree. Stash contents are stored locally in the repository and are not encrypted.',
+            'Git stash',
+            root => this.git.stashChanges(root, true)
+        ));
+        command(applyStash, () => {
+            const selected = stashes.find(entry => entry.oid === stashSelect.value);
+            if (!selected) return Promise.resolve();
+            return mutate(
+                `Apply ${selected.ref} (${selected.summary}) to a clean worktree? This may create merge conflicts; the stash entry will be retained.`,
+                'Apply Git stash',
+                root => this.git.applyStash(root, selected.oid, true)
+            );
+        });
+        command(createTag, () => {
+            const name = tagName.value;
+            const message = tagMessage.value;
+            if (!name.trim() || !message.trim()) {
+                feedback.textContent = 'Enter a tag name and annotation before creating a tag.';
+                return Promise.resolve();
+            }
+            return mutate(
+                `Create the annotated tag "${name}" at the current HEAD?\n\n${message}\n\nExisting tags will not be overwritten.`,
+                'Create Git tag',
+                root => this.git.createTag(root, name, message, true)
+            );
+        });
+        command(pushTag, () => {
+            const name = tagName.value;
+            const destination = remote.value;
+            return mutate(
+                `Push tag "${name}" to configured remote "${destination}"? This will not force-update an existing remote tag.`,
+                'Push Git tag',
+                root => this.git.pushTag(root, name, destination, true),
+                syncOptions
+            );
+        });
         const invalidate = (): void => {
             reflectSelection();
             if (writing) return;
@@ -548,10 +742,15 @@ export class GitWidget extends StudioWidget {
         };
         this.addEventListener(filePath, 'input', invalidate);
         this.addEventListener(stagedDiff, 'change', invalidate);
+        this.addEventListener(remote, 'change', unlocked);
+        this.addEventListener(stashSelect, 'change', unlocked);
+        this.addEventListener(tagName, 'input', unlocked);
+        this.addEventListener(tagMessage, 'input', unlocked);
         this.toDispose.push(session.onDidSwitch(() => { readMode = this.permissions.get('workspace-read'); clear(); void refreshGit(); }));
         this.toDispose.push(session.onDidChangeFiles(() => { void refreshGit(true); }));
         this.toDispose.push(this.permissions.onDidChange(() => {
             const next = this.permissions.get('workspace-read');
+            unlocked();
             if (next === readMode) return;
             readMode = next;
             clear();

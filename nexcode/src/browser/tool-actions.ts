@@ -16,6 +16,7 @@ import { WorkspaceSession } from './workspace-session';
 import { PermissionService, PermissionKind } from './permission-service';
 import { firstConflict, plans, argument, executable, runFile, templates, Plan } from './tool-plans';
 import { getProjectNameValidationError } from './project-name';
+import { createPythonLaunchFile } from '../common/python-debug-config';
 
 @injectable()
 export class ToolActions implements CommandContribution {
@@ -195,9 +196,7 @@ export class ToolActions implements CommandContribution {
             if ((await this.fs.resolve(dir)).isSymbolicLink || !valid()) throw new Error('Configuration directory not available.');
             const file = dir.resolve('launch.json');
             if (await this.fs.exists(file) || !valid()) throw new Error('Existing configuration or permissions changed.');
-            await this.fs.create(file, JSON.stringify({ version: '0.2.0', configurations: [
-                { name: 'Python: active file', type: 'nexcode-python', request: 'launch', program: '${file}', cwd: '${workspaceFolder}', console: 'internalConsole' }
-            ] }, null, 2), { overwrite: false });
+            await this.fs.create(file, JSON.stringify(createPythonLaunchFile(), null, 2), { overwrite: false });
             if (valid()) await this.editors.open(file);
         });
         register('template', 'Create Project from Template', async () => {

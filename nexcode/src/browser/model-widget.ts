@@ -13,6 +13,8 @@ import {
     createModelListRequest,
     defaultAIProviderEndpoints,
     extractAvailableModels,
+    MAX_MODEL_LIST_RESPONSE_BYTES,
+    readBoundedJsonResponse,
     saveAIModelSelection
 } from '../common/ai-provider-client';
 
@@ -257,7 +259,7 @@ export class ModelWidget extends StudioWidget {
             if (!response.ok) {
                 throw new Error(`${providerName} returned HTTP ${response.status}.`);
             }
-            const payload: unknown = await response.json();
+            const payload = await readBoundedJsonResponse(response, MAX_MODEL_LIST_RESPONSE_BYTES);
             if (this.discoveryRequest !== controller) return;
             controller.signal.throwIfAborted();
             const models = extractAvailableModels(providerValue, payload);

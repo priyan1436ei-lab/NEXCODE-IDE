@@ -14,6 +14,18 @@ test('Windows release configuration targets x64 NSIS without a silent installer'
     assert.equal(build.nsis.allowToChangeInstallationDirectory, true);
 });
 
+test('Electron packaging downloads and includes the integrity-pinned Node debugger plugin', async () => {
+    const packageJson = JSON.parse(await readFile('electron-app/package.json', 'utf8'));
+    assert.equal(packageJson.theiaPluginsDir, 'server-plugins');
+    assert.equal(packageJson.theiaPlugins['ms-vscode.js-debug'],
+        'https://open-vsx.org/api/ms-vscode/js-debug/1.151.0/file/ms-vscode.js-debug-1.151.0.vsix');
+    assert.match(packageJson.scripts.bundle, /npm run plugins/);
+    assert.match(packageJson.scripts['bundle:production'], /npm run plugins/);
+    assert.ok(packageJson.build.extraResources.some(resource => resource.from === 'server-plugins'));
+    const esbuild = await readFile('electron-app/esbuild.mjs', 'utf8');
+    assert.match(esbuild, /THEIA_DEFAULT_PLUGINS/);
+});
+
 test('release manifest refuses missing installers and never hashes its own stale output', async t => {
     const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
     const { tmpdir } = await import('node:os');

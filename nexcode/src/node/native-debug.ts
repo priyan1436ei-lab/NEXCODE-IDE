@@ -1,5 +1,6 @@
 import type { DebugAdapterContribution } from '@theia/debug/lib/common/debug-model';
 import type { DebugConfiguration } from '@theia/debug/lib/common/debug-configuration';
+import { findExecutable } from './executable';
 
 // Theia runs preLaunchTask and checks for debugServer before asking for an executable.
 // Its resolver registry catches thrown errors and retains the original configuration.
@@ -26,7 +27,12 @@ function adapter(type: string, label: string, languages: string[], command: stri
         resolveDebugConfigurationWithSubstitutedVariables: localLaunch,
         provideDebugAdapterExecutable(config) {
             requireLocalLaunch(config);
-            return { command, args: command === 'gdb' ? ['-nx', '-i=dap'] : [] };
+            const executable = findExecutable(command);
+            if (!executable) {
+                throw new Error(`${label} requires ${command}${process.platform === 'win32' ? '.exe' : ''} on PATH. `
+                    + 'Install the debugger adapter and restart NEXCODE.');
+            }
+            return { command: executable, args: command === 'gdb' ? ['-nx', '-i=dap'] : [] };
         }
     };
 }
